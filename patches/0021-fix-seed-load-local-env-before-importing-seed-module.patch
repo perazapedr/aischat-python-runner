@@ -1,0 +1,171 @@
+From 227487382b755b0b443cef28afb54926c46c3304 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 23 Sep 2026 16:09:18 +0200
+Subject: fix(seed): load local env before importing seed modules
+
+
+diff --git a/packages/api-database/src/seed-local.test.ts b/packages/api-database/src/seed-local.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4381f3415ee06636e187c6a22793f57637e3d872
+--- /dev/null
++++ b/packages/api-database/src/seed-local.test.ts
+@@ -0,0 +1,98 @@
++import fs from 'node:fs';
++import os from 'node:os';
++import path from 'node:path';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++
++const observedSeedEnvironment = vi.hoisted(() => ({
++  apiKey: undefined as string | undefined,
++  provider: undefined as string | undefined,
++}));
++
++const observedDatabaseEnvironment = vi.hoisted(() => ({
++  databaseUrl: undefined as string | undefined,
++}));
++
++describe('loadLocalBootstrapModules', () => {
++  let repoRoot: string;
++
++  beforeEach(() => {
++    delete process.env.API_DATABASE_URL;
++    delete process.env.LLM_GPT5MINI_API_KEY;
++    delete process.env.LLM_GPT5MINI_PROVIDER;
++    observedSeedEnvironment.apiKey = undefined;
++    observedSeedEnvironment.provider = undefined;
++    observedDatabaseEnvironment.databaseUrl = undefined;
++    vi.resetModules();
++    vi.doMock('./seed', () => {
++      observedSeedEnvironment.apiKey = process.env.LLM_GPT5MINI_API_KEY;
++      observedSeedEnvironment.provider = process.env.LLM_GPT5MINI_PROVIDER;
++
++      return {
++        seedDatabase: vi.fn(),
++      };
++    });
++    vi.doMock('./db', () => {
++      observedDatabaseEnvironment.databaseUrl = process.env.API_DATABASE_URL;
++
++      return {
++        shutdownDatabase: vi.fn(),
++      };
++    });
++
++    repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-local-test-'));
++    fs.mkdirSync(path.join(repoRoot, 'apps/api'), { recursive: true });
++    fs.mkdirSync(path.join(repoRoot, 'apps/chat-bot'), { recursive: true });
++    fs.writeFileSync(
++      path.join(repoRoot, 'apps/api/.env.development'),
++      [
++        'API_DATABASE_URL=postgresql://development',
++        'LLM_GPT5MINI_PROVIDER=azure',
++        'LLM_GPT5MINI_API_KEY=development-key',
++        '',
++      ].join('\n'),
++      'utf8',
++    );
++    fs.writeFileSync(
++      path.join(repoRoot, 'apps/api/.env.local'),
++      [
++        'API_DATABASE_URL=postgresql://local',
++        'LLM_GPT5MINI_PROVIDER=openai',
++        'LLM_GPT5MINI_API_KEY=local-key',
++        '',
++      ].join('\n'),
++      'utf8',
++    );
++  });
++
++  afterEach(() => {
++    delete process.env.API_DATABASE_URL;
++    delete process.env.LLM_GPT5MINI_API_KEY;
++    delete process.env.LLM_GPT5MINI_PROVIDER;
++    fs.rmSync(repoRoot, { recursive: true, force: true });
++  });
++
++  it('loads API local values before evaluating database and seed modules', async () => {
++    const { loadLocalBootstrapModules } = await import('../../../scripts/seed-local');
++
++    await loadLocalBootstrapModules(repoRoot);
++
++    expect(observedSeedEnvironment).toEqual({
++      apiKey: 'local-key',
++      provider: 'openai',
++    });
++    expect(observedDatabaseEnvironment.databaseUrl).toBe('postgresql://local');
++  });
++
++  it('preserves explicitly exported values over API local values', async () => {
++    process.env.LLM_GPT5MINI_API_KEY = 'exported-key';
++    process.env.LLM_GPT5MINI_PROVIDER = 'azure';
++    const { loadLocalBootstrapModules } = await import('../../../scripts/seed-local');
++
++    await loadLocalBootstrapModules(repoRoot);
++
++    expect(observedSeedEnvironment).toEqual({
++      apiKey: 'exported-key',
++      provider: 'azure',
++    });
++  });
++});
+diff --git a/scripts/seed-local.ts b/scripts/seed-local.ts
+index a4577a1a80ddbf26beed4756a95b8502f1af28ab..19d308d92097cfbfe98ac3514652aa33a9eb342c 100644
+--- a/scripts/seed-local.ts
++++ b/scripts/seed-local.ts
+@@ -1,8 +1,6 @@
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import { spawn, type ChildProcess } from 'node:child_process';
+-import { seedDatabase } from '../packages/api-database/src/seed';
+-import { shutdownDatabase as shutdownApiDb } from '../packages/api-database/src/db';
+ import { upsertEnvVariable } from '../packages/api-database/src/env-updater';
+ 
+ const initialEnvKeys = new Set(Object.keys(process.env));
+@@ -27,6 +25,19 @@ function loadEnvFile(filePath: string, override = false): void {
+   }
+ }
+ 
++export async function loadLocalBootstrapModules(repoRoot: string) {
++  loadEnvFile(path.join(repoRoot, 'apps/chat-bot/.env.development'));
++  loadEnvFile(path.join(repoRoot, 'apps/api/.env.development'));
++  loadEnvFile(path.join(repoRoot, 'apps/chat-bot/.env.local'), true);
++  loadEnvFile(path.join(repoRoot, 'apps/api/.env.local'), true);
++
++  const [{ seedDatabase }, { shutdownDatabase }] = await Promise.all([
++    import('../packages/api-database/src/seed'),
++    import('../packages/api-database/src/db'),
++  ]);
++  return { seedDatabase, shutdownApiDb: shutdownDatabase };
++}
++
+ async function isUrlReachable(url: string, timeoutMs = 1500): Promise<boolean> {
+   try {
+     const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+@@ -54,10 +65,7 @@ export async function runLocalBootstrap(): Promise<void> {
+   // 1. Load environment variables in proper precedence:
+   // .env.development provides working defaults, .env.local overrides
+   const repoRoot = path.resolve(__dirname, '..');
+-  loadEnvFile(path.join(repoRoot, 'apps/chat-bot/.env.development'));
+-  loadEnvFile(path.join(repoRoot, 'apps/api/.env.development'));
+-  loadEnvFile(path.join(repoRoot, 'apps/chat-bot/.env.local'), true);
+-  loadEnvFile(path.join(repoRoot, 'apps/api/.env.local'), true);
++  const { seedDatabase, shutdownApiDb } = await loadLocalBootstrapModules(repoRoot);
+ 
+   // Set default connection strings if not provided
+   process.env.API_DATABASE_URL =
+@@ -65,12 +73,9 @@ export async function runLocalBootstrap(): Promise<void> {
+   process.env.DATABASE_URL =
+     process.env.DATABASE_URL ?? 'postgresql://admin:test1234@127.0.0.1:5432/app_db';
+   process.env.API_URL = process.env.API_URL ?? 'http://127.0.0.1:3002';
+-  process.env.BIFROST_ADMIN_URL =
+-    process.env.BIFROST_ADMIN_URL ?? 'http://localhost:8089';
+-  process.env.BIFROST_ADMIN_USERNAME =
+-    process.env.BIFROST_ADMIN_USERNAME ?? 'admin';
+-  process.env.BIFROST_ADMIN_PASSWORD =
+-    process.env.BIFROST_ADMIN_PASSWORD ?? 'admin';
++  process.env.BIFROST_ADMIN_URL = process.env.BIFROST_ADMIN_URL ?? 'http://localhost:8089';
++  process.env.BIFROST_ADMIN_USERNAME = process.env.BIFROST_ADMIN_USERNAME ?? 'admin';
++  process.env.BIFROST_ADMIN_PASSWORD = process.env.BIFROST_ADMIN_PASSWORD ?? 'admin';
+   const bifrostAdminUrl = process.env.BIFROST_ADMIN_URL;
+ 
+   // 2. Pre-flight check: Bifrost health

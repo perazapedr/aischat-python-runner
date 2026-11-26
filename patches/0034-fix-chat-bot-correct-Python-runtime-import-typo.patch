@@ -1,0 +1,16 @@
+From 2d58d4c3ddf4597973d40d5499732d7886e4ac1a Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 29 Sep 2026 14:16:35 +0200
+Subject: fix(chat-bot): correct Python runtime import typo
+
+
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index a1b6aeb2d241ae0d9605e2d7f298819804815b9e..bed28400aee7c624822d6f62d5c801e9b0f52bb5 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -1,4 +1,4 @@
+-simport type { PyodideInterface } from 'pyodide';
++import type { PyodideInterface } from 'pyodide';
+ import type { PyProxy } from 'pyodide/ffi';
+ import pyodidePackage from 'pyodide/package.json';
+ import {

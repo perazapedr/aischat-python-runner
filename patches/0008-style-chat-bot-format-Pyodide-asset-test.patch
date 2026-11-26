@@ -1,0 +1,23 @@
+From ea81504dd553917e79d4f62c6535e265d15d1440 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sat, 19 Sep 2026 22:46:18 +0200
+Subject: style(chat-bot): format Pyodide asset test
+
+
+diff --git a/apps/chat-bot/scripts/copy-pyodide-assets.test.ts b/apps/chat-bot/scripts/copy-pyodide-assets.test.ts
+index f380003c034eff9e73ca26b34a574215d899053c..20c4b3652b6c6163853957e9744e53703d034032 100644
+--- a/apps/chat-bot/scripts/copy-pyodide-assets.test.ts
++++ b/apps/chat-bot/scripts/copy-pyodide-assets.test.ts
+@@ -2,11 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
+ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+ import { join } from 'node:path';
+ import { tmpdir } from 'node:os';
+-import {
+-  computeSha256,
+-  ensurePackageAsset,
+-  resolvePackages,
+-} from './copy-pyodide-assets.mjs';
++import { computeSha256, ensurePackageAsset, resolvePackages } from './copy-pyodide-assets.mjs';
+ 
+ describe('Pyodide Asset Acquisition', () => {
+   const dummyPkg = {

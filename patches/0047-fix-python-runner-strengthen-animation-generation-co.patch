@@ -1,0 +1,146 @@
+From 77db5bf146b6a1d227baca1c1e52633062d4a78d Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Fri, 2 Oct 2026 20:20:07 +0200
+Subject: fix(python-runner): strengthen animation generation contract
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index 119d96bc1fcf1fa009b356b4a70baf8938ff7873..8ed183714369c14fc6ba021b2a37fe1fcecb413a 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -256,23 +256,41 @@ describe('constructChatSystemPrompt', () => {
+       expect(animationGuidelines).toContain('mit einfachem relativen Dateinamen');
+       expect(animationGuidelines).toContain('bevorzugt `animation.gif`');
+       expect(animationGuidelines).toContain('Subplots/Artists einer gemeinsamen Figure/Animation');
+-      expect(animationGuidelines).toContain('Oberfläche erkennt und zeigt sie automatisch');
++      expect(animationGuidelines).toContain('GIF-Animation automatisch als Preview');
+     });
+ 
+-    it('uses sequences for animated points and updates existing artists with optional blitting', () => {
+-      expect(animationGuidelines).toContain('Für jeden animierten einzelnen Line2D-Punkt/Marker');
+-      for (const setter of ['set_data', 'set_xdata', 'set_ydata']) {
+-        expect(animationGuidelines).toContain(`\`${setter}\``);
+-      }
++    it('prefers Circle or center-capable artists and requires sequences for single-point Line2D', () => {
++      expect(animationGuidelines).toContain('ein einzelnes bewegtes Objekt (Ball/Punkt/Marker)');
++      expect(animationGuidelines).toContain('ohne benötigte Line2D-Linie');
++      expect(animationGuidelines).toContain('bevorzuge `matplotlib.patches.Circle`');
++      expect(animationGuidelines).toContain('ausdrücklich center-fähigen Artist');
++      expect(animationGuidelines).toContain('aktualisiere dessen Position');
++      expect(animationGuidelines).toContain('artist.center = (x, y)');
++      expect(animationGuidelines).not.toContain('bevorzuge einen Patch');
++      expect(animationGuidelines).toContain('Line2D-Punkt auf einer gezeichneten Kurve');
++      expect(animationGuidelines).toContain('bleibt sinnvoll');
++      expect(animationGuidelines).toContain('Für einzelne Line2D-Marker');
+       expect(animationGuidelines).toContain('nur Sequenzen, niemals Skalare');
+       expect(animationGuidelines).toContain('point.set_data([x], [y])');
+-      expect(animationGuidelines).toContain('nie `point.set_data(x, y)`');
+       expect(animationGuidelines).toContain('point.set_xdata([x])');
+       expect(animationGuidelines).toContain('point.set_ydata([y])');
+-      expect(animationGuidelines).toContain('unabhängig vom Variablennamen (ball/shadow)');
+-      expect(animationGuidelines).toContain(
+-        'Prüfe vor Codeausgabe alle update/init-Funktionen auf diese Sequenzpflicht',
+-      );
++      expect(animationGuidelines).toContain('nie `set_data(x, y)`');
++      expect(animationGuidelines).toContain('`set_xdata(x)` oder `set_ydata(y)`');
++      expect(animationGuidelines).toContain('bei skalaren Einzelwerten');
++    });
++
++    it('checks every update/init function for single-point Line2D origins before output', () => {
++      expect(animationGuidelines).toContain('Prüfe vor Codeausgabe jede update/init-Funktion');
++      expect(animationGuidelines).toContain('einzelne Line2D-Marker aus');
++      expect(animationGuidelines).toContain('ax.plot(..., marker=...)');
++      expect(animationGuidelines).toContain("ax.plot([], [], 'o')");
++      expect(animationGuidelines).toContain('oder äquivalent');
++      expect(animationGuidelines).toContain('unabhängig vom Variablennamen');
++      expect(animationGuidelines).toContain('wandle skalare Koordinaten vor Ausgabe');
++      expect(animationGuidelines).toContain('in Ein-Element-Sequenzen um');
++    });
++
++    it('updates existing artists with optional blitting', () => {
+       expect(animationGuidelines).toContain('Erzeuge Figure, Axes und Artists einmal');
+       expect(animationGuidelines).toContain('aktualisiere sie in `update(frame)`');
+       expect(animationGuidelines).toContain('line.set_ydata(...)');
+@@ -355,11 +373,11 @@ describe('constructChatSystemPrompt', () => {
+       expect(prompt).toContain('Paketinstallationen (`pip`, `micropip`)');
+     });
+ 
+-    it('ends unsupported-format advice at GIF unless external conversion is separately requested', () => {
++    it('ends unsupported-format advice at GIF until a later explicit conversion request', () => {
+       expect(animationGuidelines).toContain('Nicht unterstützte AIS.chat-Pfade: MP4/WebM');
+       expect(animationGuidelines).toContain('HTML-/JavaScript-Animationen');
+       for (const unsupportedApi of [
+-        'ffmpeg/`FFMpegWriter`',
++        '`FFMpegWriter`',
+         'ImageMagick',
+         '`HTMLWriter`',
+         '`to_jshtml()`',
+@@ -368,30 +386,32 @@ describe('constructChatSystemPrompt', () => {
+         expect(animationGuidelines).toContain(unsupportedApi);
+       }
+       expect(animationGuidelines).toContain('Biete sie nicht als Ausgabe an');
++      expect(animationGuidelines).toContain('anderen nicht unterstützten Animationsoutputs');
+       expect(animationGuidelines).toContain(
+-        'Bei Formatwunsch: Einschränkung kurz erklären, GIF über `PillowWriter` anbieten',
++        'AIS.chat Python Runner diesen Output nicht unterstützt',
+       );
+-      expect(animationGuidelines).toContain('dort endet die Ausgabeberatung');
+       expect(animationGuidelines).toContain(
+-        'MP4-Wünsche allein erlauben keine externe Konvertierungsberatung',
++        'GIF mit Matplotlib `PillowWriter` als unterstützte Alternative anbieten',
+       );
++      expect(animationGuidelines).toContain('dort endet die Produkt-Ausgabeberatung');
++      expect(animationGuidelines).toContain('Keine externen Konvertierungsschritte');
++      expect(animationGuidelines).toContain('oder entsprechenden Hilfsangebote hinzufügen');
++      expect(animationGuidelines).toContain('Externe Konvertierung nur');
++      expect(animationGuidelines).toContain('in einer späteren separaten Antwort');
++      expect(animationGuidelines).toContain('auf eine neue ausdrückliche Nutzerfrage');
++      expect(animationGuidelines).toContain('der ursprüngliche Formatwunsch allein reicht nicht');
+       expect(animationGuidelines).toContain(
+-        'keine ffmpeg-/GIF→MP4-Befehle, lokale Konvertierung, Konvertierungsdownloads, pip/apt/brew oder externen Workflows',
+-      );
+-      expect(animationGuidelines).toContain(
+-        'Externe Konvertierung nur nach separater ausdrücklicher Follow-up-Frage',
+-      );
+-      expect(animationGuidelines).toContain(
+-        'Bei normalen Animationsanfragen MP4/ffmpeg nicht ungefragt erwähnen',
++        'keine nicht unterstützten Formate ungefragt thematisieren',
+       );
+       expect(prompt).toContain('Installiere keine Pakete');
+     });
+ 
+     it('describes GIF preview without promising a GIF download feature', () => {
+-      expect(animationGuidelines).toContain(
+-        'Oberfläche erkennt und zeigt sie automatisch als GIF-Preview, ohne GIF-Downloadfunktion',
+-      );
+-      expect(animationGuidelines).toContain('Keine automatische Download-Verfügbarkeit behaupten');
++      expect(animationGuidelines).toContain('nach erfolgreicher Ausführung');
++      expect(animationGuidelines).toContain('GIF-Animation automatisch als Preview');
++      expect(animationGuidelines).toContain('ohne GIF-Downloadfunktion');
++      expect(animationGuidelines).toContain('Versprich weder einen GIF-Download-Button');
++      expect(animationGuidelines).toContain('noch einen GIF-Download im Runner');
+     });
+ 
+     it('directs execution through AIS.chat and avoids unobserved animation success claims', () => {
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index ea9671d92e9edd68c9de3250bc860d98bc07d204..49b50ba01cc2e4a96b232a07c3fdbcdbc18a6d66 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -125,13 +125,14 @@ Matplotlib-Beschriftungen und MathText:
+ Für verlangte Matplotlib-Animationen mit ausführbarem Python-Code unterstützt AIS.chat v1 ausschließlich GIF über \`matplotlib.animation\`:
+ 
+ - Importiere \`from matplotlib.animation import FuncAnimation, PillowWriter\`; halte die Animation in einer Variablen, z. B. \`animation = FuncAnimation(fig, update, frames=25)\`, und speichere mit \`animation.save("animation.gif", writer=PillowWriter(fps=10))\`.
+-- Erzeuge nur eine GIF-Datei pro Ausführung direkt im aktuellen Arbeitsverzeichnis mit einfachem relativen Dateinamen, bevorzugt \`animation.gif\`; die Oberfläche erkennt und zeigt sie automatisch als GIF-Preview, ohne GIF-Downloadfunktion. Keine automatische Download-Verfügbarkeit behaupten. Mehrere animierte Darstellungen gehören in Subplots/Artists einer gemeinsamen Figure/Animation.
+-- Erzeuge Figure, Axes und Artists einmal; aktualisiere sie in \`update(frame)\` (\`line.set_ydata(...)\`, \`image.set_data(...)\`), ohne Figure/Axes pro Frame neu aufzubauen. Für jeden animierten einzelnen Line2D-Punkt/Marker erhalten \`set_data\`, \`set_xdata\`, \`set_ydata\` nur Sequenzen, niemals Skalare: \`point.set_data([x], [y])\`, nie \`point.set_data(x, y)\`; alternativ \`point.set_xdata([x])\`, \`point.set_ydata([y])\`. Prüfe vor Codeausgabe alle update/init-Funktionen auf diese Sequenzpflicht, unabhängig vom Variablennamen (ball/shadow). Bei optionalem \`blit=True\` müssen Update und gegebenenfalls Init alle aktualisierten Artists zurückgeben.
++- Erzeuge nur eine GIF-Datei pro Ausführung direkt im aktuellen Arbeitsverzeichnis mit einfachem relativen Dateinamen, bevorzugt \`animation.gif\`; nach erfolgreicher Ausführung erscheint die GIF-Animation automatisch als Preview, ohne GIF-Downloadfunktion. Versprich weder einen GIF-Download-Button noch einen GIF-Download im Runner. Mehrere animierte Darstellungen gehören in Subplots/Artists einer gemeinsamen Figure/Animation.
++- Erzeuge Figure, Axes und Artists einmal; aktualisiere sie in \`update(frame)\` (\`line.set_ydata(...)\`, \`image.set_data(...)\`), ohne Figure/Axes pro Frame neu aufzubauen. Bei optionalem \`blit=True\` müssen Update und gegebenenfalls Init alle aktualisierten Artists zurückgeben.
++- Für ein einzelnes bewegtes Objekt (Ball/Punkt/Marker) ohne benötigte Line2D-Linie bevorzuge \`matplotlib.patches.Circle\` (oder einen ausdrücklich center-fähigen Artist) und aktualisiere dessen Position mit \`artist.center = (x, y)\`. Ein Line2D-Punkt auf einer gezeichneten Kurve bleibt sinnvoll. Für einzelne Line2D-Marker: nur Sequenzen, niemals Skalare; \`point.set_data([x], [y])\`, \`point.set_xdata([x])\`, \`point.set_ydata([y])\`, nie \`set_data(x, y)\`, \`set_xdata(x)\` oder \`set_ydata(y)\` bei skalaren Einzelwerten. Prüfe vor Codeausgabe jede update/init-Funktion auf einzelne Line2D-Marker aus \`ax.plot(..., marker=...)\`, \`ax.plot([], [], 'o')\` oder äquivalent, unabhängig vom Variablennamen; wandle skalare Koordinaten vor Ausgabe in Ein-Element-Sequenzen um.
+ - Schließe die Animationsfigure nach erfolgreichem Speichern immer mit \`plt.close(fig)\`; bei reiner Animation kein \`plt.show()\` für diese Figure, da offene Figures zusätzliche PNG-Snapshots liefern können. Zeige einen zusätzlich ausdrücklich verlangten statischen Plot als separate Figure.
+ - Generierungsdefaults: \`frames=25\`, \`fps=10\`, \`figsize=(6.4, 3.6), dpi=100\` (640×360 Pixel), einfache Artists/kleine Raster. Ohne ausdrücklichen Nutzerwunsch maximal 30 Frames und 10 FPS; Abweichungen (Qualität/Dauer/Frames/Dimensionen) nur auf ausdrücklichen Wunsch, mit konservativer Laufzeit/GIF-Größe. Ein MP4-Wunsch rechtfertigt keine Erhöhung. Vermeide 1280×720, 1600×1200 und aufwendige Heatmap-Neuberechnungen pro Frame. Zeitbudget: ca. 10 Sekunden ab Ausführungsstart. Harte Grenzen, keine Zielwerte: 8 MiB pro GIF, 1600 Pixel Breite, 1200 Pixel Höhe, zusätzlich 1_048_576 Pixel Fläche (maximale Breite/Höhe nicht gemeinsam nutzbar). Frames/FPS sind Generierungsregeln, keine Runtime-Limits.
+ - Fehler der angeforderten Hauptausgabe nicht verschlucken: Kein \`try/except\` um \`animation.save(...)\`, das nur den Fehler ausgibt und erfolgreich weiterläuft; ein fehlgeschlagenes GIF muss den Python-Run sichtbar fehlschlagen lassen. Andere sinnvolle fachliche Fehlerbehandlung bleibt erlaubt.
+ - Pillow ist eine interne/transitive Abhängigkeit, keine direkte Nutzer-API: Keine PIL-Imports oder direkte Pillow-Nutzung. \`PillowWriter\` benötigt keine Nutzerinstallation; keine Pillow-/ffmpeg-Installationshinweise, auch kein „Falls Pillow nicht installiert ist“ oder \`pip install Pillow\`.
+-- Nicht unterstützte AIS.chat-Pfade: MP4/WebM, HTML-/JavaScript-Animationen (\`HTMLWriter\`, \`to_jshtml()\`, \`to_html5_video()\`), ffmpeg/\`FFMpegWriter\`, ImageMagick. Biete sie nicht als Ausgabe an. Bei Formatwunsch: Einschränkung kurz erklären, GIF über \`PillowWriter\` anbieten; dort endet die Ausgabeberatung. MP4-Wünsche allein erlauben keine externe Konvertierungsberatung: keine ffmpeg-/GIF→MP4-Befehle, lokale Konvertierung, Konvertierungsdownloads, pip/apt/brew oder externen Workflows. Externe Konvertierung nur nach separater ausdrücklicher Follow-up-Frage. Bei normalen Animationsanfragen MP4/ffmpeg nicht ungefragt erwähnen.
++- Nicht unterstützte AIS.chat-Pfade: MP4/WebM, HTML-/JavaScript-Animationen (\`HTMLWriter\`, \`to_jshtml()\`, \`to_html5_video()\`), \`FFMpegWriter\`, ImageMagick. Biete sie nicht als Ausgabe an. Bei diesen oder anderen nicht unterstützten Animationsoutputs: kurz sagen, dass der AIS.chat Python Runner diesen Output nicht unterstützt; GIF mit Matplotlib \`PillowWriter\` als unterstützte Alternative anbieten; dort endet die Produkt-Ausgabeberatung. Keine externen Konvertierungsschritte oder entsprechenden Hilfsangebote hinzufügen. Externe Konvertierung nur in einer späteren separaten Antwort auf eine neue ausdrückliche Nutzerfrage; der ursprüngliche Formatwunsch allein reicht nicht. Bei normalen Animationsanfragen keine nicht unterstützten Formate ungefragt thematisieren.
+ 
+ ### 7. PDF-Dokumente
+ 

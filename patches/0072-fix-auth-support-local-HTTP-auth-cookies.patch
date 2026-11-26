@@ -1,0 +1,367 @@
+From 3df4098e155dba55632a6902c044cb12a6237be0 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Fri, 9 Oct 2026 00:10:02 +0200
+Subject: fix(auth): support local HTTP auth cookies
+
+
+diff --git a/apps/admin/src/auth.ts b/apps/admin/src/auth.ts
+index d3dae586e2f5ea6a46b226ef0cdbea0d07e77690..a90a559c9d7aa105332f5daa5f0615d0b761aaed 100644
+--- a/apps/admin/src/auth.ts
++++ b/apps/admin/src/auth.ts
+@@ -1,10 +1,11 @@
+ import NextAuth, { NextAuthResult } from 'next-auth';
+ import KeycloakProvider from 'next-auth/providers/keycloak';
+ import { NextResponse } from 'next/server';
++import { headers } from 'next/headers';
+ import { env } from '@/consts/env';
+ import { withTrustedOrigin } from '@shared/utils/with-trusted-origin';
+ import { AdminRole, getAdminRoleFromClaims } from '@/auth/roles';
+-import { AUTH_COOKIES } from '@/auth/cookies';
++import { getAuthCookies } from '@/auth/cookies';
+ 
+ function getClaimsFromToken(token: string): Record<string, unknown> {
+   const payload = token.split('.')[1];
+@@ -38,9 +39,9 @@ const keycloakProvider = KeycloakProvider({
+   issuer: env.keycloakIssuer,
+ });
+ 
+-const result = NextAuth({
++const result = NextAuth(async (request) => ({
+   providers: [keycloakProvider],
+-  cookies: AUTH_COOKIES,
++  cookies: getAuthCookies(request?.headers ?? (await headers())),
+   trustHost: true,
+   callbacks: {
+     async signIn() {
+@@ -88,7 +89,7 @@ const result = NextAuth({
+       return session;
+     },
+   },
+-});
++}));
+ 
+ export const handlers: NextAuthResult['handlers'] = result.handlers;
+ export const auth: NextAuthResult['auth'] = result.auth;
+diff --git a/apps/admin/src/auth/cookies.ts b/apps/admin/src/auth/cookies.ts
+index 5a9233050fac99b720c58981231f381332c1bf77..d9cda857675035c638c3518f41b80d721360f340 100644
+--- a/apps/admin/src/auth/cookies.ts
++++ b/apps/admin/src/auth/cookies.ts
+@@ -1,30 +1,46 @@
+ import type { NextAuthConfig } from 'next-auth';
+ 
+-// The chat-bot and admin app run on the same host, so Auth.js's default (unnamespaced)
+-// cookies would collide during concurrent OAuth sign-ins. We namespace every
+-// Auth.js cookie per app, not just the session token.
+-//
+-// Auth.js only auto-prepends `__Secure-`/`__Host-` to its own default cookie names,
+-// so overriding `name` requires us to add the prefixes ourselves. We always use the
+-// secure variants (in dev too): browsers treat http://localhost as a secure context,
+-// so `Secure`-flagged cookies still work there.
++// Cookies are shared across ports, so keep every Auth.js cookie namespaced per app.
+ export const APP_COOKIE_PREFIX = 'ais-chat-admin.authjs';
+ 
+ export const SESSION_COOKIE_NAME = `${APP_COOKIE_PREFIX}.session-token`;
+ export const SECURE_SESSION_COOKIE_NAME = `__Secure-${SESSION_COOKIE_NAME}`;
+ 
+-export const AUTH_COOKIES: NextAuthConfig['cookies'] = {
+-  sessionToken: { name: SECURE_SESSION_COOKIE_NAME, options: { secure: true } },
+-  callbackUrl: { name: `__Secure-${APP_COOKIE_PREFIX}.callback-url`, options: { secure: true } },
+-  csrfToken: { name: `__Host-${APP_COOKIE_PREFIX}.csrf-token`, options: { secure: true } },
+-  pkceCodeVerifier: {
+-    name: `__Secure-${APP_COOKIE_PREFIX}.pkce.code_verifier`,
+-    options: { secure: true },
+-  },
+-  state: { name: `__Secure-${APP_COOKIE_PREFIX}.state`, options: { secure: true } },
+-  nonce: { name: `__Secure-${APP_COOKIE_PREFIX}.nonce`, options: { secure: true } },
+-  webauthnChallenge: {
+-    name: `__Secure-${APP_COOKIE_PREFIX}.challenge`,
+-    options: { secure: true },
+-  },
+-};
++export function getAuthCookies(requestHeaders: Pick<Headers, 'get'>) {
++  let secure = true;
++
++  // Only plain-HTTP localhost development may omit Secure and its required prefixes.
++  if (process.env.NODE_ENV === 'development') {
++    try {
++      // Match Auth.js's origin precedence, including explicit URL overrides.
++      // eslint-disable-next-line turbo/no-undeclared-env-vars
++      const authUrl = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL;
++      const protocol = requestHeaders.get('x-forwarded-proto') ?? 'https';
++      const host = requestHeaders.get('x-forwarded-host') ?? requestHeaders.get('host');
++      const requestOrigin = new URL(`${protocol}://${host}`);
++      const authOrigin = authUrl ? new URL(authUrl) : requestOrigin;
++      secure = [requestOrigin, authOrigin].some(
++        (origin) => origin.protocol !== 'http:' || origin.hostname !== 'localhost',
++      );
++    } catch {
++      // An invalid or unavailable origin must retain secure cookies.
++    }
++  }
++
++  const prefix = secure ? '__Secure-' : '';
++  const csrfPrefix = secure ? '__Host-' : '';
++  const options = { secure, httpOnly: true, sameSite: 'lax', path: '/' } as const;
++
++  return {
++    sessionToken: {
++      name: secure ? SECURE_SESSION_COOKIE_NAME : SESSION_COOKIE_NAME,
++      options,
++    },
++    callbackUrl: { name: `${prefix}${APP_COOKIE_PREFIX}.callback-url`, options },
++    csrfToken: { name: `${csrfPrefix}${APP_COOKIE_PREFIX}.csrf-token`, options },
++    pkceCodeVerifier: { name: `${prefix}${APP_COOKIE_PREFIX}.pkce.code_verifier`, options },
++    state: { name: `${prefix}${APP_COOKIE_PREFIX}.state`, options },
++    nonce: { name: `${prefix}${APP_COOKIE_PREFIX}.nonce`, options },
++    webauthnChallenge: { name: `${prefix}${APP_COOKIE_PREFIX}.challenge`, options },
++  } satisfies NextAuthConfig['cookies'];
++}
+diff --git a/apps/chat-bot/src/auth/cookies.test.ts b/apps/chat-bot/src/auth/cookies.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fd07954c6e511787cfd1978d02f51e6bd62fe5b5
+--- /dev/null
++++ b/apps/chat-bot/src/auth/cookies.test.ts
+@@ -0,0 +1,129 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import { getAuthCookies as getChatCookies } from './cookies';
++import { getAuthCookies as getAdminCookies } from '../../../admin/src/auth/cookies';
++
++const cookieSuffixes = {
++  sessionToken: 'session-token',
++  callbackUrl: 'callback-url',
++  csrfToken: 'csrf-token',
++  pkceCodeVerifier: 'pkce.code_verifier',
++  state: 'state',
++  nonce: 'nonce',
++  webauthnChallenge: 'challenge',
++} as const;
++
++function requestHeaders(protocol = 'http', host = 'localhost:3000') {
++  return new Headers({ host, 'x-forwarded-proto': protocol });
++}
++
++beforeEach(() => {
++  vi.stubEnv('NODE_ENV', 'development');
++  vi.stubEnv('AUTH_URL', undefined);
++  vi.stubEnv('NEXTAUTH_URL', undefined);
++});
++
++afterEach(() => vi.unstubAllEnvs());
++
++describe.each([
++  { app: 'chat', namespace: 'ais-chat-app.authjs', getCookies: getChatCookies },
++  { app: 'admin', namespace: 'ais-chat-admin.authjs', getCookies: getAdminCookies },
++])('$app auth cookies', ({ namespace, getCookies }) => {
++  function expectCookieContract(headers: Headers, secure: boolean) {
++    const cookies = getCookies(headers);
++    expect(Object.keys(cookies).sort()).toEqual(Object.keys(cookieSuffixes).sort());
++
++    for (const key of Object.keys(cookieSuffixes) as (keyof typeof cookieSuffixes)[]) {
++      const prefix = secure ? (key === 'csrfToken' ? '__Host-' : '__Secure-') : '';
++      expect(cookies[key]).toEqual({
++        name: `${prefix}${namespace}.${cookieSuffixes[key]}`,
++        options: { secure, httpOnly: true, sameSite: 'lax', path: '/' },
++      });
++    }
++  }
++
++  it('uses legal unprefixed cookies for HTTP localhost development', () => {
++    expectCookieContract(requestHeaders(), false);
++  });
++
++  it('supports the admin development port without changing cookie scope', () => {
++    expectCookieContract(requestHeaders('http', 'localhost:3001'), false);
++  });
++
++  it.each(['production', 'test'] as const)('preserves secure cookies in %s mode', (mode) => {
++    vi.stubEnv('NODE_ENV', mode);
++    expectCookieContract(requestHeaders(), true);
++  });
++
++  it('preserves secure cookies for HTTPS development', () => {
++    expectCookieContract(requestHeaders('https'), true);
++  });
++
++  it('preserves secure cookies for non-local HTTP development', () => {
++    expectCookieContract(requestHeaders('http', 'chat.example.com'), true);
++  });
++
++  it('does not mistake a localhost-looking external host for localhost', () => {
++    expectCookieContract(requestHeaders('http', 'localhost.example.com'), true);
++  });
++
++  it('uses the forwarded public host rather than an internal host', () => {
++    const headers = requestHeaders('http', 'localhost:3000');
++    headers.set('x-forwarded-host', 'chat.example.com');
++    expectCookieContract(headers, true);
++  });
++
++  it('keeps secure cookies when the protocol is unavailable', () => {
++    expectCookieContract(new Headers({ host: 'localhost:3000' }), true);
++  });
++
++  it('keeps secure cookies when the host is unavailable', () => {
++    expectCookieContract(new Headers({ 'x-forwarded-proto': 'http' }), true);
++  });
++
++  it('keeps secure cookies when the request origin is malformed', () => {
++    expectCookieContract(requestHeaders('http', 'not a host'), true);
++  });
++
++  it.each(['AUTH_URL', 'NEXTAUTH_URL'])('honors an HTTPS %s override', (key) => {
++    vi.stubEnv(key, 'https://localhost:3000/api/auth');
++    expectCookieContract(requestHeaders(), true);
++  });
++
++  it('honors AUTH_URL before NEXTAUTH_URL', () => {
++    vi.stubEnv('AUTH_URL', 'https://localhost:3000');
++    vi.stubEnv('NEXTAUTH_URL', 'http://localhost:3000/api/auth');
++    expectCookieContract(requestHeaders(), true);
++  });
++
++  it('allows a matching explicit local HTTP auth URL', () => {
++    vi.stubEnv('NEXTAUTH_URL', 'http://localhost:3001/api/auth');
++    expectCookieContract(requestHeaders('http', 'localhost:3001'), false);
++  });
++
++  it('never downgrades an HTTPS request because of an HTTP auth URL', () => {
++    vi.stubEnv('AUTH_URL', 'http://localhost:3000');
++    expectCookieContract(requestHeaders('https'), true);
++  });
++
++  it('never downgrades a public request because of a local auth URL', () => {
++    vi.stubEnv('AUTH_URL', 'http://localhost:3000');
++    expectCookieContract(requestHeaders('http', 'chat.example.com'), true);
++  });
++
++  it('keeps secure cookies for a malformed auth URL', () => {
++    vi.stubEnv('AUTH_URL', 'not a URL');
++    expectCookieContract(requestHeaders(), true);
++  });
++});
++
++describe('chat/admin namespace separation', () => {
++  it.each(['development', 'production'] as const)('has no cookie collisions in %s', (mode) => {
++    vi.stubEnv('NODE_ENV', mode);
++    const chatNames = Object.values(getChatCookies(requestHeaders())).map((cookie) => cookie.name);
++    const adminNames = Object.values(getAdminCookies(requestHeaders('http', 'localhost:3001'))).map(
++      (cookie) => cookie.name,
++    );
++
++    expect(chatNames.filter((name) => adminNames.includes(name))).toEqual([]);
++  });
++});
+diff --git a/apps/chat-bot/src/auth/cookies.ts b/apps/chat-bot/src/auth/cookies.ts
+index d841dba37e2a32b9b45e153196034fd1949ea645..8f531126c75c178b1fb03d7e21f246e8f26b6c50 100644
+--- a/apps/chat-bot/src/auth/cookies.ts
++++ b/apps/chat-bot/src/auth/cookies.ts
+@@ -1,30 +1,46 @@
+ import type { NextAuthConfig } from 'next-auth';
+ 
+-// The chat-bot and admin app run on the same host, so Auth.js's default (unnamespaced)
+-// cookies would collide during concurrent OAuth sign-ins. We namespace every
+-// Auth.js cookie per app, not just the session token.
+-//
+-// Auth.js only auto-prepends `__Secure-`/`__Host-` to its own default cookie names,
+-// so overriding `name` requires us to add the prefixes ourselves. We always use the
+-// secure variants (in dev too): browsers treat http://localhost as a secure context,
+-// so `Secure`-flagged cookies still work there.
++// Cookies are shared across ports, so keep every Auth.js cookie namespaced per app.
+ export const APP_COOKIE_PREFIX = 'ais-chat-app.authjs';
+ 
+ export const SESSION_COOKIE_NAME = `${APP_COOKIE_PREFIX}.session-token`;
+ export const SECURE_SESSION_COOKIE_NAME = `__Secure-${SESSION_COOKIE_NAME}`;
+ 
+-export const AUTH_COOKIES: NextAuthConfig['cookies'] = {
+-  sessionToken: { name: SECURE_SESSION_COOKIE_NAME, options: { secure: true } },
+-  callbackUrl: { name: `__Secure-${APP_COOKIE_PREFIX}.callback-url`, options: { secure: true } },
+-  csrfToken: { name: `__Host-${APP_COOKIE_PREFIX}.csrf-token`, options: { secure: true } },
+-  pkceCodeVerifier: {
+-    name: `__Secure-${APP_COOKIE_PREFIX}.pkce.code_verifier`,
+-    options: { secure: true },
+-  },
+-  state: { name: `__Secure-${APP_COOKIE_PREFIX}.state`, options: { secure: true } },
+-  nonce: { name: `__Secure-${APP_COOKIE_PREFIX}.nonce`, options: { secure: true } },
+-  webauthnChallenge: {
+-    name: `__Secure-${APP_COOKIE_PREFIX}.challenge`,
+-    options: { secure: true },
+-  },
+-};
++export function getAuthCookies(requestHeaders: Pick<Headers, 'get'>) {
++  let secure = true;
++
++  // Only plain-HTTP localhost development may omit Secure and its required prefixes.
++  if (process.env.NODE_ENV === 'development') {
++    try {
++      // Match Auth.js's origin precedence, including explicit URL overrides.
++      // eslint-disable-next-line turbo/no-undeclared-env-vars
++      const authUrl = process.env.AUTH_URL ?? process.env.NEXTAUTH_URL;
++      const protocol = requestHeaders.get('x-forwarded-proto') ?? 'https';
++      const host = requestHeaders.get('x-forwarded-host') ?? requestHeaders.get('host');
++      const requestOrigin = new URL(`${protocol}://${host}`);
++      const authOrigin = authUrl ? new URL(authUrl) : requestOrigin;
++      secure = [requestOrigin, authOrigin].some(
++        (origin) => origin.protocol !== 'http:' || origin.hostname !== 'localhost',
++      );
++    } catch {
++      // An invalid or unavailable origin must retain secure cookies.
++    }
++  }
++
++  const prefix = secure ? '__Secure-' : '';
++  const csrfPrefix = secure ? '__Host-' : '';
++  const options = { secure, httpOnly: true, sameSite: 'lax', path: '/' } as const;
++
++  return {
++    sessionToken: {
++      name: secure ? SECURE_SESSION_COOKIE_NAME : SESSION_COOKIE_NAME,
++      options,
++    },
++    callbackUrl: { name: `${prefix}${APP_COOKIE_PREFIX}.callback-url`, options },
++    csrfToken: { name: `${csrfPrefix}${APP_COOKIE_PREFIX}.csrf-token`, options },
++    pkceCodeVerifier: { name: `${prefix}${APP_COOKIE_PREFIX}.pkce.code_verifier`, options },
++    state: { name: `${prefix}${APP_COOKIE_PREFIX}.state`, options },
++    nonce: { name: `${prefix}${APP_COOKIE_PREFIX}.nonce`, options },
++    webauthnChallenge: { name: `${prefix}${APP_COOKIE_PREFIX}.challenge`, options },
++  } satisfies NextAuthConfig['cookies'];
++}
+diff --git a/apps/chat-bot/src/auth/index.ts b/apps/chat-bot/src/auth/index.ts
+index e0844c50198cf837045a527b792df44822ce8946..1141e0e24b110569ae3e6670745d60cd8aa606aa 100644
+--- a/apps/chat-bot/src/auth/index.ts
++++ b/apps/chat-bot/src/auth/index.ts
+@@ -1,4 +1,5 @@
+ import NextAuth, { NextAuthResult } from 'next-auth';
++import { headers } from 'next/headers';
+ import {
+   handleVidisJWTCallback,
+   validateAndSyncVidisUser,
+@@ -9,7 +10,7 @@ import { UserAndContext, userAndContextSchema } from './types';
+ import { logDebug, logError, logInfo, logWarning } from '@shared/logging';
+ import { sessionBlockList } from './session';
+ import { generateErrorUrl } from '@shared/auth/authentication-service';
+-import { AUTH_COOKIES } from './cookies';
++import { getAuthCookies } from './cookies';
+ 
+ declare module 'next-auth' {
+   interface Session {
+@@ -22,9 +23,9 @@ declare module 'next-auth' {
+ 
+ const SESSION_LIFETIME_SECONDS = 60 * 60 * 8;
+ 
+-const result = NextAuth({
++const result = NextAuth(async (request) => ({
+   providers: [vidisConfig],
+-  cookies: AUTH_COOKIES,
++  cookies: getAuthCookies(request?.headers ?? (await headers())),
+   jwt: {
+     maxAge: SESSION_LIFETIME_SECONDS,
+   },
+@@ -134,7 +135,7 @@ const result = NextAuth({
+       /* raise custom metric here as soon as we have one */
+     },
+   },
+-});
++}));
+ 
+ export const handlers: NextAuthResult['handlers'] = result.handlers;
+ export const auth: NextAuthResult['auth'] = result.auth;

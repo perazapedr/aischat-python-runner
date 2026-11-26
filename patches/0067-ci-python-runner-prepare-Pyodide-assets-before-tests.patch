@@ -1,0 +1,19 @@
+From 4d4433289f2d0d340894292c2eb0cc75640d224a Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 7 Oct 2026 15:14:47 +0200
+Subject: ci(python-runner): prepare Pyodide assets before tests
+
+
+diff --git a/.github/workflows/checks.yml b/.github/workflows/checks.yml
+index a2bda7343186f6fadf60abf39d137a5ccaeb03dd..ab3c9c52ca5bca76dff9161dbb318d1ae1f2e830 100644
+--- a/.github/workflows/checks.yml
++++ b/.github/workflows/checks.yml
+@@ -164,6 +164,8 @@ jobs:
+             turbo-test-${{ runner.os }}-
+       - name: Run api database migrations
+         run: pnpm --filter @ais-chat/api-database run db:migrate
++      - name: Prepare Pyodide assets
++        run: pnpm --filter ais-chat-app run prepare:pyodide
+       - name: Check unit tests
+         run: pnpm run test:coverage
+ 

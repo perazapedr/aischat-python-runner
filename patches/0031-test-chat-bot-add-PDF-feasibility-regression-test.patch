@@ -1,0 +1,473 @@
+From 7a82ac41e8e5cda75120c578c3dea710958bd852 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sun, 27 Sep 2026 23:39:43 +0200
+Subject: test(chat-bot): add PDF feasibility regression test
+
+
+diff --git a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e0a941ee62c769d40eedb5a71147ae7e78a1a58a
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+@@ -0,0 +1,461 @@
++import { beforeAll, describe, expect, it } from 'vitest';
++import { loadPyodide, type PyodideInterface } from 'pyodide';
++import type { PyProxy } from 'pyodide/ffi';
++import path from 'node:path';
++
++function runWithCleanup<T>(action: () => T, cleanup: () => void): T {
++  let actionError: unknown;
++  try {
++    return action();
++  } catch (err) {
++    actionError = err;
++    throw err;
++  } finally {
++    try {
++      cleanup();
++    } catch (cleanupError) {
++      if (!actionError) {
++        throw cleanupError;
++      }
++    }
++  }
++}
++
++function cleanRunDirectory(pyodide: PyodideInterface, dirPath: string): void {
++  pyodide.runPython("import os; os.chdir('/home/pyodide')");
++  if (!pyodide.FS.analyzePath(dirPath).exists) {
++    return;
++  }
++
++  const entries = pyodide.FS.readdir(dirPath).filter((f: string) => f !== '.' && f !== '..');
++  for (const entry of entries) {
++    pyodide.FS.unlink(`${dirPath}/${entry}`);
++  }
++  pyodide.FS.rmdir(dirPath);
++}
++
++describe('M15B Deterministic PDF Feasibility Prototype', () => {
++  let pyodide: PyodideInterface;
++  const vendoredAssetsPath =
++    path.resolve(__dirname, '../../../public/vendor/pyodide/314.0.7') + '/';
++
++  beforeAll(async () => {
++    pyodide = await loadPyodide({ indexURL: vendoredAssetsPath });
++    await pyodide.loadPackage('matplotlib');
++  }, 30_000);
++
++  it('Test A: generates a valid single-page vector PDF in Pyodide WASM', () => {
++    const runDir = '/tmp/ais_run_single';
++    cleanRunDirectory(pyodide, runDir);
++
++    runWithCleanup(
++      () => {
++        pyodide.FS.mkdir(runDir);
++
++        const tStart = performance.now();
++        pyodide.runPython(`
++import os
++import matplotlib
++matplotlib.use('Agg')
++import matplotlib.pyplot as plt
++
++os.chdir('${runDir}')
++fig, ax = plt.subplots()
++ax.plot([0, 1, 2], [0, 1, 4])
++ax.set_title("PDF feasibility")
++fig.savefig("single.pdf", format="pdf")
++plt.close(fig)
++os.chdir('/home/pyodide')
++`);
++        const durationMs = performance.now() - tStart;
++
++        const data: Uint8Array = pyodide.FS.readFile(`${runDir}/single.pdf`);
++        expect(data.length).toBeGreaterThan(0);
++
++        const header = Buffer.from(data.slice(0, 8)).toString('utf8');
++        expect(header.startsWith('%PDF-')).toBe(true);
++
++        const trailerWindow = Buffer.from(data.slice(-1024)).toString('utf8');
++        expect(trailerWindow).toContain('%%EOF');
++
++        console.log(
++          `[Test A] Single-page PDF: ${data.length} bytes generated in ${durationMs.toFixed(1)} ms`,
++        );
++      },
++      () => cleanRunDirectory(pyodide, runDir),
++    );
++  });
++
++  it('Test B: generates a multi-page PDF using PdfPages in Pyodide WASM', () => {
++    const runDir = '/tmp/ais_run_multi';
++    cleanRunDirectory(pyodide, runDir);
++
++    runWithCleanup(
++      () => {
++        pyodide.FS.mkdir(runDir);
++
++        const tStart = performance.now();
++        pyodide.runPython(`
++import os
++from matplotlib.backends.backend_pdf import PdfPages
++import matplotlib.pyplot as plt
++
++os.chdir('${runDir}')
++page_count = 0
++with PdfPages("multi.pdf") as pdf:
++    fig1, ax1 = plt.subplots()
++    ax1.plot([0, 1], [0, 1])
++    pdf.savefig(fig1)
++    plt.close(fig1)
++
++    fig2, ax2 = plt.subplots()
++    ax2.plot([0, 1], [1, 0])
++    pdf.savefig(fig2)
++    plt.close(fig2)
++
++    page_count = pdf.get_pagecount()
++os.chdir('/home/pyodide')
++`);
++        const durationMs = performance.now() - tStart;
++
++        const pageCount = pyodide.globals.get('page_count') as number;
++        expect(pageCount).toBe(2);
++
++        const data: Uint8Array = pyodide.FS.readFile(`${runDir}/multi.pdf`);
++        expect(data.length).toBeGreaterThan(0);
++
++        const header = Buffer.from(data.slice(0, 8)).toString('utf8');
++        expect(header.startsWith('%PDF-')).toBe(true);
++
++        const trailerWindow = Buffer.from(data.slice(-1024)).toString('utf8');
++        expect(trailerWindow).toContain('%%EOF');
++
++        console.log(
++          `[Test B] Multi-page (2 pages) PDF: ${data.length} bytes, pageCount=${pageCount} generated in ${durationMs.toFixed(1)} ms`,
++        );
++      },
++      () => cleanRunDirectory(pyodide, runDir),
++    );
++  });
++
++  it('Test C: generates an analytical PDF report with text, table, and plot within Matplotlib scope', () => {
++    const runDir = '/tmp/ais_run_report';
++    cleanRunDirectory(pyodide, runDir);
++
++    runWithCleanup(
++      () => {
++        pyodide.FS.mkdir(runDir);
++
++        const tStart = performance.now();
++        pyodide.runPython(`
++import os
++from matplotlib.backends.backend_pdf import PdfPages
++import matplotlib.pyplot as plt
++
++os.chdir('${runDir}')
++with PdfPages('report.pdf') as pdf:
++    # Page 1: Title, text summary, and table
++    fig1 = plt.figure(figsize=(8.5, 11))
++    ax1 = fig1.add_subplot(111)
++    ax1.axis('off')
++    fig1.suptitle('Experiment Summary Report', fontsize=18, fontweight='bold', y=0.95)
++
++    desc = '''This report summarizes the experimental run performed locally in AIS.chat.
++All calculations and charts were generated on-device using WebAssembly.'''
++    ax1.text(0.05, 0.85, desc, fontsize=12, verticalalignment='top')
++
++    table_data = [
++        ['Parameter', 'Target', 'Measured', 'Status'],
++        ['Voltage (V)', '5.00', '4.98', 'PASS'],
++        ['Current (mA)', '120.0', '118.5', 'PASS'],
++        ['Temperature (C)', '45.0', '42.3', 'PASS'],
++        ['Efficiency (%)', '92.0', '93.4', 'PASS']
++    ]
++    table = ax1.table(cellText=table_data, loc='center', cellLoc='center', colWidths=[0.3, 0.2, 0.2, 0.2])
++    table.auto_set_font_size(False)
++    table.set_fontsize(11)
++    table.scale(1, 1.5)
++
++    pdf.savefig(fig1)
++    plt.close(fig1)
++
++    # Page 2: Analytical plot
++    fig2, ax2 = plt.subplots(figsize=(8.5, 6))
++    x = [1, 2, 3, 4, 5]
++    y = [2.1, 3.8, 5.2, 7.1, 9.0]
++    ax2.plot(x, y, 'o-', color='tab:blue', label='Measured data')
++    ax2.set_title('Voltage vs Time Response', fontsize=14)
++    ax2.set_xlabel('Time (s)')
++    ax2.set_ylabel('Voltage (V)')
++    ax2.grid(True, linestyle='--', alpha=0.6)
++    ax2.legend()
++
++    pdf.savefig(fig2)
++    plt.close(fig2)
++os.chdir('/home/pyodide')
++`);
++        const durationMs = performance.now() - tStart;
++
++        const data: Uint8Array = pyodide.FS.readFile(`${runDir}/report.pdf`);
++        expect(data.length).toBeGreaterThan(0);
++
++        const header = Buffer.from(data.slice(0, 8)).toString('utf8');
++        expect(header.startsWith('%PDF-')).toBe(true);
++
++        const trailerWindow = Buffer.from(data.slice(-1024)).toString('utf8');
++        expect(trailerWindow).toContain('%%EOF');
++
++        console.log(
++          `[Test C] Text/Table/Plot PDF: ${data.length} bytes generated in ${durationMs.toFixed(1)} ms`,
++        );
++      },
++      () => cleanRunDirectory(pyodide, runDir),
++    );
++  });
++
++  it('Test D: enforces per-run directory isolation and prevents stale file leakage across executions', () => {
++    const runDirA = '/tmp/ais_run_A';
++    const runDirB = '/tmp/ais_run_B';
++    cleanRunDirectory(pyodide, runDirA);
++    cleanRunDirectory(pyodide, runDirB);
++
++    runWithCleanup(
++      () => {
++        pyodide.FS.mkdir(runDirA);
++        pyodide.FS.mkdir(runDirB);
++
++        // Execution 1 in runDirA
++        pyodide.runPython(`
++import os
++import matplotlib.pyplot as plt
++os.chdir('${runDirA}')
++fig, ax = plt.subplots()
++ax.plot([0, 1], [0, 1])
++fig.savefig('old.pdf', format='pdf')
++plt.close(fig)
++os.chdir('/home/pyodide')
++`);
++
++        const filesA: string[] = pyodide.FS.readdir(runDirA).filter(
++          (f: string) => !f.startsWith('.'),
++        );
++        expect(filesA).toContain('old.pdf');
++
++        // Execution 2 in runDirB (same warm worker)
++        pyodide.runPython(`
++import os
++import matplotlib.pyplot as plt
++os.chdir('${runDirB}')
++fig, ax = plt.subplots()
++ax.plot([0, 1], [1, 0])
++fig.savefig('new.pdf', format='pdf')
++plt.close(fig)
++os.chdir('/home/pyodide')
++`);
++
++        const filesB: string[] = pyodide.FS.readdir(runDirB).filter(
++          (f: string) => !f.startsWith('.'),
++        );
++        expect(filesB).toContain('new.pdf');
++        expect(filesB).not.toContain('old.pdf');
++
++        cleanRunDirectory(pyodide, runDirA);
++        cleanRunDirectory(pyodide, runDirB);
++
++        const tmpContents: string[] = pyodide.FS.readdir('/tmp').filter(
++          (f: string) => !f.startsWith('.'),
++        );
++        expect(tmpContents).not.toContain('ais_run_A');
++        expect(tmpContents).not.toContain('ais_run_B');
++      },
++      () => {
++        cleanRunDirectory(pyodide, runDirA);
++        cleanRunDirectory(pyodide, runDirB);
++      },
++    );
++  });
++
++  it('Test E: verifies error-after-PDF semantics and physical file retention before cleanup', () => {
++    const runDir = '/tmp/ais_run_err';
++    cleanRunDirectory(pyodide, runDir);
++
++    runWithCleanup(
++      () => {
++        pyodide.FS.mkdir(runDir);
++
++        let caughtError: unknown;
++        try {
++          pyodide.runPython(`
++import os
++import matplotlib.pyplot as plt
++os.chdir('${runDir}')
++fig, ax = plt.subplots()
++ax.plot([1, 2], [3, 4])
++fig.savefig('partial-result.pdf', format='pdf')
++plt.close(fig)
++raise RuntimeError('intentional test error')
++`);
++        } catch (err) {
++          caughtError = err;
++        } finally {
++          pyodide.runPython("import os; os.chdir('/home/pyodide')");
++        }
++
++        expect(caughtError).toBeDefined();
++
++        // The partial file physically exists in MEMFS right after the crash
++        const files = pyodide.FS.readdir(runDir).filter((f: string) => !f.startsWith('.'));
++        expect(files).toContain('partial-result.pdf');
++      },
++      () => cleanRunDirectory(pyodide, runDir),
++    );
++  });
++
++  it('Test F: verifies Matplotlib PNG capture pattern functions alongside PDF backend in vendored runtime', () => {
++    // Note: This test verifies that the underlying Matplotlib Agg in-memory BytesIO
++    // capture pattern functions in the vendored Pyodide environment alongside the PDF backend.
++    // Full Worker postMessage routing and UI lifecycle are tested separately in E2E and worker suites.
++    let bridgePy: PyProxy | undefined;
++    let rawPlotsPy: PyProxy | undefined;
++
++    runWithCleanup(
++      () => {
++        pyodide.runPython(`
++def _setup_ais_plot_bridge():
++    import sys, types, io, warnings
++    bridge = sys.modules.get('_ais_plot_bridge')
++    if bridge is None:
++        bridge = types.ModuleType('_ais_plot_bridge')
++        sys.modules['_ais_plot_bridge'] = bridge
++        bridge.captured_plots = []
++
++    import matplotlib
++    matplotlib.use('Agg')
++    import matplotlib.pyplot as plt
++    import matplotlib._pylab_helpers as pylab_helpers
++    from matplotlib.backend_bases import FigureManagerBase
++
++    def _capture_figure(fig):
++        buf = io.BytesIO()
++        try:
++            fig.savefig(buf, format='png')
++            bridge.captured_plots.append(buf.getvalue())
++        finally:
++            buf.close()
++            plt.close(fig)
++
++    def _capture_all_open_figures(*args, **kwargs):
++        managers = list(pylab_helpers.Gcf.get_all_fig_managers())
++        for manager in managers:
++            _capture_figure(manager.canvas.figure)
++
++    def _get_and_clear_plots():
++        plots = list(bridge.captured_plots)
++        bridge.captured_plots.clear()
++        return plots
++
++    def _reset_matplotlib_state():
++        bridge.captured_plots.clear()
++        plt.close('all')
++
++    plt.show = _capture_all_open_figures
++    FigureManagerBase.show = lambda self: _capture_figure(self.canvas.figure)
++    bridge.capture_figures = _capture_all_open_figures
++    bridge.get_and_clear_plots = _get_and_clear_plots
++    bridge.reset_matplotlib_state = _reset_matplotlib_state
++
++_setup_ais_plot_bridge()
++`);
++
++        pyodide.runPython(`
++import matplotlib.pyplot as plt
++fig, ax = plt.subplots()
++ax.plot([0, 1], [0, 1])
++plt.show()
++`);
++
++        bridgePy = pyodide.runPython("__import__('sys').modules['_ais_plot_bridge']") as PyProxy;
++        rawPlotsPy = (bridgePy.get_and_clear_plots as () => PyProxy)() as PyProxy;
++        const plots: Uint8Array[] = rawPlotsPy.toJs();
++
++        expect(plots.length).toBe(1);
++        const firstPlot = plots[0];
++        expect(firstPlot).toBeDefined();
++        expect(firstPlot?.length).toBeGreaterThan(0);
++        // Validate PNG signature: 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
++        expect(firstPlot?.[0]).toBe(0x89);
++        expect(firstPlot?.[1]).toBe(0x50);
++        expect(firstPlot?.[2]).toBe(0x4e);
++        expect(firstPlot?.[3]).toBe(0x47);
++      },
++      () => {
++        rawPlotsPy?.destroy();
++        bridgePy?.destroy();
++      },
++    );
++  });
++
++  it('Representative Measurements: 1-page, 3-page, and 5-page PDFs', () => {
++    const benchFiles = ['/tmp/bench_1.pdf', '/tmp/bench_3.pdf', '/tmp/bench_5.pdf'];
++
++    runWithCleanup(
++      () => {
++        // 1-page PDF
++        const t1Start = performance.now();
++        pyodide.runPython(`
++fig, ax = plt.subplots()
++ax.plot([0, 1, 2], [0, 1, 4])
++ax.set_title('1-Page Benchmark')
++fig.savefig('/tmp/bench_1.pdf', format='pdf')
++plt.close(fig)
++`);
++        const t1Duration = performance.now() - t1Start;
++        const bytes1 = pyodide.FS.readFile('/tmp/bench_1.pdf').length;
++
++        // 3-page PDF
++        const t3Start = performance.now();
++        pyodide.runPython(`
++from matplotlib.backends.backend_pdf import PdfPages
++with PdfPages('/tmp/bench_3.pdf') as pdf:
++    for i in range(3):
++        fig, ax = plt.subplots()
++        ax.plot([0, 1, 2], [0, (i+1), (i+1)**2])
++        ax.set_title(f'Page {i+1}')
++        pdf.savefig(fig)
++        plt.close(fig)
++`);
++        const t3Duration = performance.now() - t3Start;
++        const bytes3 = pyodide.FS.readFile('/tmp/bench_3.pdf').length;
++
++        // 5-page PDF
++        const t5Start = performance.now();
++        pyodide.runPython(`
++with PdfPages('/tmp/bench_5.pdf') as pdf:
++    for i in range(5):
++        fig, ax = plt.subplots()
++        ax.plot([0, 1, 2], [0, (i+1), (i+1)**2])
++        ax.set_title(f'Page {i+1}')
++        pdf.savefig(fig)
++        plt.close(fig)
++`);
++        const t5Duration = performance.now() - t5Start;
++        const bytes5 = pyodide.FS.readFile('/tmp/bench_5.pdf').length;
++
++        console.log(`[Benchmark] 1 Page: ${bytes1} bytes, ${t1Duration.toFixed(1)} ms`);
++        console.log(`[Benchmark] 3 Pages: ${bytes3} bytes, ${t3Duration.toFixed(1)} ms`);
++        console.log(`[Benchmark] 5 Pages: ${bytes5} bytes, ${t5Duration.toFixed(1)} ms`);
++
++        expect(bytes1).toBeGreaterThan(0);
++        expect(bytes3).toBeGreaterThan(bytes1);
++        expect(bytes5).toBeGreaterThan(bytes3);
++      },
++      () => {
++        for (const file of benchFiles) {
++          if (pyodide.FS.analyzePath(file).exists) {
++            pyodide.FS.unlink(file);
++          }
++        }
++      },
++    );
++  });
++});

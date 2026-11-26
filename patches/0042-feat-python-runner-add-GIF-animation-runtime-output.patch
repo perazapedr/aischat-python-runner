@@ -1,0 +1,482 @@
+From 592fa54aaff17095a6aa60f49a16be75decebbbd Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 30 Sep 2026 14:26:29 +0200
+Subject: feat(python-runner): add GIF animation runtime output
+
+
+diff --git a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+index 0d22acfe6ebbe43be4f881e64122bcaed7090e43..1c9e970f5fe24779488e8e803388d9f8b303b74f 100644
+--- a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+@@ -755,4 +755,45 @@ print("symlink created")
+       }
+     }
+   });
++
++  it('Real Runtime Test 13: collects a FuncAnimation GIF from PillowWriter and isolates the next run', async () => {
++    const result = await executePython(
++      pyodide,
++      `
++import matplotlib.pyplot as plt
++from matplotlib.animation import FuncAnimation, PillowWriter
++
++fig, ax = plt.subplots(figsize=(1.6, 1.2), dpi=100)
++line, = ax.plot([], [], lw=2)
++ax.set_xlim(0, 1)
++ax.set_ylim(0, 1)
++
++def update(frame):
++    line.set_data([0, frame / 4], [0, frame / 4])
++    return (line,)
++
++animation = FuncAnimation(fig, update, frames=5, interval=100)
++animation.save("animation.gif", writer=PillowWriter(fps=10))
++plt.close(fig)
++`,
++    );
++
++    expect(result.status).toBe('success');
++    if (result.status !== 'success') throw new Error('Expected successful GIF execution');
++    expect(result.animations).toHaveLength(1);
++    expect(result.plots).toEqual([]);
++    const gif = result.animations![0]!;
++    expect(gif.mimeType).toBe('image/gif');
++    expect(gif.data).toBeInstanceOf(Uint8Array);
++    expect(gif.data.length).toBeGreaterThan(1_000);
++    expect(Buffer.from(gif.data.slice(0, 6)).toString('ascii')).toBe('GIF89a');
++    expect(gif.width).toBe(160);
++    expect(gif.height).toBe(120);
++    expect(pyodide.runPython('import os; os.getcwd()')).toBe('/home/pyodide');
++
++    const nextResult = await executePython(pyodide, 'print("next run")');
++    expect(nextResult.status).toBe('success');
++    expect(nextResult.stdout).toBe('next run');
++    expect(nextResult).not.toHaveProperty('animations');
++  });
+ }, 20_000);
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index ffa316686880629892c50308cc168bd3023daae8..0d339090e76cc7511024743d45462c7e93d020b5 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -334,6 +334,9 @@ const validPdfBytes = Buffer.concat([
+   Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n'),
+   Buffer.from('%%EOF\n'),
+ ]);
++const validGif89aBytes = new Uint8Array([
++  0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x40, 0x01, 0xf0, 0x00, 0x00, 0x00, 0x00,
++]);
+ 
+ describe('executePython', () => {
+   beforeEach(() => {
+@@ -2150,5 +2153,189 @@ describe('executePython', () => {
+       expect(result.status).toBe('success');
+       expect(result.plots).toHaveLength(1);
+     });
++
++    describe('GIF animation output', () => {
++      it.each([
++        ['GIF89a', validGif89aBytes],
++        [
++          'GIF87a',
++          new Uint8Array([...validGif89aBytes.slice(0, 4), 0x37, ...validGif89aBytes.slice(5)]),
++        ],
++      ])('publishes one top-level %s GIF with dimensions', async (_format, bytes) => {
++        const runtime = createRuntime(({ writeRunFile, writeStdout }) => {
++          writeStdout('animation ready');
++          writeRunFile('animation.GIF', bytes);
++        });
++
++        const result = await executePython(runtime, 'create GIF');
++        expect(result.status).toBe('success');
++        expect(result.stdout).toBe('animation ready');
++        expect(result).toHaveProperty('animations', [
++          { mimeType: 'image/gif', data: bytes, width: 320, height: 240 },
++        ]);
++        expect(result.pdfs).toEqual([]);
++      });
++
++      it('leaves ordinary runs and nested GIFs without animation output', async () => {
++        const runtime = createRuntime(({ mkdirRunDir, writeRunFile }) => {
++          mkdirRunDir('nested');
++          writeRunFile('nested/animation.gif', validGif89aBytes);
++        });
++        const result = await executePython(runtime, 'ordinary run');
++        expect(result.status).toBe('success');
++        expect(result).not.toHaveProperty('animations');
++      });
++
++      it.each([
++        ['empty', new Uint8Array()],
++        ['wrong header', new Uint8Array(Buffer.from('NOT_GIF_BYTES'))],
++        ['truncated header', validGif89aBytes.slice(0, 9)],
++        ['zero dimensions', new Uint8Array([...validGif89aBytes.slice(0, 6), 0, 0, 0, 0, 0, 0, 0])],
++      ])('returns a controlled error for %s GIF data', async (_reason, bytes) => {
++        const runtime = createRuntime(({ writeRunFile }) => writeRunFile('bad.gif', bytes));
++        const result = await executePython(runtime, 'write malformed GIF');
++        expect(result.status).toBe('error');
++        expect(result).not.toHaveProperty('animations');
++        expect(result).toMatchObject({
++          error: { kind: 'runtime', message: expect.stringContaining('Invalid GIF output') },
++        });
++      });
++
++      it('ignores GIF symlinks and never reads their external target', async () => {
++        const runtime = createRuntime(({ writeGlobalFile, symlinkRunDir }) => {
++          writeGlobalFile('/tmp/outside.gif', validGif89aBytes);
++          symlinkRunDir('/tmp/outside.gif', 'animation.gif');
++        });
++        const result = await executePython(runtime, 'create symlink');
++        expect(result.status).toBe('success');
++        expect(result).not.toHaveProperty('animations');
++        expect(runtime.FS.readFile).not.toHaveBeenCalledWith('/tmp/outside.gif');
++      });
++
++      it('rejects two GIFs, suppresses PDFs, and cleans up both files', async () => {
++        let runDir: string | undefined;
++        const runtime = createRuntime(({ writeRunFile, getRunDir }) => {
++          runDir = getRunDir();
++          writeRunFile('a.gif', validGif89aBytes);
++          writeRunFile('b.gif', validGif89aBytes);
++          writeRunFile('report.pdf', validPdfBytes);
++        });
++        const result = await executePython(runtime, 'write two GIFs');
++        expect(result.status).toBe('error');
++        expect(result).toMatchObject({
++          error: { kind: 'runtime', message: expect.stringContaining('maximum one GIF') },
++        });
++        expect(result).not.toHaveProperty('animations');
++        expect(result.pdfs).toEqual([]);
++        expect(runtime.FS.unlink).toHaveBeenCalledWith(`${runDir}/a.gif`);
++        expect(runtime.FS.unlink).toHaveBeenCalledWith(`${runDir}/b.gif`);
++        expect(runtime.FS.rmdir).toHaveBeenCalledWith(runDir);
++      });
++
++      it('checks the provisional byte limit before reading a GIF', async () => {
++        const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
++          writeRunFile('huge.gif', validGif89aBytes);
++          setFileSize('huge.gif', 10 * 1024 * 1024 + 1);
++        });
++        const result = await executePython(runtime, 'write oversized GIF');
++        expect(result.status).toBe('error');
++        expect(result).toMatchObject({
++          error: { kind: 'runtime', message: expect.stringContaining('provisional 10 MiB') },
++        });
++        expect(runtime.FS.readFile).not.toHaveBeenCalled();
++      });
++
++      it('does not publish a GIF after a later Python exception', async () => {
++        const runtime = createRuntime(({ writeRunFile }) => {
++          writeRunFile('animation.gif', validGif89aBytes);
++          throw new MockPythonError('RuntimeError', 'boom');
++        });
++        const result = await executePython(runtime, 'save GIF then fail');
++        expect(result.status).toBe('error');
++        expect(result).toMatchObject({ error: { kind: 'python', type: 'RuntimeError' } });
++        expect(result).not.toHaveProperty('animations');
++      });
++
++      it('does not publish a collected GIF when run-directory cleanup fails afterward', async () => {
++        let runDir: string | undefined;
++        const runtime = createRuntime(
++          ({ writeRunFile, getRunDir }) => {
++            runDir = getRunDir();
++            writeRunFile('animation.gif', validGif89aBytes);
++          },
++          '',
++          { rmdirError: new Error('Simulated cleanup failure') },
++        );
++
++        const result = await executePython(runtime, 'save GIF then cleanup fails');
++        expect(runtime.FS.readFile).toHaveBeenCalledWith(`${runDir}/animation.gif`);
++        expect(runtime.FS.rmdir).toHaveBeenCalledWith(runDir);
++        expect(result.status).toBe('error');
++        expect(result).toMatchObject({
++          error: { kind: 'runtime', message: 'Simulated cleanup failure' },
++        });
++        expect(result).not.toHaveProperty('animations');
++      });
++
++      it.each([
++        ['static PNG', true, false],
++        ['PDF', false, true],
++      ])('collects GIF alongside %s', async (_name, withPlot, withPdf) => {
++        const png = new Uint8Array(24);
++        png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
++        const runtime = createRuntime(
++          ({ writeRunFile }) => {
++            writeRunFile('animation.gif', validGif89aBytes);
++            if (withPdf) writeRunFile('report.pdf', validPdfBytes);
++          },
++          '',
++          { mockPlots: withPlot ? [png] : [] },
++        );
++        const result = await executePython(runtime, 'import matplotlib.pyplot as plt');
++        expect(result.status).toBe('success');
++        expect(result).toMatchObject({ animations: [{ data: validGif89aBytes }] });
++        expect(result.plots).toHaveLength(withPlot ? 1 : 0);
++        expect(result.pdfs).toHaveLength(withPdf ? 1 : 0);
++      });
++
++      it('collects GIF with stdout, a static PNG plot, and a PDF', async () => {
++        const png = new Uint8Array(24);
++        png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
++        const runtime = createRuntime(
++          ({ writeStdout, writeRunFile }) => {
++            writeStdout('all outputs');
++            writeRunFile('animation.gif', validGif89aBytes);
++            writeRunFile('report.pdf', validPdfBytes);
++          },
++          '',
++          { mockPlots: [png] },
++        );
++        const result = await executePython(runtime, 'import matplotlib.pyplot as plt\nall outputs');
++        expect(result.status).toBe('success');
++        expect(result.stdout).toBe('all outputs');
++        expect(result.plots[0]?.data).toEqual(png);
++        expect(result.pdfs?.[0]?.filename).toBe('report.pdf');
++        expect(result).toMatchObject({ animations: [{ data: validGif89aBytes }] });
++      });
++
++      it('removes the GIF and does not leak it into the next run', async () => {
++        let runDir: string | undefined;
++        let runNumber = 0;
++        const runtime = createRuntime(({ writeRunFile, getRunDir }) => {
++          runNumber++;
++          if (runNumber === 1) {
++            runDir = getRunDir();
++            writeRunFile('animation.gif', validGif89aBytes);
++          }
++        });
++        const first = await executePython(runtime, 'first');
++        const second = await executePython(runtime, 'second');
++        expect(first).toMatchObject({ animations: [expect.anything()] });
++        expect(second.status).toBe('success');
++        expect(second).not.toHaveProperty('animations');
++        expect(runtime.FS.unlink).toHaveBeenCalledWith(`${runDir}/animation.gif`);
++        expect(runtime.FS.rmdir).toHaveBeenCalledWith(runDir);
++      });
++    });
+   });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index bed28400aee7c624822d6f62d5c801e9b0f52bb5..7a7dadde99244e7fcf08066e6099af92eba10277 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -3,6 +3,7 @@ import type { PyProxy } from 'pyodide/ffi';
+ import pyodidePackage from 'pyodide/package.json';
+ import {
+   createPythonRuntimeError,
++  type PythonAnimation,
+   type PythonExecutionError,
+   type PythonExecutionResult,
+   type PythonPdf,
+@@ -450,6 +451,70 @@ function collectDiscoveredPdfs(runtime: PyodideInterface, runDir: string): Pytho
+   return pdfs;
+ }
+ 
++// Provisional safety limit for M16E; M16F will define the product guardrails.
++const MAX_PROVISIONAL_GIF_BYTES = 10 * 1024 * 1024;
++
++function collectDiscoveredAnimation(runtime: PyodideInterface, runDir: string): PythonAnimation[] {
++  if (!runtime.FS) {
++    return [];
++  }
++
++  const candidates: Array<{ path: string; size: number }> = [];
++  for (const entry of runtime.FS.readdir(runDir)) {
++    if (!entry.toLowerCase().endsWith('.gif')) {
++      continue;
++    }
++
++    const path = `${runDir}/${entry}`;
++    try {
++      const stat = runtime.FS.lstat(path);
++      if (!runtime.FS.isLink(stat.mode) && runtime.FS.isFile(stat.mode)) {
++        candidates.push({ path, size: stat.size });
++      }
++    } catch {
++      continue;
++    }
++  }
++
++  if (candidates.length > 1) {
++    throw new Error('GIF output limit exceeded: maximum one GIF per execution.');
++  }
++  const candidate = candidates[0];
++  if (!candidate) {
++    return [];
++  }
++  if (candidate.size > MAX_PROVISIONAL_GIF_BYTES) {
++    throw new Error('GIF output exceeds the provisional 10 MiB safety limit.');
++  }
++
++  const data = runtime.FS.readFile(candidate.path);
++  if (!(data instanceof Uint8Array)) {
++    throw new Error('Invalid GIF output: expected binary bytes.');
++  }
++  if (data.byteLength > MAX_PROVISIONAL_GIF_BYTES) {
++    throw new Error('GIF output exceeds the provisional 10 MiB safety limit.');
++  }
++  if (
++    data.byteLength < 13 ||
++    data[0] !== 0x47 ||
++    data[1] !== 0x49 ||
++    data[2] !== 0x46 ||
++    data[3] !== 0x38 ||
++    (data[4] !== 0x37 && data[4] !== 0x39) ||
++    data[5] !== 0x61
++  ) {
++    throw new Error('Invalid GIF output: missing or truncated GIF87a/GIF89a header.');
++  }
++
++  const width = data[6]! | (data[7]! << 8);
++  const height = data[8]! | (data[9]! << 8);
++  if (width === 0 || height === 0) {
++    throw new Error('Invalid GIF output: zero width or height.');
++  }
++
++  return [{ mimeType: 'image/gif', data: data as Uint8Array<ArrayBuffer>, width, height }];
++}
++
+ export function removeRunDirectoryRecursive(runtime: PyodideInterface, dirPath: string): void {
+   if (!runtime.FS) {
+     return;
+@@ -505,6 +570,7 @@ export async function executePython(
+     let warnings: PythonWarning[] = [];
+     let plots: PythonPlot[] = [];
+     let pdfs: PythonPdf[] = [];
++    let animations: PythonAnimation[] = [];
+     let executionError: unknown;
+     let executionGlobals: PyProxy | undefined;
+     let isWarningCaptureActive = false;
+@@ -617,6 +683,14 @@ export async function executePython(
+         pdfs = [];
+       }
+ 
++      if (executionError === undefined && isRunDirCreated) {
++        try {
++          animations = collectDiscoveredAnimation(runtime, runDir);
++        } catch (error) {
++          executionError = error;
++        }
++      }
++
+       if (isCwdChanged) {
+         try {
+           runtime.runPython("import os; os.chdir('/home/pyodide')");
+@@ -653,6 +727,7 @@ export async function executePython(
+       warnings,
+       plots,
+       pdfs,
++      ...(animations.length > 0 ? { animations } : {}),
+     };
+   });
+ 
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+index 304a2dc8aeb79a35b0e936259991136b1fad4289..4625188de3916a3bf9543f4cfdbf49cb0e01504a 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+@@ -99,9 +99,10 @@ describe('python-runtime-types', () => {
+     expect(phases).toEqual(['loading-packages', 'executing']);
+   });
+ 
+-  it('supports PythonPlot, PythonPdf, and PythonWarning, and ensures PythonExecutionResult is structuredClone compatible', () => {
++  it('supports plots, PDFs, GIF animations, and warnings through structuredClone', () => {
+     const plotData = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+     const pdfData = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 4, 5, 6]);
++    const gifData = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0]);
+     const successResult: import('./python-runtime-types').PythonExecutionResult = {
+       status: 'success',
+       stdout: 'done',
+@@ -129,6 +130,7 @@ describe('python-runtime-types', () => {
+           data: pdfData,
+         },
+       ],
++      animations: [{ mimeType: 'image/gif', data: gifData, width: 1, height: 1 }],
+     };
+ 
+     const errorResult: import('./python-runtime-types').PythonExecutionResult = {
+@@ -152,11 +154,19 @@ describe('python-runtime-types', () => {
+     };
+ 
+     const clonedSuccess = structuredClone(successResult);
++    if (clonedSuccess.status !== 'success') throw new Error('Expected success result');
+     expect(clonedSuccess).toEqual(successResult);
+     expect(clonedSuccess.plots[0]?.data).toBeInstanceOf(Uint8Array);
+     expect(clonedSuccess.pdfs?.[0]?.data).toBeInstanceOf(Uint8Array);
+     expect(clonedSuccess.pdfs?.[0]?.filename).toBe('report.pdf');
+     expect(clonedSuccess.pdfs?.[0]?.mimeType).toBe('application/pdf');
++    expect(clonedSuccess.animations?.[0]?.data).toBeInstanceOf(Uint8Array);
++    expect(clonedSuccess.animations?.[0]).toEqual({
++      mimeType: 'image/gif',
++      data: gifData,
++      width: 1,
++      height: 1,
++    });
+     expect(clonedSuccess.warnings).toEqual([
+       {
+         category: 'UserWarning',
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+index 0a93ac7138ec14faac81fe465bc6f552ae5ad72f..f9f213a19a0cddb6c3f44fccab59c50cda67549b 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+@@ -38,6 +38,13 @@ export type PythonPdf = {
+   data: Uint8Array<ArrayBuffer>;
+ };
+ 
++export type PythonAnimation = {
++  mimeType: 'image/gif';
++  data: Uint8Array<ArrayBuffer>;
++  width?: number;
++  height?: number;
++};
++
+ export type PythonExecutionResult =
+   | {
+       status: 'success';
+@@ -46,6 +53,7 @@ export type PythonExecutionResult =
+       warnings: PythonWarning[];
+       plots: PythonPlot[];
+       pdfs?: PythonPdf[];
++      animations?: PythonAnimation[];
+     }
+   | {
+       status: 'error';
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+index 7428acfd3de6b320fdd0ca07b65370e6092341db..48619afb31a7cb703db6d7d471555de22b0962cc 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+@@ -177,6 +177,33 @@ describe('PythonWorkerClient', () => {
+     await expect(execution).resolves.toEqual(result);
+   });
+ 
++  it('preserves GIF bytes and existing fields through the worker result message', async () => {
++    const { client, worker } = createClient();
++    await initializeClient(client, worker);
++    const bytes = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0]);
++    const result: PythonExecutionResult = {
++      ...SUCCESS_RESULT,
++      stdout: 'rendered',
++      animations: [{ mimeType: 'image/gif', data: bytes, width: 1, height: 1 }],
++    };
++    const execution = client.executePython('render()');
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(2));
++    const response: PythonWorkerResponse = {
++      type: 'result',
++      id: getMessage(worker, 1).id,
++      result,
++    };
++    worker.respond(structuredClone(response));
++
++    const received = await execution;
++    if (received.status !== 'success') throw new Error('Expected success result');
++    expect(received).toEqual(result);
++    expect(received.animations?.[0]?.data).toBeInstanceOf(Uint8Array);
++    expect(received.animations?.[0]?.data).toEqual(bytes);
++    expect(received.plots).toEqual([]);
++    expect(received.pdfs).toEqual([]);
++  });
++
+   // Test 2 – Manual Cancel
+   it('cancels active execution when cancelCurrentExecution is called and returns cancelled result', async () => {
+     const { client, worker } = createClient();

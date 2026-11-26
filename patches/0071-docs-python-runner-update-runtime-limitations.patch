@@ -1,0 +1,103 @@
+From ca4dbcd296107c7f93b22d616923175aca24cee2 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Thu, 8 Oct 2026 01:34:39 +0200
+Subject: docs(python-runner): update runtime limitations
+
+
+diff --git a/docs/python-runner/limitations.md b/docs/python-runner/limitations.md
+index e007af7c872b8b16a3fb6bd11557fcb2b95075b1..17389f667d52efa29cd3c349723886af9b99141c 100644
+--- a/docs/python-runner/limitations.md
++++ b/docs/python-runner/limitations.md
+@@ -1,6 +1,6 @@
+ # AIS.chat Local Python Runner – Security & Runtime Limitations
+ 
+-Diese Dokumentation fasst den aktuellen technischen Rahmen, die Sicherheitsgrenzen und die bekannten Limitationen des lokalen Python-Runners in AIS.chat (Stand Milestone M16, GIF v1) zusammen. Frühere Milestone-Berichte beschreiben ihren jeweiligen historischen Stand.
++Diese Dokumentation fasst den aktuellen technischen Rahmen, die Sicherheitsgrenzen und die bekannten Limitationen des lokalen Python-Runners in AIS.chat zusammen. Frühere Milestone-Berichte beschreiben ihren jeweiligen historischen Stand.
+ 
+ Maßgeblich für das Verhalten sind die [Runtime](../../apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts), der [Worker-Client](../../apps/chat-bot/src/services/python-runtime/python-worker-client.ts) und die [Chat-Ausgabe](../../apps/chat-bot/src/components/chat/code-block.tsx). Die [Generierungsrichtlinien](../../apps/chat-bot/src/app/api/utils/python-runner-prompt.ts) steuern Modellantworten, ersetzen aber keine technische Runtime-Prüfung.
+ 
+@@ -29,6 +29,7 @@ Maßgeblich für das Verhalten sind die [Runtime](../../apps/chat-bot/src/servic
+   - Dateien außerhalb des laufbezogenen Arbeitsverzeichnisses können im virtuellen Dateisystem (MEMFS) zwischen Läufen desselben Workers bestehen bleiben. Für das laufbezogene Verzeichnis wird nach dem Lauf Cleanup versucht (siehe Abschnitt 5).
+ - **Matplotlib State:** Figures und Plot-Puffer werden bei regulären Läufen vor und nach der Ausführung über `plt.close("all")` und Bridge-Resets bereinigt. Diese Reset-Versuche sind keine Integritätsgarantie gegenüber manipulierten Modulen.
+ - **Worker-Reset bei Abbruch:** Timeout oder manueller Cancel terminieren den Worker (`worker.terminate()`), setzen den Client-Zustand zurück und schließen aktive sowie wartende Requests ab. Der nächste Lauf erstellt einen frischen Worker und initialisiert eine Runtime ohne vorherige MEMFS- oder Modulzustände.
++- **Initialisierungsfehler:** Scheitert die Pyodide-Initialisierung (auch der Import von `pyodide.mjs`), schlägt der aktuelle Lauf fehl und der Client terminiert und verwirft den Worker. Erst der nächste manuelle Lauf erstellt einen frischen Worker und versucht die Initialisierung erneut; es gibt keinen automatischen Retry.
+ - **Andere Fehler:** Beobachtete Worker-`error`-/`messageerror`-Ereignisse können ebenfalls einen Reset auslösen. Ein gewöhnlicher Python-`MemoryError` kann als Ausführungsfehler zurückgegeben werden, ohne den warmen Worker zu ersetzen. Bei Browser-, Tab- oder Prozessausfall ist eine Wiederherstellung der UI nicht garantiert.
+ 
+ ---
+@@ -96,7 +97,14 @@ Das sind probabilistische Generierungsanweisungen, **keine harten Runtime-Limits
+ - **Browser-Timing:** Timer und Abbruch hängen vom Browser/Event-Loop ab. Die zehn Sekunden sind weder die gesamte Request-Dauer noch eine CPU-Quote oder ein Memory Cap.
+ - **Timeout / Cancel:** Ein ablaufender Timer oder manueller „Stop“ terminiert den Worker und setzt den aktiven Worker-Pfad zurück; der nächste Lauf erstellt einen frischen Worker (siehe Abschnitt 2).
+ 
+-### Ebene 3: Artefakt-Publikationsgrenzen
++### Ebene 3: Ausgabe- und Artefakt-Publikationsgrenzen
++
++- **`stdout` / `stderr`:** Je Kanal unabhängig höchstens 262.144 UTF-8-Bytes (256 KiB) pro Lauf. Die Erfassung hält feste Anfangs-/Endpuffer; bei Überschreitung enthält die Publikation höchstens 131.069 Anfangs- und 131.070 Endbytes sowie den fünf Byte großen Trenner `\n…\n`, jeweils an vollständigen Unicode-Codepoints begrenzt. Anschließend wird wie bisher ein abschließender Zeilenumbruch entfernt. Die Ausführung läuft trotz Textkürzung weiter; die UI zeigt Kürzungshinweise.
++- **Warnungen:** Höchstens 100 Einträge und zusammen höchstens 65.536 Bytes (64 KiB) für UTF-8-kodierte Kategorie, Meldung, Dateiname und dezimale Zeilennummern-Metadaten; feste Objektschlüssel zählen nicht dazu. Die letzte aufgenommene Warnung kann gekürzt werden, weitere werden ausgelassen und gezählt. Python-Warnfilter bleiben maßgeblich; Kürzung und Auslassungen werden in der UI angezeigt.
++- **Python-Fehlerdiagnostik:** Fehlermeldung und Traceback teilen sich höchstens 65.536 UTF-8-Bytes (64 KiB); eine Kürzung wird angezeigt. Dies ist keine allgemeine Grenze für Runtime-Fehlermeldungen oder Python-Speicher.
++- **Statische PNGs:** Höchstens 10 erfasste Plots pro Lauf, höchstens 4.000.000 Pixel pro Bild und zusammen höchstens 16.000.000 Pixel. Maßgeblich sind die Dimensionen im kodierten PNG-Header, nicht allein Figure-Größe oder DPI. Überschreitungen führen zu einem Ausführungsfehler und unterdrücken die PNG-Publikation, auch wenn Python-Code die Capture-Exception abfängt. Es gibt keinen allgemeinen Cap für kodierte PNG-Bytes und keine separaten Breiten-/Höhenlimits.
++
++Diese Grenzen beschränken erfasste bzw. publizierte Ausgaben, nicht beliebige Python-Allokationen oder bereits beim Rendern/Formatieren entstandene Zwischenobjekte. Insbesondere erfolgt die PNG-Dimensionsprüfung nach `savefig` und garantiert keine Begrenzung des Matplotlib-Spitzenspeichers.
+ 
+ | GIF-Prüfung                          | Grenze               |
+ | ------------------------------------ | -------------------- |
+@@ -113,9 +121,8 @@ Alle Dimensionsgrenzen gelten gemeinsam: 1600×1200 ist wegen der Pixelfläche *
+ ### Derzeit NICHT implementierte Limits
+ 
+ - **Memory Cap:** Kein globales Heap-Limit oder Raw-Frame-Speicherlimit; Browser-/Wasm-Speichergrenzen sind keine garantierte OOM-Recovery (siehe Abschnitt 2).
+-- **Output-Truncation:** Keine Längenbegrenzung für `stdout` oder `stderr`. Exzessive Ausgaben können den Main Thread belasten.
+-- **Warning-Limit:** Warnungen werden unbegrenzt gesammelt.
+-- **Statische PNG-Limits:** Keine Begrenzung der Figure-Anzahl oder Bilddimensionen/DPI für statische PNG-Erfassung. Die separaten GIF-Grenzen gelten weiterhin.
++- **Dateisystem-Quota:** Keine allgemeine MEMFS-Quota. Die Publikationsgrenzen begrenzen weder beliebige Dateien noch den gesamten Python-Heap.
++- **PNG-Byte-Cap:** Keine allgemeine Grenze für die kodierte PNG-Dateigröße; Pixelbudgets sind keine Byte- oder Speicherquota.
+ 
+ ### Speicher- und Performance-Grenzen
+ 
+@@ -152,7 +159,7 @@ GIF, statische PNGs, PDFs, `stdout`, `stderr` und Warnungen können in einem erf
+ 
+ ### Akzeptierte GIF-Validierungsgrenze (v1)
+ 
+-Der Collector prüft Anzahl, Bytes, mindestens 13 Header-Bytes mit `GIF87a`/`GIF89a`-Signatur und logische Dimensionen. Er ist **kein vollständiger GIF-Decoder** und prüft weder Writer-Herkunft noch tatsächliche Frame-Anzahl. Nicht jeder beschädigte oder unvollständige GIF-Inhalt wird dadurch erkannt; browserseitige GIF-Dekodierungsfehler haben keinen Runner-spezifischen `onError`-Alert.
++Der Collector prüft Anzahl, Bytes, mindestens 13 Header-Bytes mit `GIF87a`/`GIF89a`-Signatur und logische Dimensionen. Er ist **kein vollständiger GIF-Decoder** und prüft weder Writer-Herkunft noch tatsächliche Frame-Anzahl. Nicht jeder beschädigte oder unvollständige GIF-Inhalt wird dadurch erkannt; browserseitige GIF-Dekodierungsfehler werden separat als Preview-Fehler mit `role="alert"` angezeigt, ohne das Python-Ergebnis in einen Ausführungsfehler umzuwandeln.
+ 
+ Fängt Nutzer-/Modellcode einen eigenen Save-Fehler ab und unterdrückt ihn, kann die Runtime nicht erkennen, dass die beabsichtigte Animation fehlt. Die Prompt-Vorgabe, solche Hauptausgabefehler nicht zu verschlucken, ist keine technische Erfolgsgarantie.
+ 
+@@ -202,6 +209,7 @@ Der AIS.chat Local Python Runner ist ein kontrollierter mathematischer Browser-R
+ - Bei unveränderter Ergebnisidentität bleibt die URL bestehen. Ersatz, Rerun, Fehlerzustand und Unmount geben die vorherige URL mit `URL.revokeObjectURL` frei; ein noch wartender RAF-Callback wird beim Cleanup abgebrochen.
+ - Die Preview wird nur angezeigt, wenn ihre gespeicherte Ergebnisidentität zum aktuellen Erfolgsergebnis passt. Dadurch wird keine alte GIF-URL mit einem neuen Ergebnis angezeigt.
+ - Statische PNG-URLs besitzen einen separaten Lifecycle. PDF-Download-URLs werden erst beim Download-Klick erstellt und anschließend zur Freigabe eingeplant.
++- **Preview-Fehler:** Blob-/ObjectURL-Erzeugungsfehler werden für PNG und GIF je Vorschau abgefangen und mit übersetztem `role="alert"`-Feedback angezeigt. Browser-Dekodierungsfehler entfernen das betroffene Bild und zeigen ebenfalls Feedback. Erfolgreiche Geschwistervorschauen und andere Ausgaben bleiben nutzbar; dies sind UI-Preview-Fehler, keine Python-Ausführungsfehler. Ein neuer manueller Lauf kann neue Vorschauen erzeugen.
+ - Revocation gibt die URL-Bindung frei, verspricht aber keine unmittelbare Freigabe aller Ergebnis-, Blob- oder Decoder-Speicherzustände.
+ 
+ ---
+@@ -209,10 +217,10 @@ Der AIS.chat Local Python Runner ist ein kontrollierter mathematischer Browser-R
+ ## 13. Accessibility der GIF-Preview (v1)
+ 
+ - **Markup und Sprache:** Natives, responsives `<img>` (`max-w-full h-auto`) mit übersetztem generischem Alt-Text für `de`, `en`, `fr`, `it`, `ar`. Dieser identifiziert eine Python-Animation, beschreibt jedoch nicht ihren wechselnden mathematischen/visuellen Inhalt.
+-- **Bewegung:** Die Preview ist kein interaktiver Player. Von `PillowWriter` erzeugte GIFs loopen kontinuierlich; nach dem Lauf gibt es keine Pause-/Stop-/Hide-/Replay-Steuerung und kein `prefers-reduced-motion`-Verhalten. „Stop“ bricht die Python-Ausführung ab, kontrolliert aber keine bereits angezeigte GIF-Wiedergabe.
+-- **Fehler:** Ausführungsfehler erscheinen in der normalen Runner-Fehleranzeige (`role="alert"`); GIF-Dekodierungsfehler im Browser haben keinen eigenen Runner-Alert.
++- **Bewegung:** Die Preview ist kein interaktiver Player. Von `PillowWriter` erzeugte GIFs loopen kontinuierlich, solange sie angezeigt werden. Eine explizite Anzeigen-/Ausblenden-Steuerung entfernt bzw. montiert das Bild, ohne die ObjectURL zu ersetzen. Bei `prefers-reduced-motion: reduce` bleibt die Animation zunächst verborgen und kann ausdrücklich angezeigt werden. Ein Wechsel zu reduzierter Bewegung blendet sie aus; die Rückkehr zur normalen Präferenz zeigt sie nicht automatisch wieder an. Es gibt keine Frame-, Pause- oder dedizierte Replay-Steuerung. „Stop“ bricht die Python-Ausführung ab, kontrolliert aber keine bereits angezeigte GIF-Wiedergabe.
++- **Fehler:** Ausführungsfehler erscheinen in der normalen Runner-Fehleranzeige (`role="alert"`); GIF-Allokations- und Dekodierungsfehler erhalten separates Preview-Feedback (siehe Abschnitt 12).
+ 
+-Diese Eigenschaften sind **aktuelle v1-Limitationen**, keine WCAG-Konformitätsaussage. Reichere Inhaltsbeschreibungen, Reduced-Motion-Alternativen oder Pause-/Hide-Mechanismen sind zukünftige Accessibility-Arbeit, falls Produktanforderungen sie verlangen; daraus folgt keine Anforderung, das frühere Frame-Player-Konzept umzusetzen.
++Generischer Alt-Text und fehlende Frame-/Pause-Steuerung bleiben Limitationen. Die vorhandenen Controls und Statusmeldungen sind keine WCAG-Konformitätsaussage und keine VoiceOver-/NVDA-Zertifizierung. Reichere Inhaltsbeschreibungen oder statische Bewegungsalternativen bleiben mögliche zukünftige Accessibility-Arbeit; daraus folgt keine Anforderung, das frühere Frame-Player-Konzept umzusetzen.
+ 
+ ---
+ 
+@@ -220,7 +228,7 @@ Diese Eigenschaften sind **aktuelle v1-Limitationen**, keine WCAG-Konformitätsa
+ 
+ Die [Python-Runner-Browser-E2E-Definition](../../apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts) läuft derzeit ausschließlich auf Chromium und überspringt Nicht-Chromium-Projekte ausdrücklich. Ihr Animationstest verwendet eine festgelegte Mock-LLM-Fixture über den echten Chat-Codeblock und den produktiven Worker-/Pyodide-Pfad; er prüft reale GIF-Dekodierung im Browser, Ausgabekoexistenz und responsives Layout bei Desktop- und schmaler Viewport-Größe. Das ist keine Prüfung der Befolgung von Prompts durch echte Modelle.
+ 
+-Firefox/Safari sind durch diese Animations-E2E-Matrix nicht verifiziert. Eine Matrix für reale mobile Safari-/Android-Geräte, speicherarme Geräte, Screenreader oder Reduced Motion ist nicht etabliert. Ein schmaler Chromium-Viewport ist kein mobiler Gerätenachweis. Verfügbarkeit von WebAssembly, Modul-Workern oder nativer GIF-Anzeige allein belegt keine AIS.chat-Kompatibilität; Pyodide-/Paketkompatibilität und GIF-Anzeige sind unterschiedliche Ebenen.
++Firefox/Safari sind durch diese Animations-E2E-Matrix nicht verifiziert. Chromium-E2E-Definitionen decken außerdem Reduced Motion, tastaturbedientes Anzeigen/Ausblenden, Präferenzwechsel und GIF-Dekodierungsfehler ab. Eine Matrix für reale mobile Safari-/Android-Geräte, speicherarme Geräte oder Screenreader ist nicht etabliert. Ein schmaler Chromium-Viewport ist kein mobiler Gerätenachweis. Verfügbarkeit von WebAssembly, Modul-Workern oder nativer GIF-Anzeige allein belegt keine AIS.chat-Kompatibilität; Pyodide-/Paketkompatibilität und GIF-Anzeige sind unterschiedliche Ebenen.
+ 
+ Unit-/UI-Tests und der [reale Pyodide-Runtime-Test](../../apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts) ergänzen die Testdefinitionen, ersetzen aber keine Browser-/Gerätematrix. Historische Milestone-Messungen und reale LLM-Stichproben sind begrenzte Evidenz, keine allgemeine Laufzeit-/Modellgarantie. Diese Dokumentationsausrichtung meldet keinen neuen Testlauf.
+ 
+@@ -239,6 +247,5 @@ Der aktuelle Prompt darf strenger bleiben und ungefragte Konvertierungsabschweif
+ Für zukünftige Produktions- oder Multi-User-Ausbaustufen können folgende Härtungsschritte evaluiert werden; sie sind keine implementierten Limits oder Voraussetzungen des aktuellen GIF-v1-Vertrags:
+ 
+ 1. **Network / JS-Bridge:** Direkten Netzwerkzugriff aus dem Python-Worker bei Bedarf technisch einschränken, z. B. durch kontrollierte Worker-APIs bzw. eine explizite Netzwerk-Policy. Eine restriktivere Content-Security-Policy kann ergänzend Cross-Origin-Verbindungen begrenzen, verhindert aber nicht automatisch Same-Origin-Requests.
+-2. **Output Truncation / statische Plot-Caps:** Text-/Warnungsmengen und statische Figure-Anzahl bzw. Dimensionen begrenzen, falls Produktanforderungen dies verlangen.
+-3. **Memory / Transfer:** Speicherprofiling, geeignete Heap-/Raw-Frame-Grenzen und Transferlisten evaluieren; keine OOM-Vermeidung durch den komprimierten GIF-Byte-Cap unterstellen.
+-4. **MEMFS-Cleanup:** Bereinigung von Dateien außerhalb des bereits pro Lauf bereinigten Arbeitsverzeichnisses evaluieren.
++2. **Memory / Transfer:** Speicherprofiling, geeignete Heap-/Raw-Frame-Grenzen und Transferlisten evaluieren; keine OOM-Vermeidung durch den komprimierten GIF-Byte-Cap unterstellen.
++3. **MEMFS-Cleanup:** Bereinigung von Dateien außerhalb des bereits pro Lauf bereinigten Arbeitsverzeichnisses evaluieren.

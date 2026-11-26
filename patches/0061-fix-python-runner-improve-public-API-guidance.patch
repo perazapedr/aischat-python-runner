@@ -1,0 +1,64 @@
+From 6b48dc5961b301b7563b0a64866f77c4401cbc61 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 6 Oct 2026 18:51:52 +0200
+Subject: fix(python-runner): improve public API guidance
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index 095ea81d87225519a2ca123a956646553dd12a0b..4f2d15979c116bacbcc4a19172846f4faadd49b1 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -161,6 +161,40 @@ describe('constructChatSystemPrompt', () => {
+     );
+   });
+ 
++  it.each([
++    { mode: 'standard chat', assistant: undefined },
++    {
++      mode: 'regular assistant',
++      assistant: {
++        id: 'public-api-assistant',
++        name: 'Mathe-Tutor',
++        instructions: 'Erkläre Schritt für Schritt',
++      } as AssistantSelectModel,
++    },
++  ])(
++    'requires public APIs and distinguishes scalar helpers from NumPy arrays in $mode',
++    ({ assistant }) => {
++      const prompt = constructChatSystemPrompt({
++        assistant,
++        isTeacher: true,
++        federalState: mockFederalState,
++      });
++
++      expect(prompt).toContain('dokumentierte öffentliche APIs');
++      expect(prompt).toContain('vermeide undokumentierte, private oder veraltete Namespaces/APIs');
++      expect(prompt).toContain('NumPy Module oder Funktionen der Python-Standardbibliothek');
++      expect(prompt).toContain('Verwende niemals `np.math`');
++      expect(prompt).toMatch(/skalare mathematische Hilfsfunktionen.*bei Bedarf.*`math`/);
++      expect(prompt).toContain('math.factorial(n)');
++      expect(prompt).toMatch(
++        /Array- und vektorisierte numerische Operationen.*NumPy.*bevorzugte Wahl/,
++      );
++      for (const api of ['np.sin(x)', 'np.exp(x)', 'np.linspace(...)']) {
++        expect(prompt).toContain(api);
++      }
++    },
++  );
++
+   it('hardens empirically verified Python runtime compatibility rules', () => {
+     const prompt = constructChatSystemPrompt({
+       isTeacher: true,
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index 63fdb6d04bd8155401dffa18883382c48a784cde..fd89f3033d75c8c1642ef8c18bf728a3c22e5572 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -32,6 +32,8 @@ Die lokale Umgebung unterstützt:
+ - NumPy,
+ - Matplotlib 3.10.x (inklusive PDF-Export über \`matplotlib.backends.backend_pdf.PdfPages\`).
+ 
++Verwende dokumentierte öffentliche APIs der unterstützten Bibliotheken; vermeide undokumentierte, private oder veraltete Namespaces/APIs, wenn eine unterstützte öffentliche API existiert. Gehe nicht davon aus, dass NumPy Module oder Funktionen der Python-Standardbibliothek über eigene Namespaces bereitstellt: Verwende niemals \`np.math\`. Nutze für skalare mathematische Hilfsfunktionen bei Bedarf das Standardbibliotheksmodul \`math\`, z. B. \`import math\` und \`math.factorial(n)\`. Für Array- und vektorisierte numerische Operationen bleibt NumPy die bevorzugte Wahl, z. B. \`np.sin(x)\`, \`np.exp(x)\` und \`np.linspace(...)\`.
++
+ Bekannte Runtime-Kompatibilität: Verwende für die Trapezregel ausschließlich \`np.trapezoid(y, x)\`. \`np.trapz\` ist in der bereitgestellten NumPy-Version nicht verfügbar und darf nicht erzeugt werden.
+ 
+ Verbindliche Paketgrenze: Unterstützt werden ausschließlich die Standardbibliothek, NumPy und Matplotlib. Importiere oder prüfe keine weiteren externen Bibliotheken, insbesondere kein SciPy, SymPy, pandas, seaborn, scikit-learn, plotly oder mpmath sowie kein ReportLab oder PyPDF – weder direkt noch bedingt über \`try/except\`, dynamische Ladeversuche (\`importlib\`, \`__import__\`) oder Paketinstallationen (\`pip\`, \`micropip\`). Installiere keine Pakete und erfinde keine nicht vorhandenen APIs. Wenn eine Aufgabe oder Nutzeranfrage ein nicht unterstütztes Paket nennt oder üblicherweise voraussetzt, importiere es keinesfalls: Erkläre die Einschränkung kurz im Fließtext und löse die Aufgabe, sofern fachlich machbar, stattdessen vollständig mit Standard-Python, NumPy oder Matplotlib.

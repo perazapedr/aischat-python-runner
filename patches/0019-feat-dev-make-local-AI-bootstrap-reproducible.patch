@@ -1,0 +1,940 @@
+From 2030bf95d0effbaea70808fd92d014853f1486c6 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 22 Sep 2026 23:37:42 +0200
+Subject: feat(dev): make local AI bootstrap reproducible
+
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1e01a19c985ac78b186092868555bbcbbf1aefbf..67ee90fef2fa2748aadd5c68432c4925f2c8a3bb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -99,7 +99,8 @@ pnpm dev:api             # Run API only
+ ```sh
+ pnpm db:migrate          # Migrate both databases
+ pnpm db:generate         # Generate migration (run in specific package)
+-pnpm db:seed             # Seed both databases (requires API keys + LLM credentials in .env.local)
++pnpm db:seed:local       # Canonical local bootstrap (seeds both databases, auto-configures key, syncs models)
++pnpm db:seed             # Alias for pnpm db:seed:local
+ ```
+ 
+ **Database change workflow:**
+diff --git a/README.md b/README.md
+index a18f37616e9d114e28137e141563e9b862564ccf..5a13c5670671f051ad6562cec2966b9b2f8515ae 100644
+--- a/README.md
++++ b/README.md
+@@ -183,33 +183,42 @@ If you start with a fresh database, apply migrations and seed both databases; ot
+ pnpm db:migrate
+ ```
+ 
+-Add api keys in your `.env.local` files for all federal states that you want to seed. These keys are used to fetch the available LLM models from the ais-chat-api (e.g. `DE_BY_API_KEY` for Bavaria). If you previously seeded the api database, use the resulting API key.
+-
+-The api database seed also requires LLM provider credentials for the models it creates locally. Add these to `apps/api/.env.local`:
++For real model inference, provide upstream provider credentials in `apps/api/.env.local` (e.g. for GPT-5 mini):
+ 
+ ```sh
+-LLM_IONOS_API_KEY=...
+-LLM_IONOS_BASE_URL=...
+-LLM_GPT4OMINI_API_KEY=...
+-LLM_GPT4OMINI_BASE_URL=...
+-LLM_GPT5NANO_API_KEY=...
+-LLM_GPT5NANO_BASE_URL=...
++LLM_GPT5MINI_API_KEY=...
++LLM_GPT5MINI_PROVIDER=openai # or azure (default)
+ ```
+ 
+-Without these, placeholder values are used and the models will not work until real keys are configured.
++Without real provider credentials, placeholder values are used during seeding so that local structures remain valid for development and offline testing.
+ 
+-The seeded models are routed through Bifrost. Start the local Docker services before seeding and keep `BIFROST_ADMIN_URL`, `BIFROST_ADMIN_USERNAME`, and `BIFROST_ADMIN_PASSWORD` configured so the seed can sync provider keys to Bifrost. With the standard local Docker Compose setup, `BIFROST_ADMIN_USERNAME=admin` and `BIFROST_ADMIN_PASSWORD=admin` work out of the box. Leave `LLM_MOCK_BASE_URL` unset or set it to `http://mock-llm:6556`; the URL must be reachable from the Bifrost container, not from the host.
++To seed both databases and configure local model routing, run the canonical local bootstrap command:
+ 
+ ```sh
+-pnpm db:seed
++pnpm db:seed:local
+ ```
+ 
+-You can now start the application from the root directory:
++This single command automatically:
++
++1. Seeds the API database (`api_db`) and registers models.
++2. Synchronizes provider keys with Bifrost (`http://localhost:8089`).
++3. Generates the development API key for `DE-TEST` and injects it into `apps/chat-bot/.env.local`.
++4. Starts a temporary API process (if not already running) to synchronize active models into `app_db`.
++5. Seeds the application database (`app_db`) with initial templates, static model configurations, and assets.
++
++You can now start the applications from the root directory:
+ 
+ ```sh
+ pnpm dev
+ ```
+ 
++### Python Runner Architecture Note
++
++AIS.chat includes a browser-local Python runner powered by Pyodide running inside a Web Worker.
++
++- **Model Neutrality**: The Python runner execution layer is completely model- and provider-neutral. It executes assistant Markdown fenced with exact language `python` directly inside the browser. Any supported model capable of producing standard Markdown Python blocks can use the runner.
++- **No LLM Tool Calling**: The runner evaluates Markdown code blocks emitted by the model; it does not intercept or execute proprietary LLM function/tool calls.
++
+ ### Keycloak
+ 
+ Keycloak is used for logins both locally and in e2e tests.
+diff --git a/apps/api/src/load-env.ts b/apps/api/src/load-env.ts
+index b916df036dcdd232932cbfcf42fa9a7d3a888823..907a90e151baeeea98b58d475f6efdab6eebf61d 100644
+--- a/apps/api/src/load-env.ts
++++ b/apps/api/src/load-env.ts
+@@ -5,6 +5,8 @@ import path from 'node:path';
+ // This must be imported before any other module that reads process.env.
+ // In production, environment variables are provided by the runtime (e.g. Docker).
+ if (process.env.NODE_ENV !== 'production') {
++  // Capture environment variables passed explicitly to the process (e.g. CLI, Docker, child process)
++  const initialEnv = { ...process.env };
+   // Load defaults for the current NODE_ENV first (e.g. .env.development), then
+   // .env.local with override so it takes precedence, mirroring Next.js's own
+   // .env.local > .env.$(NODE_ENV) precedence. Defaults to 'development' when
+@@ -15,6 +17,12 @@ if (process.env.NODE_ENV !== 'production') {
+     path: path.resolve(import.meta.dirname, '..', '.env.local'),
+     override: true,
+   });
++  // Ensure explicitly passed process environment variables take precedence over dotenv files
++  for (const [key, val] of Object.entries(initialEnv)) {
++    if (val !== undefined) {
++      process.env[key] = val;
++    }
++  }
+ }
+ 
+ // Default API_DATABASE_URL to DATABASE_URL so operators only need to configure
+diff --git a/apps/chat-bot/.env.example b/apps/chat-bot/.env.example
+index 934d3c1ba363a3a116a17402ae28492d74cea63c..a51865757401b1ece0dfe843612fe6db2793db3b 100644
+--- a/apps/chat-bot/.env.example
++++ b/apps/chat-bot/.env.example
+@@ -37,6 +37,11 @@ NEXT_PUBLIC_SENTRY_LOG_LEVEL=
+ # URL to ais-chat-api
+ API_URL=http://127.0.0.1:3002
+ 
++# Test federal state API key (DE-TEST).
++# Automatically generated and configured into apps/chat-bot/.env.local during 'pnpm db:seed:local'.
++# Only required if manually seeding the shared database outside the local orchestrator.
++DE_TEST_API_KEY=
++
+ # Bifrost gateway inference API, used when a model provider is set to bifrost
+ BIFROST_BASE_URL=http://localhost:8089/openai/v1
+ BIFROST_API_KEY=sk-bf-example-key
+diff --git a/package.json b/package.json
+index 7e5361553e82712ad8aca5e28ac7d34d77516f88..fd2d5ec1e197137f80512a1e6ee1a852cb1a2ac5 100644
+--- a/package.json
++++ b/package.json
+@@ -19,7 +19,9 @@
+     "test:coverage": "turbo run test:coverage",
+     "check-types": "turbo run check-types",
+     "db:migrate": "pnpm --filter @ais-chat/shared db:migrate:local && pnpm --filter @ais-chat/api-database db:migrate:local",
+-    "db:seed": "pnpm --filter @ais-chat/api-database db:seed && pnpm --filter @ais-chat/shared db:seed",
++    "db:seed": "pnpm db:seed:local",
++    "db:seed:local": "pnpm --filter @ais-chat/api-database exec tsx ../../scripts/seed-local.ts",
++    "db:seed:packages": "pnpm --filter @ais-chat/api-database db:seed && pnpm --filter @ais-chat/shared db:seed",
+     "db:seed:from-stage": "pnpm --filter @ais-chat/api-database db:seed:from-stage && pnpm --filter @ais-chat/shared db:seed:from-stage",
+     "jira:description": "pnpm --filter ais-chat-api exec tsx ../../scripts/jira-description.ts"
+   },
+diff --git a/packages/api-database/package.json b/packages/api-database/package.json
+index 6fa62cd9289c10203a473b71d8a11d2e208770c0..f965f6b3889a85014af0466f9c127b0a578f4c9b 100644
+--- a/packages/api-database/package.json
++++ b/packages/api-database/package.json
+@@ -9,7 +9,9 @@
+     ".": "./src/index.ts",
+     "./bifrost-provider-sync": "./src/bifrost-provider-sync/index.ts",
+     "./bifrost-provider-sync/error": "./src/bifrost-provider-sync/error.ts",
++    "./env-updater": "./src/env-updater.ts",
+     "./llm-model": "./src/llm-model/index.ts",
++    "./seed": "./src/seed.ts",
+     "./types": "./src/types.ts",
+     "./utils": "./src/api-utils/index.ts"
+   },
+diff --git a/packages/api-database/src/env-updater.test.ts b/packages/api-database/src/env-updater.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b20061128d4a1f6ee12c6acee9ccd7b2ce0fab00
+--- /dev/null
++++ b/packages/api-database/src/env-updater.test.ts
+@@ -0,0 +1,104 @@
++import { afterEach, beforeEach, describe, expect, it } from 'vitest';
++import fs from 'node:fs';
++import path from 'node:path';
++import os from 'node:os';
++import { upsertEnvVariable } from './env-updater';
++
++describe('upsertEnvVariable', () => {
++  let tempDir: string;
++  let testEnvPath: string;
++
++  beforeEach(() => {
++    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'env-updater-test-'));
++    testEnvPath = path.join(tempDir, '.env.local');
++  });
++
++  afterEach(() => {
++    fs.rmSync(tempDir, { recursive: true, force: true });
++  });
++
++  it('returns false/false when file does not exist', () => {
++    const result = upsertEnvVariable({
++      filePath: path.join(tempDir, 'nonexistent.env'),
++      key: 'TEST_KEY',
++      value: 'test-value',
++    });
++
++    expect(result).toEqual({ updated: false, created: false });
++  });
++
++  it('appends a new key when file exists but key is absent', () => {
++    fs.writeFileSync(testEnvPath, '# Initial comment\nEXISTING_KEY=existing-value\n', 'utf8');
++
++    const result = upsertEnvVariable({
++      filePath: testEnvPath,
++      key: 'DE_TEST_API_KEY',
++      value: 'sk-test-12345',
++    });
++
++    expect(result).toEqual({ updated: false, created: true });
++
++    const updatedContent = fs.readFileSync(testEnvPath, 'utf8');
++    expect(updatedContent).toBe(
++      '# Initial comment\nEXISTING_KEY=existing-value\nDE_TEST_API_KEY=sk-test-12345\n',
++    );
++  });
++
++  it('updates existing key in place without duplicating', () => {
++    fs.writeFileSync(
++      testEnvPath,
++      '# Comment\nDE_TEST_API_KEY=old-key\nOTHER_KEY=other-value\n',
++      'utf8',
++    );
++
++    const result = upsertEnvVariable({
++      filePath: testEnvPath,
++      key: 'DE_TEST_API_KEY',
++      value: 'new-key-value',
++    });
++
++    expect(result).toEqual({ updated: true, created: false });
++
++    const updatedContent = fs.readFileSync(testEnvPath, 'utf8');
++    expect(updatedContent).toBe(
++      '# Comment\nDE_TEST_API_KEY=new-key-value\nOTHER_KEY=other-value\n',
++    );
++  });
++
++  it('is idempotent when run multiple times', () => {
++    fs.writeFileSync(testEnvPath, 'FOO=bar\n', 'utf8');
++
++    upsertEnvVariable({
++      filePath: testEnvPath,
++      key: 'DE_TEST_API_KEY',
++      value: 'sk-val-1',
++    });
++
++    upsertEnvVariable({
++      filePath: testEnvPath,
++      key: 'DE_TEST_API_KEY',
++      value: 'sk-val-1',
++    });
++
++    const lines = fs
++      .readFileSync(testEnvPath, 'utf8')
++      .split('\n')
++      .filter((line) => line.startsWith('DE_TEST_API_KEY='));
++
++    expect(lines).toHaveLength(1);
++    expect(lines[0]).toBe('DE_TEST_API_KEY=sk-val-1');
++  });
++
++  it('handles empty initial file correctly', () => {
++    fs.writeFileSync(testEnvPath, '', 'utf8');
++
++    const result = upsertEnvVariable({
++      filePath: testEnvPath,
++      key: 'DE_TEST_API_KEY',
++      value: 'sk-val-empty',
++    });
++
++    expect(result).toEqual({ updated: false, created: true });
++    expect(fs.readFileSync(testEnvPath, 'utf8')).toBe('DE_TEST_API_KEY=sk-val-empty\n');
++  });
++});
+diff --git a/packages/api-database/src/env-updater.ts b/packages/api-database/src/env-updater.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..63458b343e728a430d8c44a305a1040c91ea69fe
+--- /dev/null
++++ b/packages/api-database/src/env-updater.ts
+@@ -0,0 +1,42 @@
++import fs from 'node:fs';
++
++/**
++ * Idempotently creates or updates an environment variable in an env file.
++ * Preserves all other variables, comments, empty lines, and file formatting.
++ */
++export function upsertEnvVariable({
++  filePath,
++  key,
++  value,
++}: {
++  filePath: string;
++  key: string;
++  value: string;
++}): { updated: boolean; created: boolean } {
++  if (!fs.existsSync(filePath)) {
++    return { updated: false, created: false };
++  }
++
++  const content = fs.readFileSync(filePath, 'utf8');
++  const lines = content.split('\n');
++  const keyRegex = new RegExp(`^\\s*${key}\\s*=`);
++
++  let foundIndex = -1;
++  for (let i = 0; i < lines.length; i++) {
++    if (keyRegex.test(lines[i]!)) {
++      foundIndex = i;
++      break;
++    }
++  }
++
++  if (foundIndex !== -1) {
++    lines[foundIndex] = `${key}=${value}`;
++    fs.writeFileSync(filePath, lines.join('\n'), 'utf8');
++    return { updated: true, created: false };
++  }
++
++  const cleanContent = content.length > 0 && !content.endsWith('\n') ? `${content}\n` : content;
++  const newContent = `${cleanContent}${key}=${value}\n`;
++  fs.writeFileSync(filePath, newContent, 'utf8');
++  return { updated: false, created: true };
++}
+diff --git a/packages/api-database/src/seed-bifrost.test.ts b/packages/api-database/src/seed-bifrost.test.ts
+index fb899cd2931f33938a8392538dec89ed19db3057..69fc432f79e355c4dcaaa7a8d4c537db5bc5415e 100644
+--- a/packages/api-database/src/seed-bifrost.test.ts
++++ b/packages/api-database/src/seed-bifrost.test.ts
+@@ -1,7 +1,11 @@
+ import { describe, expect, it, vi } from 'vitest';
+ import {
++  computeSeedProviderKeyName,
+   createGpt5MiniModel,
++  getKnownSeedProviderKeyNamesForModel,
+   GPT5MINI_MODEL_ID,
++  isSeedOwnedProviderKey,
++  isSeedProviderKeyName,
+   normalizeSeedModelForBifrost,
+   parseGpt5MiniProvider,
+ } from './seed-bifrost';
+@@ -103,3 +107,115 @@ describe('createGpt5MiniModel', () => {
+     expect(normalized.setting.provider).toBe('azure');
+   });
+ });
++
++describe('isSeedProviderKeyName', () => {
++  it('returns true for deterministic seed-generated provider key names', () => {
++    expect(isSeedProviderKeyName('azure-c21a18ff')).toBe(true);
++    expect(isSeedProviderKeyName('openai-a5de1f9d')).toBe(true);
++    expect(isSeedProviderKeyName('ionos-d6246a7d')).toBe(true);
++    expect(isSeedProviderKeyName('google-12345678')).toBe(true);
++  });
++
++  it('returns false for user-defined or custom provider key names', () => {
++    expect(isSeedProviderKeyName('my-azure-key')).toBe(false);
++    expect(isSeedProviderKeyName('openai-production')).toBe(false);
++    expect(isSeedProviderKeyName('openai-short')).toBe(false);
++    expect(isSeedProviderKeyName('anthropic-c21a18ff')).toBe(false);
++    expect(isSeedProviderKeyName('azure-c21a18ff-extra')).toBe(false);
++    expect(isSeedProviderKeyName('custom')).toBe(false);
++  });
++});
++
++describe('isSeedOwnedProviderKey and Adversarial Custom Keys', () => {
++  const azureSettings = {
++    provider: 'azure' as const,
++    apiKey: 'API_KEY_PLACEHOLDER',
++    baseUrl: 'PLACEHOLDER_BASE_URL',
++  };
++  const azureSeedKeyName = computeSeedProviderKeyName(azureSettings);
++
++  const openaiSettings = {
++    provider: 'openai' as const,
++    apiKey: 'API_KEY_PLACEHOLDER',
++    baseUrl: DEFAULT_OPENAI_BASE_URL,
++  };
++  const openaiSeedKeyName = computeSeedProviderKeyName(openaiSettings);
++
++  const gpt5MiniModel = createGpt5MiniModel({
++    organizationId: '00000000-0000-0000-0000-000000000000',
++    provider: 'azure',
++    apiKey: 'API_KEY_PLACEHOLDER',
++  });
++
++  it('identifies genuine seed-owned provider keys for gpt-5-mini', () => {
++    const knownKeys = getKnownSeedProviderKeyNamesForModel(gpt5MiniModel);
++    expect(knownKeys.has(azureSeedKeyName)).toBe(true);
++    expect(knownKeys.has(openaiSeedKeyName)).toBe(true);
++
++    expect(
++      isSeedOwnedProviderKey({
++        name: azureSeedKeyName,
++        settings: azureSettings,
++        knownSeedKeyNames: knownKeys,
++      }),
++    ).toBe(true);
++
++    expect(
++      isSeedOwnedProviderKey({
++        name: openaiSeedKeyName,
++        settings: openaiSettings,
++        knownSeedKeyNames: knownKeys,
++      }),
++    ).toBe(true);
++  });
++
++  it('ADVERSARIAL: preserves custom keys that mimic seed naming shape (e.g. openai-deadbeef)', () => {
++    const knownKeys = getKnownSeedProviderKeyNamesForModel(gpt5MiniModel);
++
++    // Regex alone would match 'openai-deadbeef' as true!
++    expect(isSeedProviderKeyName('openai-deadbeef')).toBe(true);
++
++    // But isSeedOwnedProviderKey correctly recognizes it as NOT seed-owned
++    expect(
++      isSeedOwnedProviderKey({
++        name: 'openai-deadbeef',
++        settings: {
++          provider: 'openai',
++          apiKey: 'custom-admin-key',
++          baseUrl: 'https://api.openai.com/v1',
++        },
++        knownSeedKeyNames: knownKeys,
++      }),
++    ).toBe(false);
++  });
++
++  it('preserves keys where name matches a seed hash but settings were modified or custom', () => {
++    const knownKeys = getKnownSeedProviderKeyNamesForModel(gpt5MiniModel);
++
++    // Even if an attacker or admin names a key matching azureSeedKeyName,
++    // if settings do not match the deterministic hash of that key, it is NOT seed-owned
++    expect(
++      isSeedOwnedProviderKey({
++        name: azureSeedKeyName,
++        settings: {
++          provider: 'azure',
++          apiKey: 'different-custom-secret',
++          baseUrl: 'https://different-endpoint.internal',
++        },
++        knownSeedKeyNames: knownKeys,
++      }),
++    ).toBe(false);
++  });
++
++  it('preserves user-defined custom provider keys with descriptive names', () => {
++    const knownKeys = getKnownSeedProviderKeyNamesForModel(gpt5MiniModel);
++
++    expect(
++      isSeedOwnedProviderKey({
++        name: 'my-production-openai-key',
++        settings: openaiSettings,
++        knownSeedKeyNames: knownKeys,
++      }),
++    ).toBe(false);
++  });
++});
+diff --git a/packages/api-database/src/seed-bifrost.ts b/packages/api-database/src/seed-bifrost.ts
+index 73696fda5be7b15a2229fea2f83e36fc3a0a8d79..f0f2b70c26c0809004a6de0f5c1d6cad6f3ef5f9 100644
+--- a/packages/api-database/src/seed-bifrost.ts
++++ b/packages/api-database/src/seed-bifrost.ts
+@@ -90,6 +90,88 @@ export function normalizeSeedModelForBifrost<TModel extends SeedModel>(model: TM
+   };
+ }
+ 
++export function computeSeedProviderKeyName(settings: SeedModel['setting']): string {
++  const provider = settings.provider;
++  return `${provider}-${createHash('sha256').update(stableStringify(settings)).digest('hex').slice(0, 8)}`;
++}
++
++const SEED_PROVIDER_KEY_NAME_REGEX = /^(?:azure|openai|ionos|google)-[0-9a-f]{8}$/;
++
++export function isSeedProviderKeyName(name: string): boolean {
++  return SEED_PROVIDER_KEY_NAME_REGEX.test(name);
++}
++
++export function getKnownSeedProviderKeyNamesForModel(model: SeedModel): Set<string> {
++  const seedKeyNames = new Set<string>();
++
++  if (model.id === GPT5MINI_MODEL_ID || model.name === 'gpt-5-mini') {
++    const apiKeyCandidates = new Set(
++      [process.env.LLM_GPT5MINI_API_KEY, 'API_KEY_PLACEHOLDER'].filter(
++        (k): k is string => typeof k === 'string' && k.length > 0,
++      ),
++    );
++
++    const baseUrlCandidates = new Set(
++      [process.env.LLM_GPT5MINI_BASE_URL, 'PLACEHOLDER_BASE_URL'].filter(
++        (u): u is string => typeof u === 'string' && u.length > 0,
++      ),
++    );
++
++    for (const apiKey of apiKeyCandidates) {
++      // Azure configurations known to seed
++      for (const baseUrl of baseUrlCandidates) {
++        const azureSettings = getProviderKeySettings({
++          setting: { provider: 'azure', apiKey, baseUrl },
++        } as SeedModel);
++        seedKeyNames.add(computeSeedProviderKeyName(azureSettings));
++      }
++
++      // OpenAI configurations known to seed
++      const openAiUrls = new Set(
++        [process.env.LLM_GPT5MINI_BASE_URL, DEFAULT_OPENAI_BASE_URL].filter(
++          (u): u is string => typeof u === 'string' && u.length > 0 && u !== 'PLACEHOLDER_BASE_URL',
++        ),
++      );
++      openAiUrls.add(DEFAULT_OPENAI_BASE_URL);
++
++      for (const baseUrl of openAiUrls) {
++        const openaiSettings = getProviderKeySettings({
++          setting: { provider: 'openai', apiKey, baseUrl },
++        } as SeedModel);
++        seedKeyNames.add(computeSeedProviderKeyName(openaiSettings));
++      }
++    }
++  } else {
++    const settings = getProviderKeySettings(model);
++    seedKeyNames.add(computeSeedProviderKeyName(settings));
++  }
++
++  return seedKeyNames;
++}
++
++export function isSeedOwnedProviderKey({
++  name,
++  settings,
++  knownSeedKeyNames,
++}: {
++  name: string;
++  settings: unknown;
++  knownSeedKeyNames: Set<string>;
++}): boolean {
++  if (!knownSeedKeyNames.has(name)) {
++    return false;
++  }
++  if (!settings || typeof settings !== 'object') {
++    return false;
++  }
++  try {
++    const expectedName = computeSeedProviderKeyName(settings as SeedModel['setting']);
++    return expectedName === name;
++  } catch {
++    return false;
++  }
++}
++
+ export async function seedProviderKeysForModels(models: SeedModel[]): Promise<void> {
+   const groupedModels = new Map<string, SeedModel[]>();
+   for (const model of models) {
+@@ -104,7 +186,7 @@ export async function seedProviderKeysForModels(models: SeedModel[]): Promise<vo
+     if (!firstModel) continue;
+     const provider = firstModel.setting.provider;
+     const settings = getProviderKeySettings(firstModel);
+-    const name = `${provider}-${createHash('sha256').update(stableStringify(settings)).digest('hex').slice(0, 8)}`;
++    const name = computeSeedProviderKeyName(settings);
+     const [providerKey] = await db
+       .insert(llmProviderKeyTable)
+       .values({
+@@ -122,6 +204,45 @@ export async function seedProviderKeysForModels(models: SeedModel[]): Promise<vo
+ 
+     for (const model of providerModels) {
+       if (!model.id) continue;
++
++      const knownSeedKeyNames = getKnownSeedProviderKeyNamesForModel(model);
++
++      // Find existing mappings for this model within the same organization
++      const existingMappings = await db
++        .select({
++          mappingId: llmModelProviderKeyMappingTable.id,
++          providerKeyId: llmModelProviderKeyMappingTable.providerKeyId,
++          providerKeyName: llmProviderKeyTable.name,
++          settings: llmProviderKeyTable.settings,
++        })
++        .from(llmModelProviderKeyMappingTable)
++        .innerJoin(
++          llmProviderKeyTable,
++          eq(llmProviderKeyTable.id, llmModelProviderKeyMappingTable.providerKeyId),
++        )
++        .where(
++          and(
++            eq(llmModelProviderKeyMappingTable.llmModelId, model.id),
++            eq(llmProviderKeyTable.organizationId, firstModel.organizationId),
++          ),
++        );
++
++      // Clean up stale seed-managed provider key mappings (different provider key, but proven to belong to the seed)
++      for (const mapping of existingMappings) {
++        if (
++          mapping.providerKeyId !== providerKey.id &&
++          isSeedOwnedProviderKey({
++            name: mapping.providerKeyName,
++            settings: mapping.settings,
++            knownSeedKeyNames,
++          })
++        ) {
++          await db
++            .delete(llmModelProviderKeyMappingTable)
++            .where(eq(llmModelProviderKeyMappingTable.id, mapping.mappingId));
++        }
++      }
++
+       await db
+         .delete(llmModelProviderKeyMappingTable)
+         .where(
+diff --git a/packages/api-database/src/seed.ts b/packages/api-database/src/seed.ts
+index 06987c3473c91399db7bc68f7e20d0ab804a5e78..dcd57c6da4f877fd74f7f147f587ae269a8f8675 100644
+--- a/packages/api-database/src/seed.ts
++++ b/packages/api-database/src/seed.ts
+@@ -1,7 +1,10 @@
+ import { createApiKeyRecord, db } from './index';
+ import { isDeepStrictEqual } from 'node:util';
++import path from 'node:path';
++import { fileURLToPath } from 'node:url';
+ import {
+   type ApiKeyInsertModel,
++  type ApiKeyModel,
+   apiKeyTable,
+   type LlmInsertModel,
+   llmModelApiKeyMappingTable,
+@@ -249,7 +252,14 @@ const llamaGuardModel: LlmInsertModel | undefined =
+ 
+ const DEFAULT_MODELS: LlmInsertModel[] = [...BIFROST_MODELS];
+ 
+-export async function seedDatabase() {
++export type ApiDatabaseSeedResult = {
++  apiKey: ApiKeyModel;
++  fullKey: string;
++  apiKeyEnvVar: string;
++  models: LlmInsertModel[];
++};
++
++export async function seedDatabase(): Promise<ApiDatabaseSeedResult> {
+   console.log('Starting api database seeding...');
+ 
+   try {
+@@ -482,6 +492,8 @@ export async function seedDatabase() {
+ 
+     return {
+       apiKey,
++      fullKey,
++      apiKeyEnvVar,
+       models: seedModels,
+     };
+   } catch (error) {
+@@ -490,11 +502,18 @@ export async function seedDatabase() {
+   }
+ }
+ 
+-try {
+-  await seedDatabase();
+-  console.log('Seeding api database completed');
+-  process.exit(0);
+-} catch (error) {
+-  console.error('Seeding api database failed:', error);
+-  process.exit(1);
++const isDirectExecution =
++  process.argv[1] !== undefined &&
++  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
++
++if (isDirectExecution) {
++  seedDatabase()
++    .then(() => {
++      console.log('Seeding api database completed');
++      process.exit(0);
++    })
++    .catch((error) => {
++      console.error('Seeding api database failed:', error);
++      process.exit(1);
++    });
+ }
+diff --git a/packages/shared/src/db/seed/federal-state.ts b/packages/shared/src/db/seed/federal-state.ts
+index b2568ba2a64c395a57e8d1295840934c065064c9..04f7be8cff8671c6d81b12be70dac87ca04495b5 100644
+--- a/packages/shared/src/db/seed/federal-state.ts
++++ b/packages/shared/src/db/seed/federal-state.ts
+@@ -36,7 +36,13 @@ export async function insertFederalStates({ skip = true }: { skip: boolean }) {
+     await db
+       .insert(federalStateTable)
+       .values({ ...federalState, apiKeyId })
+-      .onConflictDoNothing();
++      .onConflictDoUpdate({
++        target: federalStateTable.id,
++        set: {
++          encryptedApiKey: federalState.encryptedApiKey,
++          apiKeyId,
++        },
++      });
+ 
+     // upsert models per federal state
+     const federalStateAndApiKey = await dbGetFederalStateWithDecryptedApiKey({
+diff --git a/packages/shared/src/db/seed/index.ts b/packages/shared/src/db/seed/index.ts
+index 0f00f14a2e30fec930db7911f2e00cb0b457e2f2..d361a284947f7d3303e0d17b2052c4ca17439b36 100644
+--- a/packages/shared/src/db/seed/index.ts
++++ b/packages/shared/src/db/seed/index.ts
+@@ -7,8 +7,10 @@ import { insertFederalStates } from './federal-state';
+ import { insertHelpModeGpt } from './help-mode';
+ import { insertDummyUser } from './user-entity';
+ import { initializeStaticModelConfigurations } from './static-model-configuration';
++import path from 'node:path';
++import { fileURLToPath } from 'node:url';
+ 
+-async function add() {
++export async function seedSharedDatabase(): Promise<void> {
+   await insertFederalStates({ skip: false });
+   await initializeStaticModelConfigurations();
+   await insertDummyUser();
+@@ -20,11 +22,17 @@ async function add() {
+   ]);
+ }
+ 
+-add()
+-  .then(() => {
+-    console.log('Seeding ais.chat db completed');
+-  })
+-  .catch((error) => {
+-    console.log('Seeding ais.chat db failed', error);
+-    process.exit(1);
+-  });
++const isDirectExecution =
++  process.argv[1] !== undefined &&
++  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
++
++if (isDirectExecution) {
++  seedSharedDatabase()
++    .then(() => {
++      console.log('Seeding ais.chat db completed');
++    })
++    .catch((error) => {
++      console.log('Seeding ais.chat db failed', error);
++      process.exit(1);
++    });
++}
+diff --git a/packages/shared/src/knotenpunkt/index.ts b/packages/shared/src/knotenpunkt/index.ts
+index 25c97eb9c1c7f61d3ace4079109456b195f245a1..bcf6dd52bf2d7227bbacbdcf86a38347aabec5b9 100644
+--- a/packages/shared/src/knotenpunkt/index.ts
++++ b/packages/shared/src/knotenpunkt/index.ts
+@@ -11,7 +11,8 @@ export async function fetchLlmModels({ apiKey }: { apiKey: string }) {
+   });
+ 
+   if (!response.ok) {
+-    throw new Error('Could not fetch the llm models');
++    const text = await response.text();
++    throw new Error(`Could not fetch the llm models: status ${response.status}, body: ${text}`);
+   }
+ 
+   const json = await response.json();
+diff --git a/scripts/seed-local.ts b/scripts/seed-local.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a4577a1a80ddbf26beed4756a95b8502f1af28ab
+--- /dev/null
++++ b/scripts/seed-local.ts
+@@ -0,0 +1,204 @@
++import fs from 'node:fs';
++import path from 'node:path';
++import { spawn, type ChildProcess } from 'node:child_process';
++import { seedDatabase } from '../packages/api-database/src/seed';
++import { shutdownDatabase as shutdownApiDb } from '../packages/api-database/src/db';
++import { upsertEnvVariable } from '../packages/api-database/src/env-updater';
++
++const initialEnvKeys = new Set(Object.keys(process.env));
++
++function loadEnvFile(filePath: string, override = false): void {
++  if (!fs.existsSync(filePath)) return;
++  const content = fs.readFileSync(filePath, 'utf8');
++  for (const line of content.split('\n')) {
++    const trimmed = line.trim();
++    if (!trimmed || trimmed.startsWith('#')) continue;
++    const eqIdx = trimmed.indexOf('=');
++    if (eqIdx === -1) continue;
++    const key = trimmed.slice(0, eqIdx).trim();
++    if (initialEnvKeys.has(key)) continue;
++    let val = trimmed.slice(eqIdx + 1).trim();
++    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
++      val = val.slice(1, -1);
++    }
++    if (override || process.env[key] === undefined) {
++      process.env[key] = val;
++    }
++  }
++}
++
++async function isUrlReachable(url: string, timeoutMs = 1500): Promise<boolean> {
++  try {
++    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
++    return res.ok;
++  } catch {
++    return false;
++  }
++}
++
++async function terminateProcess(proc: ChildProcess): Promise<void> {
++  if (proc.exitCode !== null) return;
++  proc.kill('SIGTERM');
++  const exited = await Promise.race([
++    new Promise<boolean>((resolve) => proc.on('exit', () => resolve(true))),
++    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5000)),
++  ]);
++  if (!exited && proc.exitCode === null) {
++    proc.kill('SIGKILL');
++  }
++}
++
++export async function runLocalBootstrap(): Promise<void> {
++  console.log('[bootstrap] Starting AIS.chat local environment bootstrap...');
++
++  // 1. Load environment variables in proper precedence:
++  // .env.development provides working defaults, .env.local overrides
++  const repoRoot = path.resolve(__dirname, '..');
++  loadEnvFile(path.join(repoRoot, 'apps/chat-bot/.env.development'));
++  loadEnvFile(path.join(repoRoot, 'apps/api/.env.development'));
++  loadEnvFile(path.join(repoRoot, 'apps/chat-bot/.env.local'), true);
++  loadEnvFile(path.join(repoRoot, 'apps/api/.env.local'), true);
++
++  // Set default connection strings if not provided
++  process.env.API_DATABASE_URL =
++    process.env.API_DATABASE_URL ?? 'postgresql://admin:test1234@127.0.0.1:5432/api_db';
++  process.env.DATABASE_URL =
++    process.env.DATABASE_URL ?? 'postgresql://admin:test1234@127.0.0.1:5432/app_db';
++  process.env.API_URL = process.env.API_URL ?? 'http://127.0.0.1:3002';
++  process.env.BIFROST_ADMIN_URL =
++    process.env.BIFROST_ADMIN_URL ?? 'http://localhost:8089';
++  process.env.BIFROST_ADMIN_USERNAME =
++    process.env.BIFROST_ADMIN_USERNAME ?? 'admin';
++  process.env.BIFROST_ADMIN_PASSWORD =
++    process.env.BIFROST_ADMIN_PASSWORD ?? 'admin';
++  const bifrostAdminUrl = process.env.BIFROST_ADMIN_URL;
++
++  // 2. Pre-flight check: Bifrost health
++  const bifrostHealthy = await isUrlReachable(`${bifrostAdminUrl}/health`);
++  if (!bifrostHealthy) {
++    console.error(`\n[bootstrap] ERROR: Bifrost is not reachable at ${bifrostAdminUrl}.`);
++    console.error('[bootstrap] Please start the local Docker infrastructure first:');
++    console.error('  docker compose -f devops/docker/docker-compose.local.yml up -d\n');
++    process.exit(1);
++  }
++
++  // 3. Seed API Database programmatically
++  console.log('[bootstrap] Seeding API database and configuring model providers...');
++  const apiSeedResult = await seedDatabase();
++  console.log('[bootstrap] API database seeded successfully.');
++  console.log('[bootstrap] Generated development API key for project DE-TEST.');
++
++  // 4. In-memory propagation and optional local env update
++  const generatedKey = apiSeedResult.fullKey;
++  process.env.DE_TEST_API_KEY = generatedKey;
++  process.env[apiSeedResult.apiKeyEnvVar] = generatedKey;
++
++  const chatBotEnvLocal = path.join(repoRoot, 'apps/chat-bot/.env.local');
++  if (fs.existsSync(chatBotEnvLocal)) {
++    upsertEnvVariable({
++      filePath: chatBotEnvLocal,
++      key: 'DE_TEST_API_KEY',
++      value: generatedKey,
++    });
++    console.log('[bootstrap] Updated DE_TEST_API_KEY in apps/chat-bot/.env.local.');
++  }
++
++  // 5. Ensure API server is available for model synchronization
++  const apiUrl = process.env.API_URL;
++  let apiProcess: ChildProcess | undefined;
++  let ownsApiProcess = false;
++
++  const apiAlreadyRunning = await isUrlReachable(`${apiUrl}/health`);
++  if (apiAlreadyRunning) {
++    console.log(`[bootstrap] API server is already running at ${apiUrl}.`);
++  } else {
++    console.log(`[bootstrap] Starting temporary API server on port 3002 for model sync...`);
++    ownsApiProcess = true;
++    let apiStderr = '';
++
++    apiProcess = spawn('pnpm', ['--filter', 'ais-chat-api', 'exec', 'tsx', 'src/index.ts'], {
++      cwd: path.join(repoRoot, 'apps/api'),
++      env: {
++        ...process.env,
++        PORT: '3002',
++      },
++      stdio: ['ignore', 'pipe', 'pipe'],
++    });
++
++    apiProcess.stderr?.on('data', (chunk) => {
++      apiStderr += chunk.toString();
++    });
++
++    const timeoutMs = 30000;
++    const startTime = Date.now();
++    let ready = false;
++
++    while (Date.now() - startTime < timeoutMs) {
++      if (await isUrlReachable(`${apiUrl}/health`)) {
++        ready = true;
++        break;
++      }
++      if (apiProcess.exitCode !== null) {
++        break;
++      }
++      await new Promise((resolve) => setTimeout(resolve, 500));
++    }
++
++    if (!ready) {
++      await terminateProcess(apiProcess);
++      throw new Error(
++        `Local API server failed to become ready at ${apiUrl}/health within ${timeoutMs / 1000}s.\nStderr: ${apiStderr}`,
++      );
++    }
++    console.log(`[bootstrap] Temporary API server is ready at ${apiUrl}.`);
++  }
++
++  // 6. Seed Shared Database in try/finally
++  try {
++    console.log('[bootstrap] Seeding shared application database...');
++    await new Promise<void>((resolve, reject) => {
++      const child = spawn(
++        'pnpm',
++        ['--filter', '@ais-chat/shared', 'exec', 'tsx', 'src/db/seed/index.ts'],
++        {
++          cwd: path.join(repoRoot, 'packages/shared'),
++          env: process.env,
++          stdio: 'inherit',
++        },
++      );
++      child.on('error', reject);
++      child.on('exit', (code) => {
++        if (code === 0) {
++          resolve();
++        } else {
++          reject(new Error(`Shared database seed exited with code ${code}`));
++        }
++      });
++    });
++    console.log('[bootstrap] Shared application database seeded successfully.');
++  } finally {
++    if (ownsApiProcess && apiProcess) {
++      console.log('[bootstrap] Stopping temporary API server...');
++      await terminateProcess(apiProcess);
++      console.log('[bootstrap] Temporary API server stopped.');
++    }
++    await shutdownApiDb();
++  }
++
++  console.log('\n========================================');
++  console.log('[bootstrap] AIS.chat local environment ready!');
++  console.log('[bootstrap] Start apps with:');
++  console.log('  pnpm dev');
++  console.log('========================================\n');
++}
++
++// Run directly when invoked via CLI
++if (
++  process.argv[1] &&
++  (process.argv[1].endsWith('seed-local.ts') || process.argv[1].endsWith('seed-local.js'))
++) {
++  runLocalBootstrap().catch((error) => {
++    console.error('\n[bootstrap] Bootstrap failed:', error);
++    process.exit(1);
++  });
++}

@@ -1,0 +1,651 @@
+From fc115a36d029944923026193b1a232a1c0c5fc01 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sat, 19 Sep 2026 19:51:36 +0200
+Subject: feat(chat-bot): execute Python code blocks
+
+
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index c0bce94522b46a56939bfefceb2924e138a2605b..bd61dda58b994d2faec7e514c205611eb24503e0 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -52,6 +52,15 @@
+       "title": "مصادر من الإنترنت"
+     }
+   },
++  "python-code-block": {
++    "run": "تشغيل Python",
++    "loading": "جارٍ تحميل Python…",
++    "running": "جارٍ التنفيذ…",
++    "output": "المخرجات",
++    "no-output": "لا توجد مخرجات",
++    "error": "خطأ Python",
++    "unknown-error": "خطأ غير معروف"
++  },
+   "python-runtime-poc": {
+     "badge": "للتطوير فقط · نموذج إثبات مفهوم M3",
+     "title": "اختبار بيئة Pyodide",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index ebf58929b0c714c26f8f3c7f61da3859a710289f..15fed4f2dccaa1d6e6477e754f4478316b830838 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -860,6 +860,15 @@
+       "create-dialog-success-message": "Vielen Dank!\nDas Lernszenario wurde gemeldet."
+     }
+   },
++  "python-code-block": {
++    "run": "Python ausführen",
++    "loading": "Python wird geladen …",
++    "running": "Wird ausgeführt …",
++    "output": "Ausgabe",
++    "no-output": "Keine Ausgabe",
++    "error": "Python-Fehler",
++    "unknown-error": "Unbekannter Fehler"
++  },
+   "python-runtime-poc": {
+     "badge": "Nur Entwicklung · M3 Proof of Concept",
+     "title": "Pyodide-Runtime testen",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index af785ecbb4de0a43b2d16749840cabe985e5f08e..a2e5cad582d892db854ea210f1966f408ec5105a 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -52,6 +52,15 @@
+       "title": "Web sources"
+     }
+   },
++  "python-code-block": {
++    "run": "Run Python",
++    "loading": "Loading Python…",
++    "running": "Running…",
++    "output": "Output",
++    "no-output": "No output",
++    "error": "Python error",
++    "unknown-error": "Unknown error"
++  },
+   "python-runtime-poc": {
+     "badge": "Development only · M3 proof of concept",
+     "title": "Test the Pyodide runtime",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index 16d1c14a5b7d18deaf7b3b719d9d9413d533ee7b..63fc2af486b6cc77d52bb3703d3b5ce0921f141b 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -52,6 +52,15 @@
+       "title": "Sources Internet"
+     }
+   },
++  "python-code-block": {
++    "run": "Exécuter Python",
++    "loading": "Chargement de Python…",
++    "running": "Exécution…",
++    "output": "Sortie",
++    "no-output": "Aucune sortie",
++    "error": "Erreur Python",
++    "unknown-error": "Erreur inconnue"
++  },
+   "python-runtime-poc": {
+     "badge": "Développement uniquement · Preuve de concept M3",
+     "title": "Tester l’exécution Pyodide",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index 6fe0ed0866ee96122e6593e24f0cfa307558cd3b..af1357f36bb12a0a517a00443a20fadf0a0b2af1 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -52,6 +52,15 @@
+       "title": "Fonti Internet"
+     }
+   },
++  "python-code-block": {
++    "run": "Esegui Python",
++    "loading": "Caricamento di Python…",
++    "running": "Esecuzione…",
++    "output": "Output",
++    "no-output": "Nessun output",
++    "error": "Errore Python",
++    "unknown-error": "Errore sconosciuto"
++  },
+   "python-runtime-poc": {
+     "badge": "Solo sviluppo · Proof of concept M3",
+     "title": "Testa il runtime Pyodide",
+diff --git a/apps/chat-bot/src/components/chat/chat-box.tsx b/apps/chat-bot/src/components/chat/chat-box.tsx
+index 68482dc0650532b1c3911de23b0b9190835bb150..5168fe1d080a56aca94c91a852bd0380fde41411 100644
+--- a/apps/chat-bot/src/components/chat/chat-box.tsx
++++ b/apps/chat-bot/src/components/chat/chat-box.tsx
+@@ -187,7 +187,13 @@ export function ChatBox({
+       </div>
+     ) : null;
+ 
+-  const messageContent = <MarkdownDisplay>{children.content}</MarkdownDisplay>;
++  const enablePythonExecution =
++    children.role === 'assistant' && !(isLastNonUser && status === 'streaming');
++  const messageContent = (
++    <MarkdownDisplay enablePythonExecution={enablePythonExecution}>
++      {children.content}
++    </MarkdownDisplay>
++  );
+ 
+   return (
+     <>
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..dfb2d28926a762a58b598e8883256ce37d7ce323
+--- /dev/null
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -0,0 +1,112 @@
++'use client';
++
++import { PlayIcon } from '@phosphor-icons/react';
++import { Button } from '@ui/components/button';
++import { Spinner } from '@ui/components/spinner';
++import { useTranslations } from 'next-intl';
++import React, { useState } from 'react';
++import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
++import { nightOwl } from 'react-syntax-highlighter/dist/cjs/styles/prism';
++import { executePython, loadPythonRuntime } from '@/services/python-runtime/pyodide-runtime';
++import CopyToClipboardButton from '../common/clipboard-button';
++
++type CodeBlockProps = Omit<React.ComponentProps<'code'>, 'children' | 'className'> & {
++  code: string;
++  language: string;
++  enablePythonExecution: boolean;
++};
++
++type ExecutionStatus = 'idle' | 'loading' | 'running' | 'success' | 'error';
++
++export default function CodeBlock({
++  code,
++  language,
++  enablePythonExecution,
++  ...props
++}: CodeBlockProps) {
++  const t = useTranslations('python-code-block');
++  const [status, setStatus] = useState<ExecutionStatus>('idle');
++  const [output, setOutput] = useState('');
++  const [errorMessage, setErrorMessage] = useState('');
++  const isPythonExecutable = enablePythonExecution && language === 'python';
++  const isBusy = status === 'loading' || status === 'running';
++
++  async function runPython() {
++    setStatus('loading');
++    setOutput('');
++    setErrorMessage('');
++
++    try {
++      const runtime = await loadPythonRuntime();
++      setStatus('running');
++      const stdout = await executePython(runtime, code);
++      setOutput(stdout);
++      setStatus('success');
++    } catch (error) {
++      setErrorMessage(error instanceof Error ? error.message : t('unknown-error'));
++      setStatus('error');
++    }
++  }
++
++  const buttonLabel =
++    status === 'loading' ? t('loading') : status === 'running' ? t('running') : t('run');
++
++  return (
++    <div className="flex flex-col py-2 text-sm max-w-full">
++      <div className="flex items-center justify-center bg-gray-300 py-2 px-2">
++        <span>{language}</span>
++        <div className="grow" />
++        <div className="flex items-center gap-1">
++          <CopyToClipboardButton text={code} />
++          {isPythonExecutable && (
++            <Button
++              type="button"
++              variant="ghost"
++              size="sm"
++              disabled={isBusy}
++              onClick={runPython}
++              aria-label={buttonLabel}
++              data-testid="run-python-code"
++            >
++              {isBusy ? (
++                <Spinner aria-label={buttonLabel} />
++              ) : (
++                <PlayIcon data-icon="inline-start" />
++              )}
++              {buttonLabel}
++            </Button>
++          )}
++        </div>
++      </div>
++      <SyntaxHighlighter
++        // @ts-expect-error wrong typing
++        style={nightOwl}
++        language={language}
++        PreTag="pre"
++        {...props}
++        customStyle={{
++          overflowX: 'auto',
++          margin: '0rem',
++        }}
++      >
++        {code}
++      </SyntaxHighlighter>
++      {isPythonExecutable && status === 'success' && (
++        <div className="border-x border-b bg-muted p-3" data-testid="python-code-output">
++          <div className="mb-2 font-medium">{t('output')}</div>
++          <pre className="whitespace-pre-wrap font-mono">{output || t('no-output')}</pre>
++        </div>
++      )}
++      {isPythonExecutable && status === 'error' && (
++        <div
++          className="border-destructive/50 bg-destructive/10 text-destructive whitespace-pre-wrap border-x border-b p-3"
++          data-testid="python-code-error"
++          role="alert"
++        >
++          <div className="mb-2 font-medium">{t('error')}</div>
++          <pre className="whitespace-pre-wrap font-mono">{errorMessage}</pre>
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/apps/chat-bot/src/components/chat/markdown-display.tsx b/apps/chat-bot/src/components/chat/markdown-display.tsx
+index c787cb8a492809ba68d0f54abfaa50f39bb1b247..9e53a088aa4e5225b9ff07d2fbbf49dd64097b34 100644
+--- a/apps/chat-bot/src/components/chat/markdown-display.tsx
++++ b/apps/chat-bot/src/components/chat/markdown-display.tsx
+@@ -1,17 +1,16 @@
+ import React from 'react';
+-import Markdown from 'react-markdown';
+-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+-import { nightOwl } from 'react-syntax-highlighter/dist/cjs/styles/prism';
++import Markdown, { type Components } from 'react-markdown';
+ import remarkGfm from 'remark-gfm';
+ import RehypeKatex from 'rehype-katex';
+ import RemarkMathPlugin from 'remark-math';
+ import katex from 'katex';
+ import 'katex/dist/katex.min.css';
+ import { cn } from '@/utils/tailwind';
+-import CopyToClipboardButton from '../common/clipboard-button';
++import CodeBlock from './code-block';
+ 
+ type MarkdownDisplayProps = {
+   children: string;
++  enablePythonExecution?: boolean;
+ };
+ 
+ const KATEX_RENDER_OPTIONS = {
+@@ -28,7 +27,40 @@ function preprocessMathDelimiters(markdown: string) {
+   );
+ }
+ 
+-export default function MarkdownDisplay({ children: _children }: MarkdownDisplayProps) {
++function createCodeRenderer(enablePythonExecution: boolean): NonNullable<Components['code']> {
++  // eslint-disable-next-line @typescript-eslint/no-unused-vars
++  return function MarkdownCodeRenderer({ className, children, node, ...props }) {
++    const sanitizedText = String(children).replace(/\n$/, '');
++    const match = /language-(\w+)/.exec(className || '');
++
++    const language = match?.[1];
++
++    if (language === undefined) {
++      return (
++        <code className={cn(className, 'wrap-break-word bg-main-200 px-0.5 text-wrap text-sm')}>
++          {children}
++        </code>
++      );
++    }
++
++    return (
++      <CodeBlock
++        code={sanitizedText}
++        language={language}
++        enablePythonExecution={enablePythonExecution}
++        {...props}
++      />
++    );
++  };
++}
++
++const codeRenderer = createCodeRenderer(false);
++const pythonEnabledCodeRenderer = createCodeRenderer(true);
++
++export default function MarkdownDisplay({
++  children: _children,
++  enablePythonExecution = false,
++}: MarkdownDisplayProps) {
+   const children = preprocessMathDelimiters(_children);
+ 
+   // remove the top-padding for the immediate sibling element following an hr to ensure the hr has symmetric top/bottom padding
+@@ -213,46 +245,7 @@ export default function MarkdownDisplay({ children: _children }: MarkdownDisplay
+               </p>
+             );
+           },
+-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
+-          code({ className, children, node, ...props }) {
+-            const sanitizedText = String(children).replace(/\n$/, '');
+-            const match = /language-(\w+)/.exec(className || '');
+-
+-            const language = match?.[1];
+-
+-            if (language === undefined) {
+-              return (
+-                <code
+-                  className={cn(className, 'wrap-break-word bg-main-200 px-0.5 text-wrap text-sm')}
+-                >
+-                  {children}
+-                </code>
+-              );
+-            }
+-
+-            return (
+-              <div className="flex flex-col py-2 text-sm max-w-full">
+-                <div className="flex items-center justify-center bg-gray-300 py-2 px-2">
+-                  <span>{language}</span>
+-                  <div className="grow" />
+-                  <CopyToClipboardButton text={sanitizedText} />
+-                </div>
+-                <SyntaxHighlighter
+-                  // @ts-expect-error wrong typing
+-                  style={nightOwl}
+-                  language={language}
+-                  PreTag="pre"
+-                  {...props}
+-                  customStyle={{
+-                    overflowX: 'auto',
+-                    margin: '0rem',
+-                  }}
+-                >
+-                  {sanitizedText}
+-                </SyntaxHighlighter>
+-              </div>
+-            );
+-          },
++          code: enablePythonExecution ? pythonEnabledCodeRenderer : codeRenderer,
+         }}
+       >
+         {children}
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba4cac4fc8d7fef598a673b422b13ab82809d3f4
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -0,0 +1,43 @@
++import type { PyodideInterface } from 'pyodide';
++import { describe, expect, it, vi } from 'vitest';
++
++vi.mock('client-only', () => ({}));
++
++import { executePython } from './pyodide-runtime';
++
++describe('executePython', () => {
++  it('serializes executions so their stdout handlers cannot overlap', async () => {
++    let releaseFirstExecution: (() => void) | undefined;
++    const firstExecutionCanFinish = new Promise<void>((resolve) => {
++      releaseFirstExecution = resolve;
++    });
++    let writeStdout: ((message: string) => void) | undefined;
++
++    const runPythonAsync = vi.fn(async (code: string) => {
++      if (code === 'first') {
++        await firstExecutionCanFinish;
++      }
++
++      writeStdout?.(`output:${code}`);
++    });
++    const runtime = {
++      setStdout(options?: { batched?: (message: string) => void }) {
++        writeStdout = options?.batched;
++      },
++      runPythonAsync,
++    } as unknown as PyodideInterface;
++
++    const firstExecution = executePython(runtime, 'first');
++    await vi.waitFor(() => expect(runPythonAsync).toHaveBeenCalledTimes(1));
++
++    const secondExecution = executePython(runtime, 'second');
++    await Promise.resolve();
++    expect(runPythonAsync).toHaveBeenCalledTimes(1);
++
++    releaseFirstExecution?.();
++
++    await expect(firstExecution).resolves.toBe('output:first');
++    await expect(secondExecution).resolves.toBe('output:second');
++    expect(runPythonAsync.mock.calls.map(([code]) => code)).toEqual(['first', 'second']);
++  });
++});
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index a0e57f619b3db850c7f551bc6d55521d80fe51a7..0cfb4ecd6337c5ba153ed5b2e193798bc89c3645 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -4,6 +4,7 @@ import type { PyodideInterface } from 'pyodide';
+ import pyodidePackage from 'pyodide/package.json';
+ 
+ let runtimePromise: Promise<PyodideInterface> | undefined;
++let executionQueue = Promise.resolve();
+ 
+ export async function loadPythonRuntime(): Promise<PyodideInterface> {
+   const indexURL = `/vendor/pyodide/${pyodidePackage.version}/`;
+@@ -24,16 +25,25 @@ export async function loadPythonRuntime(): Promise<PyodideInterface> {
+ }
+ 
+ export async function executePython(runtime: PyodideInterface, code: string): Promise<string> {
+-  const stdout: string[] = [];
+-
+-  runtime.setStdout({
+-    batched: (message) => stdout.push(message),
++  const execution = executionQueue.then(async () => {
++    const stdout: string[] = [];
++
++    runtime.setStdout({
++      batched: (message) => stdout.push(message),
++    });
++
++    try {
++      await runtime.runPythonAsync(code);
++      return stdout.join('\n');
++    } finally {
++      runtime.setStdout();
++    }
+   });
+ 
+-  try {
+-    await runtime.runPythonAsync(code);
+-    return stdout.join('\n');
+-  } finally {
+-    runtime.setStdout();
+-  }
++  executionQueue = execution.then(
++    () => undefined,
++    () => undefined,
++  );
++
++  return execution;
+ }
+diff --git a/apps/chat-bot/test/client-only.ts b/apps/chat-bot/test/client-only.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..cb0ff5c3b541f646105198ee23ac0fc3d805023e
+--- /dev/null
++++ b/apps/chat-bot/test/client-only.ts
+@@ -0,0 +1 @@
++export {};
+diff --git a/apps/chat-bot/vitest.config.ts b/apps/chat-bot/vitest.config.ts
+index a12c33880267b0766e49a29c726d16a9d6c4a615..8ee1a0c59d18358fe92523dc0a36935169835fd7 100644
+--- a/apps/chat-bot/vitest.config.ts
++++ b/apps/chat-bot/vitest.config.ts
+@@ -20,6 +20,7 @@ export default defineConfig({
+       '@': path.resolve(__dirname, './src'),
+       '@ui': path.resolve(__dirname, '../../packages/ui/src'),
+       '@shared': path.resolve(__dirname, '../../packages/shared/src'),
++      'client-only': path.resolve(__dirname, './test/client-only.ts'),
+     },
+   },
+   test: {
+diff --git a/docs/python-runner/m4-python-codeblocks.md b/docs/python-runner/m4-python-codeblocks.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..4b17dc3483217129cea5389a048553d835282f6a
+--- /dev/null
++++ b/docs/python-runner/m4-python-codeblocks.md
+@@ -0,0 +1,171 @@
++# M4 – Executable Python Code Blocks
++
++## Goal
++
++M4 connects the M3 Pyodide runtime to fenced Python code blocks in completed assistant messages. Execution remains manual and browser-local. Other message roles, other languages, inline code, and other `MarkdownDisplay` consumers do not receive the action.
++
++## Implemented Scope
++
++- An explicit assistant-only capability from `ChatBox` to `MarkdownDisplay`.
++- An extracted, stateful `CodeBlock` client component that preserves the existing toolbar, copy action, Prism syntax highlighting, and `nightOwl` theme.
++- Manual execution of the exact normalized code-block string.
++- Localized loading, running, output, empty-output, and error states.
++- Per-block output and error state.
++- Serialized runtime execution to protect the runtime-wide stdout handler.
++- Focused unit coverage for execution serialization and browser verification of the rendered integration.
++
++No Worker, timeout, cancellation, package loading, rich output, tool calling, prompt change, or automatic execution was added.
++
++## Rendering Integration
++
++The implemented pipeline is:
++
++```text
++Assistant UIMessage
++      ↓
++ChatBox (role and streaming status)
++      ↓ enablePythonExecution
++MarkdownDisplay
++      ↓ language-python and normalized source
++CodeBlock
++      ↓ explicit user click
++loadPythonRuntime + executePython
++      ↓
++shared Pyodide runtime
++      ↓
++stdout or thrown error
++      ↓
++the same CodeBlock instance
++```
++
++`MarkdownDisplay` keeps the existing `/language-(\w+)/` detection and `String(children).replace(/\n$/, '')` normalization. Its two module-level code renderers are stable across ordinary parent rerenders so a block does not lose local result state merely because its message rerenders.
++
++## Assistant-Only Capability
++
++`ChatBox` passes `enablePythonExecution` only when the message role is `assistant`. The latest assistant message is excluded while its chat status is `streaming`. Older, already complete assistant messages remain executable while a newer response streams.
++
++The prop defaults to `false`, so direct `MarkdownDisplay` users and user messages keep ordinary Markdown behavior.
++
++## Python Detection
++
++Execution is enabled only when the extracted identifier is exactly `python`. Detection is case-sensitive. `py`, `python3`, and `Python` are not supported. Inline code and unlabeled blocks do not enter the labeled-block path and never receive an execution action.
++
++## Runtime Integration
++
++`CodeBlock` reuses `apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts`. It calls `loadPythonRuntime()` and then passes the block's normalized source string to `executePython(runtime, code)`.
++
++The M3 module-level runtime promise remains the only Pyodide initialization path. Runtime assets and versioning are unchanged.
++
++## Execution Flow
++
++1. The user clicks **Run Python**.
++2. The block clears its previous result and enters `loading` while awaiting the runtime.
++3. It enters `running` before submitting the exact block source to the serialized executor.
++4. Captured stdout produces `success`; a load or Python exception produces `error`.
++5. The same button becomes available again after either terminal state.
++
++Rendering alone never calls the runtime.
++
++## stdout Rendering
++
++The runtime's batched stdout lines are joined with newline characters. `CodeBlock` renders the returned value in a `pre` element below its own highlighted source. The value is handled only as React text; no HTML parsing or `dangerouslySetInnerHTML` is used. An empty stdout result receives a localized empty-output label.
++
++## Error Rendering
++
++Thrown runtime or Python errors are caught in the block component and displayed as plain, whitespace-preserving text in an inline `role="alert"` container. M4 deliberately retains Pyodide's raw error text. The block and the rest of the chat remain interactive, and execution can be retried.
++
++## Multiple Code Blocks
++
++Each rendered `CodeBlock` owns its own `status`, `output`, and `errorMessage`. Two Python fences in one assistant message therefore update independently, and each result is rendered directly after the source that produced it.
++
++## Concurrent Execution Handling
++
++`executePython` chains work through one module-level promise. A later execution starts after the preceding execution has either resolved or rejected. The queue is deliberately minimal, but it prevents overlapping calls from replacing Pyodide's runtime-wide stdout handler and assigning lines to the wrong block.
++
++A focused unit test holds the first fake execution open, submits a second execution, and verifies that the second runtime call begins only after the first completes and that each call receives its own stdout.
++
++## Streaming Behavior
++
++`ChatBox` already receives both the message role and global chat status. For the latest non-user message, it withholds the capability while status is `streaming`; the action appears after streaming finishes. This avoids running a partially parsed fence without introducing a new streaming signal or parser.
++
++An older completed assistant message remains executable during a later stream. There is still no stable server-provided code-block ID; identity is the rendered React block within its message.
++
++## Runtime Reuse
++
++M3's cached runtime promise is unchanged. A failed initialization clears the promise for retry; a successful runtime is reused for the browser module lifetime. Python globals therefore persist and code such as `x = 5` can influence a later execution. M4 intentionally adds no reset or isolation policy.
++
++## UI States
++
++- `idle`: localized run action with a play icon.
++- `loading`: disabled action and spinner while Pyodide is first awaited.
++- `running`: disabled action and spinner while execution is queued or active.
++- `success`: action is enabled again and the localized output region is shown.
++- `error`: action is enabled again and the localized error region is shown.
++
++All visible strings were added to the existing Arabic, German, English, French, and Italian message files.
++
++## Files Changed
++
++- `apps/chat-bot/src/components/chat/chat-box.tsx`
++- `apps/chat-bot/src/components/chat/markdown-display.tsx`
++- `apps/chat-bot/src/components/chat/code-block.tsx`
++- `apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts`
++- `apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts`
++- `apps/chat-bot/vitest.config.ts`
++- `apps/chat-bot/test/client-only.ts`
++- `apps/chat-bot/messages/ar.json`
++- `apps/chat-bot/messages/de.json`
++- `apps/chat-bot/messages/en.json`
++- `apps/chat-bot/messages/fr.json`
++- `apps/chat-bot/messages/it.json`
++- `docs/python-runner/m4-python-codeblocks.md`
++
++## Tests
++
++- Focused serialization unit test: passed.
++- `pnpm format`: passed with exit code 0.
++- `pnpm lint`: passed with exit code 0 (all 9 Turbo lint tasks successful).
++- `pnpm check-types`: passed with exit code 0 (all 8 Turbo type-check tasks successful).
++- `pnpm test`: passed with exit code 0 (all 8 Turbo test tasks successful; chat app: 37 files, 289 passed and 1 skipped test).
++- `pnpm --filter ais-chat-app build`: compilation succeeded but the first run stopped during page-data collection because the four known local OTC variables were unset.
++- Production build with process-local, non-secret placeholder values for `OTC_BUCKET_NAME`, `OTC_SECRET_ACCESS_KEY`, `OTC_ACCESS_KEY_ID`, and `OTC_S3_HOSTNAME`: passed with exit code 0.
++
++No new component-test framework was installed. The existing Vitest environment is Node-based and has no React Testing Library. A small Vitest alias maps Next.js's `client-only` marker to an empty test stub so existing Node tests can import `MarkdownDisplay` after its code-block client boundary was added.
++
++## Browser Verification
++
++Headless Google Chrome was run against `http://localhost:3000` with the local authenticated `teacher` account.
++
++- The M3 `/python-runtime-poc` page made zero Pyodide requests before the click and still returned `Hallo aus Python` followed by `5`.
++- A persisted assistant message containing two `python` fences, `javascript`, `text`, an unlabeled fence, and inline code showed exactly two run actions. The four labeled block toolbars retained their copy actions.
++- The matching user message showed zero run actions.
++- The first Python block returned `Hallo aus dem Chat` and `5`; the second returned `B`, each below the correct block.
++- The JavaScript and text blocks retained highlighting and copy but had no run action; the unlabeled block and inline code also had no run action.
++- `raise ValueError("M4 test")` produced a visible error, and its run action was enabled afterward.
++- The chat page made zero Pyodide requests before execution. Its first click requested the same five M3 assets from `http://localhost:3000/vendor/pyodide/314.0.7/`; the second execution added no runtime requests. No third-party runtime request was observed.
++- The final state was captured and visually inspected. No screenshot or browser artifact was added to the repository.
++
++The local model request path returned an unrelated backend error during this check. To keep the rendering/runtime verification deterministic, the browser loaded temporary user and assistant message rows in the local development database. They exercised the real authenticated conversation page, `ChatBox`, `MarkdownDisplay`, and runtime path and were deleted after verification.
++
++## Known Limitations
++
++- Python still runs on the browser main thread and can block the UI.
++- There is no timeout, stop action, interrupt, Worker, memory limit, or security sandbox.
++- Execution is globally serialized; a second block can display the running state while waiting for the preceding block.
++- Runtime globals persist across executions.
++- Only stdout is captured; stderr is not modeled separately.
++- Error text is raw Pyodide output.
++- Only Pyodide core and the standard library are available; imports do not trigger package loading.
++- The output model supports text only.
++- The latest code-block tree can still change while Markdown is streaming; M4 prevents execution during that period but does not add stable block identifiers.
++
++## Scope Boundary to M5
++
++M5 may refine error and result modeling, but should preserve the explicit assistant-only capability, exact source handoff, lazy shared runtime, and serialized stdout ownership introduced here. M4 does not pre-implement M5 behavior.
++
++## Open Questions
++
++- When should the shared Python globals be reset or isolated?
++- Should queued blocks eventually expose a separate waiting state?
++- What structured distinction should M5 introduce between load, runtime, syntax, and Python exceptions?
++- Which later milestone will introduce stable block/job identifiers before Worker-based cancellation?

@@ -1,0 +1,747 @@
+From d5b596a308db063129c880c3525652ce3b985a00 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 29 Sep 2026 15:31:10 +0200
+Subject: feat(chat-bot): add PDF download UI
+
+
+diff --git a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+index f8e7ed29eafc67ea6edc976b64b944f4d72e5deb..04de0c36843f958fd226698ee6bc45202fe2ff31 100644
+--- a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
++++ b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+@@ -224,4 +224,58 @@ print("RECOVERED_AFTER_CANCEL")
+       { timeout: 90_000 },
+     );
+   });
++
++  test('generates PDF and PNG in same run, displays PDF download UI, and triggers browser download', async ({
++    page,
++  }) => {
++    const markdown = `Generiere einen PDF-Report und einen begleitenden Plot.
++
++\`\`\`python
++from matplotlib.backends.backend_pdf import PdfPages
++import matplotlib.pyplot as plt
++
++with PdfPages("report.pdf") as pdf:
++    fig, ax = plt.subplots()
++    ax.plot([1, 2, 3], [1, 4, 9])
++    ax.set_title("PDF Download Test")
++    pdf.savefig(fig)
++    plt.close(fig)
++
++fig2, ax2 = plt.subplots()
++ax2.plot([0, 1], [0, 1])
++ax2.set_title("Companion Plot")
++plt.show()
++
++print("PDF_AND_PLOT_GENERATED")
++\`\`\``;
++
++    await sendMessage(page, markdown);
++
++    const assistantMessage = page.getByLabel('assistant message 1');
++    const block = pythonBlockContaining(assistantMessage, 'report.pdf');
++
++    await block.getByTestId('run-python-code').click();
++
++    // Verify stdout output
++    await expect(block.getByTestId('python-code-output')).toContainText('PDF_AND_PLOT_GENERATED', {
++      timeout: 90_000,
++    });
++
++    // Verify companion PNG plot renders
++    await expect(block.getByTestId('python-code-plots')).toBeVisible();
++    await expect(block.locator('[data-testid^="python-plot-"]')).toHaveCount(1);
++
++    // Verify PDF download element renders
++    await expect(block.getByTestId('python-code-pdfs')).toBeVisible();
++    await expect(block.getByTestId('python-pdf-item-0')).toBeVisible();
++    await expect(block.getByTestId('python-pdf-filename-0')).toHaveText('report.pdf');
++    await expect(block.getByTestId('python-pdf-size-0')).toContainText('KB');
++
++    // Trigger and verify actual browser download
++    const downloadPromise = page.waitForEvent('download');
++    await block.getByTestId('download-pdf-button-0').click();
++    const download = await downloadPromise;
++
++    expect(download.suggestedFilename()).toBe('report.pdf');
++  });
+ });
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index bf465470903398870191934a9bb7d5110fa420ce..cb782645c0277d46e39db46d61432432256f6f08 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -68,7 +68,10 @@
+     "runtime-error": "خطأ في بيئة Python",
+     "traceback": "تتبّع الخطأ",
+     "unknown-error": "خطأ غير معروف",
+-    "plot-alt": "مخطط بايثون {index}"
++    "plot-alt": "مخطط بايثون {index}",
++    "pdf-badge": "PDF",
++    "download": "تنزيل",
++    "download-pdf-aria": "تنزيل {filename}"
+   },
+   "python-runtime-poc": {
+     "badge": "للتطوير فقط · نموذج إثبات مفهوم M3",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 3bad7dd1b7e58a62bc610eb93cbc368d5d7e089b..de920be00473d5d020237f70b9b276d596cf305f 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -876,7 +876,10 @@
+     "runtime-error": "Fehler der Python-Umgebung",
+     "traceback": "Traceback",
+     "unknown-error": "Unbekannter Fehler",
+-    "plot-alt": "Python-Plot {index}"
++    "plot-alt": "Python-Plot {index}",
++    "pdf-badge": "PDF",
++    "download": "Herunterladen",
++    "download-pdf-aria": "{filename} herunterladen"
+   },
+   "python-runtime-poc": {
+     "badge": "Nur Entwicklung · M3 Proof of Concept",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index dd71a3c9d3b5ce4c10140ff52d815ed8ade7e4cb..2ecec5129d7019e9bdbd438057d92acb5439abf3 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -68,7 +68,10 @@
+     "runtime-error": "Python environment error",
+     "traceback": "Traceback",
+     "unknown-error": "Unknown error",
+-    "plot-alt": "Python plot {index}"
++    "plot-alt": "Python plot {index}",
++    "pdf-badge": "PDF",
++    "download": "Download",
++    "download-pdf-aria": "Download {filename}"
+   },
+   "python-runtime-poc": {
+     "badge": "Development only · M3 proof of concept",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index 4991935ce042b7c62c8c943b946328118ad1c541..1a879b7b028070d95fbec0b0d8c84e10d22ecb19 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -68,7 +68,10 @@
+     "runtime-error": "Erreur de l’environnement Python",
+     "traceback": "Traceback",
+     "unknown-error": "Erreur inconnue",
+-    "plot-alt": "Graphique Python {index}"
++    "plot-alt": "Graphique Python {index}",
++    "pdf-badge": "PDF",
++    "download": "Télécharger",
++    "download-pdf-aria": "Télécharger {filename}"
+   },
+   "python-runtime-poc": {
+     "badge": "Développement uniquement · Preuve de concept M3",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index fd0e50deeaec1f23dd9b08a562a9b6e90411fb67..98027d298b213cdee68c1bac5f5d3ce58330c42e 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -68,7 +68,10 @@
+     "runtime-error": "Errore dell’ambiente Python",
+     "traceback": "Traceback",
+     "unknown-error": "Errore sconosciuto",
+-    "plot-alt": "Grafico Python {index}"
++    "plot-alt": "Grafico Python {index}",
++    "pdf-badge": "PDF",
++    "download": "Scarica",
++    "download-pdf-aria": "Scarica {filename}"
+   },
+   "python-runtime-poc": {
+     "badge": "Solo sviluppo · Proof of concept M3",
+diff --git a/apps/chat-bot/src/components/chat/code-block-pdf-download.test.ts b/apps/chat-bot/src/components/chat/code-block-pdf-download.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..662ab382778a345164b3a8a8715cbe4f0000fa84
+--- /dev/null
++++ b/apps/chat-bot/src/components/chat/code-block-pdf-download.test.ts
+@@ -0,0 +1,123 @@
++// @vitest-environment jsdom
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { PythonPdf } from '@/services/python-runtime/python-runtime-types';
++import { triggerPdfDownload } from './code-block-pdf-download';
++
++describe('code-block-pdf-download', () => {
++  beforeEach(() => {
++    vi.useFakeTimers();
++  });
++
++  afterEach(() => {
++    vi.useRealTimers();
++    vi.restoreAllMocks();
++  });
++
++  const dummyPdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]); // %PDF-1.4
++  const samplePdf: PythonPdf = {
++    filename: 'report.pdf',
++    mimeType: 'application/pdf',
++    data: dummyPdfBytes,
++  };
++
++  it('D: creates application/pdf Blob, invokes createObjectURL, triggers anchor download with filename, and revokes URL safely', () => {
++    const mockUrl = 'blob:http://localhost/test-uuid';
++    const createObjectURLMock = vi.fn().mockReturnValue(mockUrl);
++    const revokeObjectURLMock = vi.fn();
++    window.URL.createObjectURL = createObjectURLMock;
++    window.URL.revokeObjectURL = revokeObjectURLMock;
++
++    let downloadedFilename = '';
++    let downloadedHref = '';
++    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
++      this: HTMLAnchorElement,
++    ) {
++      downloadedFilename = this.download;
++      downloadedHref = this.href;
++    });
++
++    triggerPdfDownload(samplePdf, 500);
++
++    // Verify Blob creation & URL.createObjectURL
++    expect(createObjectURLMock).toHaveBeenCalledTimes(1);
++    const createdBlob = createObjectURLMock.mock.calls[0]?.[0] as Blob;
++    expect(createdBlob).toBeInstanceOf(Blob);
++    expect(createdBlob.type).toBe('application/pdf');
++
++    // Verify anchor attributes and click
++    expect(clickSpy).toHaveBeenCalledTimes(1);
++    expect(downloadedFilename).toBe('report.pdf');
++    expect(downloadedHref).toBe(mockUrl);
++
++    // Verify anchor was cleaned from document.body
++    expect(document.querySelector('a[download]')).toBeNull();
++
++    // Verify URL is not revoked before the delay
++    expect(revokeObjectURLMock).not.toHaveBeenCalled();
++
++    // Advance timer past delay
++    vi.advanceTimersByTime(500);
++    expect(revokeObjectURLMock).toHaveBeenCalledWith(mockUrl);
++    expect(revokeObjectURLMock).toHaveBeenCalledTimes(1);
++  });
++
++  it('E: simply having or defining a PythonPdf does NOT trigger createObjectURL or download click', () => {
++    const createObjectURLMock = vi.fn();
++    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click');
++    window.URL.createObjectURL = createObjectURLMock;
++
++    // We do NOT call triggerPdfDownload here
++    const pdf: PythonPdf = {
++      filename: 'idle.pdf',
++      mimeType: 'application/pdf',
++      data: dummyPdfBytes,
++    };
++    expect(pdf.filename).toBe('idle.pdf');
++
++    expect(createObjectURLMock).not.toHaveBeenCalled();
++    expect(clickSpy).not.toHaveBeenCalled();
++  });
++
++  it('F: repeated downloads generate independent download lifecycles and clean up URLs without leaking', () => {
++    const createObjectURLMock = vi
++      .fn()
++      .mockReturnValueOnce('blob:http://localhost/uuid-1')
++      .mockReturnValueOnce('blob:http://localhost/uuid-2');
++    const revokeObjectURLMock = vi.fn();
++    window.URL.createObjectURL = createObjectURLMock;
++    window.URL.revokeObjectURL = revokeObjectURLMock;
++
++    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
++
++    // First download
++    triggerPdfDownload(samplePdf, 1000);
++    expect(createObjectURLMock).toHaveBeenCalledTimes(1);
++    expect(clickSpy).toHaveBeenCalledTimes(1);
++
++    // Second download with different filename
++    const secondPdf: PythonPdf = {
++      filename: 'analysis.pdf',
++      mimeType: 'application/pdf',
++      data: dummyPdfBytes,
++    };
++    triggerPdfDownload(secondPdf, 1000);
++    expect(createObjectURLMock).toHaveBeenCalledTimes(2);
++    expect(clickSpy).toHaveBeenCalledTimes(2);
++
++    // Revocation lifecycle
++    vi.advanceTimersByTime(1000);
++    expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:http://localhost/uuid-1');
++    expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:http://localhost/uuid-2');
++    expect(revokeObjectURLMock).toHaveBeenCalledTimes(2);
++  });
++
++  it('resilience: handles createObjectURL exception without crashing', () => {
++    window.URL.createObjectURL = vi.fn().mockImplementation(() => {
++      throw new Error('createObjectURL not supported');
++    });
++
++    expect(() => {
++      triggerPdfDownload(samplePdf);
++    }).not.toThrow();
++  });
++});
+diff --git a/apps/chat-bot/src/components/chat/code-block-pdf-download.ts b/apps/chat-bot/src/components/chat/code-block-pdf-download.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3703cdbdc7c1dbcc1446c60eacec5a5f1b36d2f
+--- /dev/null
++++ b/apps/chat-bot/src/components/chat/code-block-pdf-download.ts
+@@ -0,0 +1,30 @@
++import type { PythonPdf } from '@/services/python-runtime/python-runtime-types';
++
++/**
++ * Triggers a browser download for a Python execution PDF output.
++ * Creates an ephemeral application/pdf Blob and temporary Object URL,
++ * initiates the download via a hidden anchor, and promptly cleans up DOM
++ * and revokes the URL after initiation.
++ */
++export function triggerPdfDownload(pdf: PythonPdf, revokeDelayMs = 1000): void {
++  try {
++    const blob = new Blob([pdf.data], { type: 'application/pdf' });
++    const url = URL.createObjectURL(blob);
++    const anchor = document.createElement('a');
++    anchor.href = url;
++    anchor.download = pdf.filename;
++    document.body.appendChild(anchor);
++    anchor.click();
++    document.body.removeChild(anchor);
++
++    setTimeout(() => {
++      try {
++        URL.revokeObjectURL(url);
++      } catch {
++        // Ignore revocation errors
++      }
++    }, revokeDelayMs);
++  } catch {
++    // Non-fatal resilience: browser environment issues should not crash the component
++  }
++}
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..77f73a5a81f164f0a78ae09ef14c885bcbf1a986
+--- /dev/null
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -0,0 +1,334 @@
++// @vitest-environment jsdom
++import React, { act } from 'react';
++import { createRoot, Root } from 'react-dom/client';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { PythonExecutionResult } from '@/services/python-runtime/python-runtime-types';
++import CodeBlock from './code-block';
++import * as pdfDownloadModule from './code-block-pdf-download';
++
++// Mock next-intl
++vi.mock('next-intl', () => ({
++  useTranslations: () => {
++    const t = (key: string, params?: Record<string, unknown>) => {
++      if (key === 'download-pdf-aria' && params?.filename) {
++        return `${params.filename} herunterladen`;
++      }
++      if (key === 'plot-alt' && params?.index) {
++        return `Python-Plot ${params.index}`;
++      }
++      const dict: Record<string, string> = {
++        run: 'Python ausführen',
++        stop: 'Ausführung stoppen',
++        loading: 'Python wird gestartet …',
++        'loading-packages': 'Pakete werden geladen …',
++        running: 'Wird ausgeführt …',
++        output: 'Ausgabe',
++        warnings: 'Warnungen',
++        stderr: 'Diagnoseausgabe (stderr)',
++        'no-output': 'Keine Ausgabe',
++        error: 'Python-Fehler',
++        'pdf-badge': 'PDF',
++        download: 'Herunterladen',
++      };
++      return dict[key] ?? key;
++    };
++    return t;
++  },
++}));
++
++// Mock react-syntax-highlighter
++vi.mock('react-syntax-highlighter', () => ({
++  Prism: ({ children }: { children: React.ReactNode }) => <pre>{children}</pre>,
++}));
++vi.mock('react-syntax-highlighter/dist/cjs/styles/prism', () => ({
++  nightOwl: {},
++}));
++
++// Mock CopyToClipboardButton to avoid needing ToastProvider in unit tests
++vi.mock('../common/clipboard-button', () => ({
++  default: () => <button type="button">Copy</button>,
++}));
++
++// Mock python-worker-client
++const mockExecutePython = vi.fn();
++const mockLoadPythonRuntime = vi.fn().mockResolvedValue(undefined);
++const mockCancelCurrentExecution = vi.fn();
++
++vi.mock('@/services/python-runtime/python-worker-client', () => ({
++  loadPythonRuntime: () => mockLoadPythonRuntime(),
++  executePython: (code: string, options?: unknown) => mockExecutePython(code, options),
++  cancelCurrentExecution: () => mockCancelCurrentExecution(),
++  isPythonWorkerCancelledError: () => false,
++}));
++
++describe('CodeBlock PDF UI integration', () => {
++  let container: HTMLDivElement;
++  let root: Root;
++
++  beforeEach(() => {
++    (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
++      true;
++    container = document.createElement('div');
++    document.body.appendChild(container);
++    root = createRoot(container);
++    mockExecutePython.mockReset();
++    mockLoadPythonRuntime.mockClear();
++    mockCancelCurrentExecution.mockClear();
++  });
++
++  afterEach(async () => {
++    await act(async () => {
++      root.unmount();
++    });
++    container.remove();
++    vi.restoreAllMocks();
++  });
++
++  async function renderAndRun(resultToReturn: PythonExecutionResult) {
++    mockExecutePython.mockResolvedValueOnce(resultToReturn);
++
++    await act(async () => {
++      root.render(
++        <CodeBlock code="import matplotlib" language="python" enablePythonExecution={true} />,
++      );
++    });
++
++    const runButton = container.querySelector(
++      '[data-testid="run-python-code"]',
++    ) as HTMLButtonElement;
++    expect(runButton).not.toBeNull();
++
++    await act(async () => {
++      runButton.click();
++    });
++  }
++
++  const dummyPdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]); // 8 bytes
++
++  it('Requirement A: renders no PDF download UI when result.pdfs is empty', async () => {
++    await renderAndRun({
++      status: 'success',
++      stdout: 'hello world',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      pdfs: [],
++    });
++
++    expect(container.querySelector('[data-testid="python-code-pdfs"]')).toBeNull();
++    expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++      'hello world',
++    );
++  });
++
++  it('Requirement B: renders single PDF output element with filename, human-readable size, and accessible download button', async () => {
++    const triggerPdfDownloadSpy = vi.spyOn(pdfDownloadModule, 'triggerPdfDownload');
++
++    await renderAndRun({
++      status: 'success',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      pdfs: [
++        {
++          filename: 'report.pdf',
++          mimeType: 'application/pdf',
++          data: new Uint8Array(26716), // 26.09 KB
++        },
++      ],
++    });
++
++    const pdfContainer = container.querySelector('[data-testid="python-code-pdfs"]');
++    expect(pdfContainer).not.toBeNull();
++
++    const pdfItem = container.querySelector('[data-testid="python-pdf-item-0"]');
++    expect(pdfItem).not.toBeNull();
++
++    const filenameEl = container.querySelector('[data-testid="python-pdf-filename-0"]');
++    expect(filenameEl?.textContent).toBe('report.pdf');
++    expect(filenameEl?.getAttribute('title')).toBe('report.pdf');
++
++    const sizeEl = container.querySelector('[data-testid="python-pdf-size-0"]');
++    expect(sizeEl?.textContent).toBe('26.09 KB');
++
++    const downloadBtn = container.querySelector(
++      '[data-testid="download-pdf-button-0"]',
++    ) as HTMLButtonElement;
++    expect(downloadBtn).not.toBeNull();
++    expect(downloadBtn.getAttribute('aria-label')).toBe('report.pdf herunterladen');
++    expect(downloadBtn.textContent).toContain('Herunterladen');
++
++    // Requirement E: verify merely rendering does not invoke download
++    expect(triggerPdfDownloadSpy).not.toHaveBeenCalled();
++
++    // Trigger download click
++    await act(async () => {
++      downloadBtn.click();
++    });
++
++    expect(triggerPdfDownloadSpy).toHaveBeenCalledTimes(1);
++    expect(triggerPdfDownloadSpy).toHaveBeenCalledWith(
++      expect.objectContaining({
++        filename: 'report.pdf',
++        mimeType: 'application/pdf',
++      }),
++    );
++  });
++
++  it('Requirement C: renders multiple PDF elements independently', async () => {
++    await renderAndRun({
++      status: 'success',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      pdfs: [
++        {
++          filename: 'chart_a.pdf',
++          mimeType: 'application/pdf',
++          data: new Uint8Array(1024), // 1 KB
++        },
++        {
++          filename: 'chart_b.pdf',
++          mimeType: 'application/pdf',
++          data: new Uint8Array(5120), // 5 KB
++        },
++      ],
++    });
++
++    expect(container.querySelectorAll('[data-testid^="python-pdf-item-"]').length).toBe(2);
++
++    expect(container.querySelector('[data-testid="python-pdf-filename-0"]')?.textContent).toBe(
++      'chart_a.pdf',
++    );
++    expect(container.querySelector('[data-testid="python-pdf-size-0"]')?.textContent).toBe('1 KB');
++
++    expect(container.querySelector('[data-testid="python-pdf-filename-1"]')?.textContent).toBe(
++      'chart_b.pdf',
++    );
++    expect(container.querySelector('[data-testid="python-pdf-size-1"]')?.textContent).toBe('5 KB');
++  });
++
++  it('output precedence: when script produces only PDF output, does NOT show "no-output"', async () => {
++    await renderAndRun({
++      status: 'success',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      pdfs: [
++        {
++          filename: 'only_pdf.pdf',
++          mimeType: 'application/pdf',
++          data: dummyPdfBytes,
++        },
++      ],
++    });
++
++    expect(container.querySelector('[data-testid="python-code-pdfs"]')).not.toBeNull();
++    // "no-output" block should NOT be rendered
++    const outputBlock = container.querySelector('[data-testid="python-code-output"]');
++    expect(outputBlock).toBeNull();
++  });
++
++  it('output precedence: when script produces no output at all, shows "no-output"', async () => {
++    await renderAndRun({
++      status: 'success',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      pdfs: [],
++    });
++
++    const outputBlock = container.querySelector('[data-testid="python-code-output"]');
++    expect(outputBlock).not.toBeNull();
++    expect(outputBlock?.textContent).toContain('Keine Ausgabe');
++  });
++
++  it('Requirement G: existing PNG plot output still renders alongside PDF', async () => {
++    // 24-byte PNG buffer with magic header
++    const pngBuffer = new Uint8Array(24);
++    pngBuffer.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
++
++    const createObjectURLSpy = vi
++      .spyOn(window.URL, 'createObjectURL')
++      .mockReturnValue('blob:http://localhost/png-uuid');
++
++    await renderAndRun({
++      status: 'success',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [{ mimeType: 'image/png', data: pngBuffer, width: 640, height: 480 }],
++      pdfs: [
++        {
++          filename: 'accompanying.pdf',
++          mimeType: 'application/pdf',
++          data: dummyPdfBytes,
++        },
++      ],
++    });
++
++    // Flush requestAnimationFrame for plots
++    await act(async () => {
++      await new Promise((resolve) => setTimeout(resolve, 50));
++    });
++
++    // Both plot and PDF containers are present
++    expect(container.querySelector('[data-testid="python-code-plots"]')).not.toBeNull();
++    expect(container.querySelector('[data-testid="python-code-pdfs"]')).not.toBeNull();
++    createObjectURLSpy.mockRestore();
++  });
++
++  it('Requirement H: existing stdout, stderr, warnings, and error blocks continue to render', async () => {
++    // 1) Stdout, stderr, warnings
++    await renderAndRun({
++      status: 'success',
++      stdout: 'Standard output line',
++      stderr: 'Diagnostic line',
++      warnings: [{ category: 'UserWarning', message: 'test warning' }],
++      plots: [],
++      pdfs: [
++        {
++          filename: 'doc.pdf',
++          mimeType: 'application/pdf',
++          data: dummyPdfBytes,
++        },
++      ],
++    });
++
++    expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++      'Standard output line',
++    );
++    expect(container.querySelector('[data-testid="python-code-stderr"]')?.textContent).toContain(
++      'Diagnostic line',
++    );
++    expect(container.querySelector('[data-testid="python-code-warnings"]')?.textContent).toContain(
++      'test warning',
++    );
++    expect(container.querySelector('[data-testid="python-code-pdfs"]')).not.toBeNull();
++
++    // 2) Execution error
++    await renderAndRun({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      pdfs: [],
++      error: {
++        kind: 'python',
++        type: 'ZeroDivisionError',
++        message: 'division by zero',
++        traceback: 'Traceback (most recent call last):\nZeroDivisionError',
++      },
++    });
++
++    expect(container.querySelector('[data-testid="python-code-error"]')?.textContent).toContain(
++      'ZeroDivisionError',
++    );
++    expect(container.querySelector('[data-testid="python-code-pdfs"]')).toBeNull();
++  });
++});
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 44357c6e86ff266b3feec69d28ea03637ddfaf49..154febc1aa8c47f1af9d5750bf71e3d1f378eb69 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ 
+-import { PlayIcon, WarningIcon } from '@phosphor-icons/react';
++import { DownloadSimpleIcon, FilePdfIcon, PlayIcon, WarningIcon } from '@phosphor-icons/react';
+ import { Button } from '@ui/components/button';
+ import { Spinner } from '@ui/components/spinner';
+ import { useTranslations } from 'next-intl';
+@@ -13,6 +13,8 @@ import {
+   createPythonRuntimeError,
+   type PythonExecutionResult,
+ } from '@/services/python-runtime/python-runtime-types';
++import { formatBytes } from '@/utils/files/generic';
++import { triggerPdfDownload } from './code-block-pdf-download';
+ import {
+   cancelCurrentExecution,
+   executePython,
+@@ -264,12 +266,70 @@ export default function CodeBlock({
+           ))}
+         </div>
+       )}
++      {isPythonExecutable &&
++        result?.status === 'success' &&
++        result.pdfs &&
++        result.pdfs.length > 0 && (
++          <div
++            className="border-x border-b bg-background p-3 flex flex-col gap-2"
++            data-testid="python-code-pdfs"
++          >
++            {result.pdfs.map((pdf, index) => (
++              <div
++                key={`${pdf.filename}-${index}`}
++                className="flex items-center justify-between gap-3 rounded-lg border bg-muted/40 p-3"
++                data-testid={`python-pdf-item-${index}`}
++              >
++                <div className="flex items-center gap-3 min-w-0">
++                  <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-400">
++                    <FilePdfIcon className="size-6" aria-hidden="true" />
++                  </div>
++                  <div className="flex flex-col min-w-0">
++                    <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
++                      {t('pdf-badge')}
++                    </span>
++                    <span
++                      className="truncate text-sm font-medium text-foreground"
++                      title={pdf.filename}
++                      data-testid={`python-pdf-filename-${index}`}
++                    >
++                      {pdf.filename}
++                    </span>
++                    <span
++                      className="text-xs text-muted-foreground"
++                      data-testid={`python-pdf-size-${index}`}
++                    >
++                      {formatBytes(pdf.data.byteLength)}
++                    </span>
++                  </div>
++                </div>
++                <Button
++                  type="button"
++                  variant="outline"
++                  size="sm"
++                  onClick={() => triggerPdfDownload(pdf)}
++                  aria-label={t('download-pdf-aria', { filename: pdf.filename })}
++                  title={t('download-pdf-aria', { filename: pdf.filename })}
++                  data-testid={`download-pdf-button-${index}`}
++                >
++                  <DownloadSimpleIcon
++                    className="size-4"
++                    data-icon="inline-start"
++                    aria-hidden="true"
++                  />
++                  {t('download')}
++                </Button>
++              </div>
++            ))}
++          </div>
++        )}
+       {isPythonExecutable &&
+         result?.status === 'success' &&
+         !result.stdout &&
+         !result.stderr &&
+         (!result.warnings || result.warnings.length === 0) &&
+-        (!result.plots || result.plots.length === 0) && (
++        (!result.plots || result.plots.length === 0) &&
++        (!result.pdfs || result.pdfs.length === 0) && (
+           <div className="border-x border-b bg-muted p-3" data-testid="python-code-output">
+             <pre className="whitespace-pre-wrap font-mono">{t('no-output')}</pre>
+           </div>

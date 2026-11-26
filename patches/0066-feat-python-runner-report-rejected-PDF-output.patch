@@ -1,0 +1,1053 @@
+From 8b3245cac19cb43b4c7b451dad9b569c027532b3 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 7 Oct 2026 01:36:35 +0200
+Subject: feat(python-runner): report rejected PDF output
+
+
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index 6eee9b4cef90cda5508400b52d80b44ea475181c..ae7c2a2d1c0ff6150dbbab292c7a48fb72f29ddb 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -53,6 +53,15 @@
+     }
+   },
+   "python-code-block": {
++    "pdf-rejections": {
++      "title": "تعذّر إتاحة بعض مخرجات PDF.",
++      "invalid-pdf": "لم يجتز هذا الملف فحوصات مخرجات PDF في AIS.chat. تأكّد من حفظ ملف PDF وإغلاقه بالكامل.",
++      "inspection-failed": "تعذّر على AIS.chat فحص مخرجات PDF هذه بسبب مشكلة تقنية.",
++      "read-failed": "تعذّر على AIS.chat قراءة مخرجات PDF هذه بسبب مشكلة تقنية.",
++      "omitted-invalid-pdf": "{count, plural, zero {لا توجد ملفات إضافية لم تجتز فحوصات مخرجات PDF (العدد: #).} one {لم يجتز ملف إضافي فحوصات مخرجات PDF (العدد: #).} two {لم يجتز ملفان إضافيان فحوصات مخرجات PDF (العدد: #).} few {لم تجتز # ملفات إضافية فحوصات مخرجات PDF.} many {لم يجتز # ملفًا إضافيًا فحوصات مخرجات PDF.} other {لم يجتز عدد من الملفات الإضافية فحوصات مخرجات PDF (العدد: #).}}",
++      "omitted-inspection-failed": "{count, plural, zero {لا توجد مخرجات PDF إضافية تعذّر فحصها (العدد: #).} one {تعذّر فحص مخرج PDF إضافي (العدد: #).} two {تعذّر فحص مخرجَي PDF إضافيين (العدد: #).} few {تعذّر فحص # مخرجات PDF إضافية.} many {تعذّر فحص # مخرجًا إضافيًا من مخرجات PDF.} other {تعذّر فحص مخرجات PDF إضافية (العدد: #).}}",
++      "omitted-read-failed": "{count, plural, zero {لا توجد مخرجات PDF إضافية تعذّرت قراءتها (العدد: #).} one {تعذّرت قراءة مخرج PDF إضافي (العدد: #).} two {تعذّرت قراءة مخرجَي PDF إضافيين (العدد: #).} few {تعذّرت قراءة # مخرجات PDF إضافية.} many {تعذّرت قراءة # مخرجًا إضافيًا من مخرجات PDF.} other {تعذّرت قراءة مخرجات PDF إضافية (العدد: #).}}"
++    },
+     "pdf-download-error": "تعذّر بدء تنزيل ملف PDF. يُرجى المحاولة مرة أخرى.",
+     "artifact-diagnostics": {
+       "png-count-limit": "تم تجاوز حد مخرجات PNG: بحد أقصى {limit} مخططات لكل تنفيذ.",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index a8030be191676fb0c60df5d7838da635bc60d658..58fa0e75dbb31556d88e35437c20aaf5d05f2457 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -861,6 +861,15 @@
+     }
+   },
+   "python-code-block": {
++    "pdf-rejections": {
++      "title": "Einige PDF-Ausgaben konnten nicht bereitgestellt werden.",
++      "invalid-pdf": "Diese Datei hat die PDF-Ausgabeprüfung von AIS.chat nicht bestanden. Speichere und schließe das PDF vollständig.",
++      "inspection-failed": "AIS.chat konnte diese PDF-Ausgabe wegen eines technischen Problems nicht prüfen.",
++      "read-failed": "AIS.chat konnte diese PDF-Ausgabe wegen eines technischen Problems nicht lesen.",
++      "omitted-invalid-pdf": "{count, plural, one {# weitere Datei hat die PDF-Ausgabeprüfung nicht bestanden.} other {# weitere Dateien haben die PDF-Ausgabeprüfung nicht bestanden.}}",
++      "omitted-inspection-failed": "{count, plural, one {# weitere PDF-Ausgabe konnte nicht geprüft werden.} other {# weitere PDF-Ausgaben konnten nicht geprüft werden.}}",
++      "omitted-read-failed": "{count, plural, one {# weitere PDF-Ausgabe konnte nicht gelesen werden.} other {# weitere PDF-Ausgaben konnten nicht gelesen werden.}}"
++    },
+     "pdf-download-error": "Der PDF-Download konnte nicht gestartet werden. Bitte versuche es erneut.",
+     "artifact-diagnostics": {
+       "png-count-limit": "PNG-Ausgabelimit überschritten: maximal {limit} Diagramme pro Ausführung.",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index 8f354b239c8bdfa4e31643a0f174d9d6b4ae60f2..0449e616d9afc30f59f2007fb26c63b5a1d70da4 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -53,6 +53,15 @@
+     }
+   },
+   "python-code-block": {
++    "pdf-rejections": {
++      "title": "Some PDF output could not be made available.",
++      "invalid-pdf": "This file did not pass AIS.chat’s PDF output checks. Make sure the PDF is fully saved and closed.",
++      "inspection-failed": "AIS.chat could not check this PDF output because of a technical problem.",
++      "read-failed": "AIS.chat could not read this PDF output because of a technical problem.",
++      "omitted-invalid-pdf": "{count, plural, one {# additional file did not pass the PDF output checks.} other {# additional files did not pass the PDF output checks.}}",
++      "omitted-inspection-failed": "{count, plural, one {# additional PDF output could not be checked.} other {# additional PDF outputs could not be checked.}}",
++      "omitted-read-failed": "{count, plural, one {# additional PDF output could not be read.} other {# additional PDF outputs could not be read.}}"
++    },
+     "pdf-download-error": "The PDF download could not be started. Please try again.",
+     "artifact-diagnostics": {
+       "png-count-limit": "PNG output limit exceeded: maximum {limit} plots per execution.",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index caa3528edb03318ef0c15d2e85d133c38b53aa95..3d46d4cbb48605744be5c0fad412b506c8a73c64 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -53,6 +53,15 @@
+     }
+   },
+   "python-code-block": {
++    "pdf-rejections": {
++      "title": "Certaines sorties PDF n’ont pas pu être mises à disposition.",
++      "invalid-pdf": "Ce fichier n’a pas passé les vérifications de sortie PDF d’AIS.chat. Veillez à enregistrer et à fermer complètement le PDF.",
++      "inspection-failed": "AIS.chat n’a pas pu vérifier cette sortie PDF en raison d’un problème technique.",
++      "read-failed": "AIS.chat n’a pas pu lire cette sortie PDF en raison d’un problème technique.",
++      "omitted-invalid-pdf": "{count, plural, one {# fichier supplémentaire n’a pas passé les vérifications de sortie PDF.} other {# fichiers supplémentaires n’ont pas passé les vérifications de sortie PDF.}}",
++      "omitted-inspection-failed": "{count, plural, one {# sortie PDF supplémentaire n’a pas pu être vérifiée.} other {# sorties PDF supplémentaires n’ont pas pu être vérifiées.}}",
++      "omitted-read-failed": "{count, plural, one {# sortie PDF supplémentaire n’a pas pu être lue.} other {# sorties PDF supplémentaires n’ont pas pu être lues.}}"
++    },
+     "pdf-download-error": "Le téléchargement du PDF n’a pas pu démarrer. Veuillez réessayer.",
+     "artifact-diagnostics": {
+       "png-count-limit": "Limite de sortie PNG dépassée : au maximum {limit} graphiques par exécution.",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index 1d13adc9b364b1e8a25940a07bdc330e4fff41b4..9c5a51abb9556f2d0f58f257eb6ab39ee0bf7715 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -53,6 +53,15 @@
+     }
+   },
+   "python-code-block": {
++    "pdf-rejections": {
++      "title": "Non è stato possibile rendere disponibili alcuni output PDF.",
++      "invalid-pdf": "Questo file non ha superato i controlli di output PDF di AIS.chat. Assicurati che il PDF sia stato salvato e chiuso completamente.",
++      "inspection-failed": "AIS.chat non ha potuto verificare questo output PDF a causa di un problema tecnico.",
++      "read-failed": "AIS.chat non ha potuto leggere questo output PDF a causa di un problema tecnico.",
++      "omitted-invalid-pdf": "{count, plural, one {# altro file non ha superato i controlli di output PDF.} other {# altri file non hanno superato i controlli di output PDF.}}",
++      "omitted-inspection-failed": "{count, plural, one {Non è stato possibile verificare # altro output PDF.} other {Non è stato possibile verificare # altri output PDF.}}",
++      "omitted-read-failed": "{count, plural, one {Non è stato possibile leggere # altro output PDF.} other {Non è stato possibile leggere # altri output PDF.}}"
++    },
+     "pdf-download-error": "Non è stato possibile avviare il download del PDF. Riprova.",
+     "artifact-diagnostics": {
+       "png-count-limit": "Limite di output PNG superato: massimo {limit} grafici per esecuzione.",
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index 556a9a41acc4ae71c606f54ca5039457cbec783a..bce5989f7d9090bef532e5fb87c1581545a63c4f 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -35,6 +35,12 @@ vi.mock('next-intl', async (importOriginal) => {
+   return {
+     useTranslations: () => {
+       const t = (key: string, params?: Record<string, unknown>) => {
++        if (key.startsWith('pdf-rejections.')) {
++          return actual(
++            key as Parameters<typeof actual>[0],
++            params as Parameters<typeof actual>[1],
++          );
++        }
+         if (key === 'pdf-download-error') return actual('pdf-download-error');
+         if (key === 'warning-location') {
+           mockWarningLocationTranslation(key, params);
+@@ -1433,6 +1439,160 @@ describe('CodeBlock output UI integration', () => {
+     expect(container.querySelector('[data-testid="python-pdf-size-1"]')?.textContent).toBe('5 KB');
+   });
+ 
++  function pdfRejectionResult(
++    overrides: Partial<Extract<PythonExecutionResult, { status: 'success' }>> = {},
++  ): Extract<PythonExecutionResult, { status: 'success' }> {
++    return {
++      status: 'success',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      pdfs: [],
++      rejectedPdfs: [{ reason: 'invalid-pdf', filename: 'bad.pdf' }],
++      ...overrides,
++    };
++  }
++
++  it('shows nonfatal PDF rejection feedback instead of no-output with one polite status list', async () => {
++    await renderAndRun(pdfRejectionResult());
++    const feedback = container.querySelector('[data-testid="python-pdf-rejections"]')!;
++    expect(feedback.getAttribute('role')).toBe('status');
++    expect(feedback.getAttribute('aria-live')).toBe('polite');
++    expect(feedback.querySelectorAll('[role="status"], [role="alert"]')).toHaveLength(0);
++    expect(feedback.querySelector('ul')).not.toBeNull();
++    expect(feedback.querySelectorAll('li')).toHaveLength(1);
++    expect(feedback.textContent).toContain(
++      'Einige PDF-Ausgaben konnten nicht bereitgestellt werden.',
++    );
++    expect(container.textContent).not.toContain('Keine Ausgabe');
++    expect(container.querySelector('[data-testid="python-code-warnings"]')).toBeNull();
++    expect(container.querySelector('[data-testid="python-code-error"]')).toBeNull();
++  });
++
++  it.each([
++    ['invalid-pdf', 'Diese Datei hat die PDF-Ausgabeprüfung von AIS.chat nicht bestanden.'],
++    [
++      'inspection-failed',
++      'AIS.chat konnte diese PDF-Ausgabe wegen eines technischen Problems nicht prüfen.',
++    ],
++    [
++      'read-failed',
++      'AIS.chat konnte diese PDF-Ausgabe wegen eines technischen Problems nicht lesen.',
++    ],
++  ] as const)(
++    'renders the correct PDF rejection translation for %s without requiring a filename',
++    async (reason, message) => {
++      await renderAndRun(pdfRejectionResult({ rejectedPdfs: [{ reason }] }));
++      const feedback = container.querySelector('[data-testid="python-pdf-rejections"]')!;
++      expect(feedback.textContent).toContain(message);
++      expect(feedback.querySelector('bdi')).toBeNull();
++    },
++  );
++
++  it('renders duplicate rejection filenames as isolated escaped text', async () => {
++    const filename = '<img src=x onerror=alert(1)>.pdf';
++    await renderAndRun(
++      pdfRejectionResult({
++        rejectedPdfs: [
++          { reason: 'invalid-pdf', filename },
++          { reason: 'read-failed', filename },
++        ],
++      }),
++    );
++    const feedback = container.querySelector('[data-testid="python-pdf-rejections"]')!;
++    const filenames = feedback.querySelectorAll('bdi');
++    expect(filenames).toHaveLength(2);
++    for (const name of filenames) {
++      expect(name.getAttribute('dir')).toBe('auto');
++      expect(name.textContent).toBe(filename);
++    }
++    expect(feedback.querySelector('img')).toBeNull();
++  });
++
++  it.each([1, 2])('keeps %i valid PDF cards alongside rejection feedback', async (count) => {
++    await renderAndRun(
++      pdfRejectionResult({
++        pdfs: Array.from({ length: count }, (_, i) => ({
++          filename: `valid${i}.pdf`,
++          mimeType: 'application/pdf',
++          data: new Uint8Array([1]),
++        })),
++      }),
++    );
++    expect(container.querySelectorAll('[data-testid^="python-pdf-item-"]')).toHaveLength(count);
++    expect(container.querySelector('[data-testid="python-pdf-rejections"]')).not.toBeNull();
++  });
++
++  it('keeps stdout and PNG output alongside PDF rejection feedback', async () => {
++    await renderAndRun(
++      pdfRejectionResult({
++        stdout: 'hello',
++        plots: [{ mimeType: 'image/png', data: new Uint8Array([1]) }],
++      }),
++    );
++    expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++      'hello',
++    );
++    expect(container.querySelector('[data-testid="python-code-plots"]')).not.toBeNull();
++    expect(container.querySelector('[data-testid="python-pdf-rejections"]')).not.toBeNull();
++  });
++
++  it.each([
++    ['invalid-pdf', '2 weitere Dateien haben die PDF-Ausgabeprüfung nicht bestanden.'],
++    ['inspection-failed', '2 weitere PDF-Ausgaben konnten nicht geprüft werden.'],
++    ['read-failed', '2 weitere PDF-Ausgaben konnten nicht gelesen werden.'],
++  ] as const)('renders reason-specific %s overflow without no-output', async (reason, message) => {
++    await renderAndRun(
++      pdfRejectionResult({ rejectedPdfs: [], rejectedPdfsOmitted: { [reason]: 2 } }),
++    );
++    const feedback = container.querySelector('[data-testid="python-pdf-rejections"]')!;
++    expect(feedback.textContent).toContain(message);
++    expect(feedback.querySelectorAll('li')).toHaveLength(1);
++    expect(container.textContent).not.toContain('Keine Ausgabe');
++  });
++
++  it.each([
++    {},
++    { rejectedPdfs: [], rejectedPdfsOmitted: {} },
++    { rejectedPdfs: [], rejectedPdfsOmitted: { 'invalid-pdf': 0 } },
++  ])(
++    'keeps existing no-output behavior for missing/empty rejection feedback %j',
++    async (metadata) => {
++      await renderAndRun({
++        status: 'success',
++        stdout: '',
++        stderr: '',
++        warnings: [],
++        plots: [],
++        ...metadata,
++      });
++      expect(container.querySelector('[data-testid="python-pdf-rejections"]')).toBeNull();
++      expect(container.textContent).toContain('Keine Ausgabe');
++    },
++  );
++
++  it('clears PDF rejection feedback on rerun and renders only the primary error', async () => {
++    await renderAndRun(pdfRejectionResult());
++    await renderAndRun({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      error: {
++        kind: 'python',
++        type: 'ValueError',
++        message: 'primary',
++        traceback: 'ValueError: primary',
++      },
++    });
++    expect(container.querySelector('[data-testid="python-pdf-rejections"]')).toBeNull();
++    expect(container.querySelector('[data-testid="python-code-error"]')?.textContent).toContain(
++      'ValueError: primary',
++    );
++  });
++
+   it('output precedence: when script produces only PDF output, does NOT show "no-output"', async () => {
+     await renderAndRun({
+       status: 'success',
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 6ac680a143e625a124ffdd6b0f18e99770bd2f45..ee47826af8c83a35228ddb4220cb86f002e476c7 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -34,6 +34,7 @@ type CodeBlockProps = Omit<React.ComponentProps<'code'>, 'children' | 'className
+ };
+ 
+ type ExecutionStatus = 'idle' | 'loading' | 'loading-packages' | 'running' | 'success' | 'error';
++const PDF_REJECTION_REASONS = ['invalid-pdf', 'inspection-failed', 'read-failed'] as const;
+ 
+ export default function CodeBlock({
+   code,
+@@ -68,6 +69,11 @@ export default function CodeBlock({
+     enablePythonExecution,
+   });
+   const isBusy = status === 'loading' || status === 'loading-packages' || status === 'running';
++  const rejectedPdfs = result?.status === 'success' ? (result.rejectedPdfs ?? []) : [];
++  const rejectedPdfsOmitted = result?.status === 'success' ? result.rejectedPdfsOmitted : undefined;
++  const hasPdfRejectionFeedback =
++    rejectedPdfs.length > 0 ||
++    PDF_REJECTION_REASONS.some((reason) => (rejectedPdfsOmitted?.[reason] ?? 0) > 0);
+   const isRunningRef = useRef(false);
+ 
+   useEffect(() => {
+@@ -502,8 +508,40 @@ export default function CodeBlock({
+             ))}
+           </div>
+         )}
++      {isPythonExecutable && hasPdfRejectionFeedback && (
++        <div
++          className="border-warning/40 bg-warning/10 border-x border-b p-3 text-foreground"
++          role="status"
++          aria-live="polite"
++          data-testid="python-pdf-rejections"
++        >
++          <div className="mb-2 flex items-center gap-1.5 font-medium">
++            <WarningIcon className="size-4 shrink-0" aria-hidden="true" />
++            <span>{t('pdf-rejections.title')}</span>
++          </div>
++          <ul className="flex list-disc flex-col gap-2 ps-5 text-sm">
++            {rejectedPdfs.map((rejection, index) => (
++              <li key={index}>
++                {rejection.filename !== undefined && (
++                  <bdi dir="auto" className="block break-all font-medium">
++                    {rejection.filename}
++                  </bdi>
++                )}
++                <p>{t(`pdf-rejections.${rejection.reason}`)}</p>
++              </li>
++            ))}
++            {PDF_REJECTION_REASONS.map((reason) => {
++              const count = rejectedPdfsOmitted?.[reason] ?? 0;
++              return count > 0 ? (
++                <li key={reason}>{t(`pdf-rejections.omitted-${reason}`, { count })}</li>
++              ) : null;
++            })}
++          </ul>
++        </div>
++      )}
+       {isPythonExecutable &&
+         result?.status === 'success' &&
++        !hasPdfRejectionFeedback &&
+         !result.stdout &&
+         !result.stderr &&
+         (!result.warnings || result.warnings.length === 0) &&
+diff --git a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+index a74b588967a342d0fde8ab210dbea0a0b335ca9c..78e8bc1360e4ee3ce96941a84eb62ff30eeea727 100644
+--- a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+@@ -471,6 +471,94 @@ describe('M15C-1 Production PDF Runtime Integration with Real Vendored Pyodide',
+     await pyodide.loadPackage('matplotlib');
+   }, 30_000);
+ 
++  it('Silent PDF feedback: reports an invalid direct PDF without other output', async () => {
++    const result = await executePython(
++      pyodide,
++      `with open('bad.pdf', 'wb') as f: f.write(b'not a PDF')`,
++    );
++    expect(result).toMatchObject({
++      status: 'success',
++      stdout: '',
++      stderr: '',
++      pdfs: [],
++      rejectedPdfs: [{ reason: 'invalid-pdf', filename: 'bad.pdf' }],
++    });
++  });
++
++  it.each([1, 2])(
++    'Silent PDF feedback: publishes %i real PdfPages PDFs alongside invalid output',
++    async (count) => {
++      const result = await executePython(
++        pyodide,
++        `import matplotlib.pyplot as plt
++from matplotlib.backends.backend_pdf import PdfPages
++for i in range(${count}):
++    with PdfPages(f'good{i}.pdf') as pdf:
++        fig, ax = plt.subplots(figsize=(1, 1))
++        ax.plot([0, 1], [0, 1])
++        pdf.savefig(fig)
++        plt.close(fig)
++with open('bad.pdf', 'wb') as f: f.write(b'not a PDF')`,
++      );
++      expect(result).toMatchObject({
++        status: 'success',
++        rejectedPdfs: [{ reason: 'invalid-pdf', filename: 'bad.pdf' }],
++      });
++      expect(result.pdfs?.map((pdf) => pdf.filename)).toEqual(
++        Array.from({ length: count }, (_, i) => `good${i}.pdf`),
++      );
++      for (const pdf of result.pdfs ?? []) expect(pdf.data.byteLength).toBeGreaterThan(100);
++    },
++  );
++
++  it('Silent PDF feedback: coexists with real PNG output and stdout', async () => {
++    const result = await executePython(
++      pyodide,
++      `import matplotlib.pyplot as plt
++plt.figure(figsize=(1, 1))
++plt.plot([0, 1], [0, 1])
++with open('bad.pdf', 'wb') as f: f.write(b'not a PDF')
++print('hello')`,
++    );
++    expect(result).toMatchObject({
++      status: 'success',
++      stdout: 'hello',
++      rejectedPdfs: [{ reason: 'invalid-pdf', filename: 'bad.pdf' }],
++    });
++    expect(result.plots).toHaveLength(1);
++    expect(result.plots[0]?.data.byteLength).toBeGreaterThan(24);
++  });
++
++  it('Silent PDF feedback: preserves primary ValueError after invalid PDF creation', async () => {
++    const result = await executePython(
++      pyodide,
++      `with open('bad.pdf', 'wb') as f: f.write(b'not a PDF')
++raise ValueError('primary PDF feedback error')`,
++    );
++    expect(result).toMatchObject({
++      status: 'error',
++      pdfs: [],
++      error: { kind: 'python', type: 'ValueError', message: 'primary PDF feedback error' },
++    });
++    expect(result).not.toHaveProperty('rejectedPdfs');
++    expect(result).not.toHaveProperty('rejectedPdfsOmitted');
++  });
++
++  it('Silent PDF feedback: four malformed direct files still fail the candidate count budget', async () => {
++    const result = await executePython(
++      pyodide,
++      `for i in range(4):
++    with open(f'bad{i}.pdf', 'wb') as f: f.write(b'not a PDF')`,
++    );
++    expect(result).toMatchObject({
++      status: 'error',
++      pdfs: [],
++      error: { kind: 'runtime', diagnostic: { code: 'pdf-count-limit', params: { limit: 3 } } },
++    });
++    expect(result).not.toHaveProperty('rejectedPdfs');
++    expect(result).not.toHaveProperty('rejectedPdfsOmitted');
++  });
++
+   it('Real Runtime Test 1: generates and collects a single-page PDF via production executePython', async () => {
+     const code = `
+ import matplotlib.pyplot as plt
+@@ -628,6 +716,8 @@ print("Saved outside")
+       expect(result.status).toBe('success');
+       expect(result.stdout).toBe('Saved outside');
+       expect(result.pdfs).toEqual([]);
++      expect(result).not.toHaveProperty('rejectedPdfs');
++      expect(result).not.toHaveProperty('rejectedPdfsOmitted');
+     } finally {
+       if (pyodide.FS.analyzePath(outsidePath).exists) {
+         pyodide.FS.unlink(outsidePath);
+@@ -707,6 +797,8 @@ plt.close(fig)
+     const result = await executePython(pyodide, code);
+     expect(result.status).toBe('success');
+     expect(result.pdfs).toEqual([]);
++    expect(result).not.toHaveProperty('rejectedPdfs');
++    expect(result).not.toHaveProperty('rejectedPdfsOmitted');
+   });
+ 
+   it('Real Runtime Test 11: enforces PDF count limit and atomically rejects 4 PDF candidates', async () => {
+@@ -746,6 +838,8 @@ print("symlink created")
+       expect(result.status).toBe('success');
+       expect(result.stdout).toBe('symlink created');
+       expect(result.pdfs).toEqual([]);
++      expect(result).not.toHaveProperty('rejectedPdfs');
++      expect(result).not.toHaveProperty('rejectedPdfsOmitted');
+ 
+       // Verify the outside target file still exists untouched
+       expect(pyodide.FS.analyzePath(outsidePdf).exists).toBe(true);
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 05af91b35aee536f6198f53f0f934b607f341bdc..e4bd987ee7e400103d33bace1a8059e2bb468c5c 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -1598,6 +1598,288 @@ describe('executePython', () => {
+     });
+   });
+ 
++  describe('bounded nonfatal PDF rejection feedback', () => {
++    it.each([
++      ['too short', Buffer.from('%PD')],
++      ['missing signature', Buffer.from('not PDF %%EOF')],
++      ['missing EOF', Buffer.from('%PDF-1.4 incomplete')],
++      ['distant EOF', Buffer.from('%PDF-1.4\n%%EOF' + 'x'.repeat(1024))],
++    ])('reports %s as invalid-pdf', async (_, bytes) => {
++      const runtime = createRuntime(({ writeRunFile }) => writeRunFile('bad.pdf', bytes));
++      expect(await executePython(runtime, 'write invalid')).toMatchObject({
++        status: 'success',
++        pdfs: [],
++        rejectedPdfs: [{ reason: 'invalid-pdf', filename: 'bad.pdf' }],
++      });
++    });
++
++    it.each([1, 2])(
++      'publishes %i valid PDFs alongside an invalid PDF in sorted order',
++      async (count) => {
++        const runtime = createRuntime(({ writeRunFile }) => {
++          for (let i = count; i > 0; i--) writeRunFile(`valid${i}.pdf`, validPdfBytes);
++          writeRunFile('bad.pdf', 'invalid');
++        });
++        const result = await executePython(runtime, 'mixed PDFs');
++        expect(result).toMatchObject({
++          status: 'success',
++          rejectedPdfs: [{ reason: 'invalid-pdf', filename: 'bad.pdf' }],
++        });
++        expect(result.pdfs?.map((pdf) => pdf.filename)).toEqual(
++          Array.from({ length: count }, (_, i) => `valid${i + 1}.pdf`),
++        );
++      },
++    );
++
++    it('preserves stdout and PNG output alongside PDF rejection feedback', async () => {
++      const png = new Uint8Array(24);
++      png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
++      new DataView(png.buffer).setUint32(16, 1);
++      new DataView(png.buffer).setUint32(20, 1);
++      const runtime = createRuntime(
++        ({ writeRunFile, writeStdout }) => {
++          writeRunFile('bad.pdf', 'invalid');
++          writeStdout('hello');
++        },
++        '',
++        { mockPlots: [png] },
++      );
++      const result = await executePython(runtime, 'import matplotlib.pyplot as plt');
++      expect(result).toMatchObject({
++        status: 'success',
++        stdout: 'hello',
++        rejectedPdfs: [{ reason: 'invalid-pdf' }],
++      });
++      expect(result.plots).toHaveLength(1);
++    });
++
++    it('reports inspection failure without leaking filesystem details and continues discovery', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('a.pdf', validPdfBytes);
++        writeRunFile('z.pdf', validPdfBytes);
++      });
++      vi.mocked(runtime.FS.lstat).mockImplementationOnce(() => {
++        throw new Error('/private/internal errno 5');
++      });
++      const result = await executePython(runtime, 'inspection failure');
++      expect(result).toMatchObject({
++        status: 'success',
++        rejectedPdfs: [{ reason: 'inspection-failed', filename: 'a.pdf' }],
++      });
++      expect(result.pdfs?.map((pdf) => pdf.filename)).toEqual(['z.pdf']);
++      expect(JSON.stringify(result)).not.toContain('/private/internal');
++    });
++
++    it.each(['failure', 'disappearance'])(
++      'reports read %s and continues publishing other PDFs',
++      async (mode) => {
++        const runtime = createRuntime(({ writeRunFile }) => {
++          writeRunFile('a.pdf', validPdfBytes);
++          writeRunFile('z.pdf', validPdfBytes);
++        });
++        const readFile = vi.mocked(runtime.FS.readFile).getMockImplementation()!;
++        vi.mocked(runtime.FS.readFile).mockImplementationOnce((path: string) => {
++          if (mode === 'disappearance') {
++            runtime.FS.unlink(path);
++            return readFile(path);
++          }
++          throw new Error('native read details');
++        });
++        const result = await executePython(runtime, 'read failure');
++        expect(result).toMatchObject({
++          status: 'success',
++          rejectedPdfs: [{ reason: 'read-failed', filename: 'a.pdf' }],
++        });
++        expect(result.pdfs?.map((pdf) => pdf.filename)).toEqual(['z.pdf']);
++        expect(JSON.stringify(result)).not.toContain('native read details');
++      },
++    );
++
++    it('caps details across reasons, counts overflow by reason and still publishes later valid PDFs', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        for (let i = 0; i < 5; i++) writeRunFile(`a${i}.pdf`, validPdfBytes);
++        writeRunFile('b.pdf', validPdfBytes);
++        writeRunFile('c.pdf', 'invalid');
++        writeRunFile('z.pdf', validPdfBytes);
++      });
++      const lstat = vi.mocked(runtime.FS.lstat).getMockImplementation()!;
++      const failures = new Set(['a0.pdf', 'a1.pdf', 'a2.pdf', 'a3.pdf', 'a4.pdf']);
++      vi.mocked(runtime.FS.lstat).mockImplementation((path: string) => {
++        if (failures.delete(path.split('/').pop()!)) throw new Error('inspection failure');
++        return lstat(path);
++      });
++      vi.mocked(runtime.FS.readFile).mockImplementationOnce(() => {
++        throw new Error('read failure');
++      });
++      const result = await executePython(runtime, 'bounded metadata');
++      expect(result).toMatchObject({
++        status: 'success',
++        rejectedPdfs: [0, 1, 2].map((i) => ({
++          reason: 'inspection-failed',
++          filename: `a${i}.pdf`,
++        })),
++        rejectedPdfsOmitted: { 'inspection-failed': 2, 'read-failed': 1, 'invalid-pdf': 1 },
++      });
++      expect(result.pdfs?.map((pdf) => pdf.filename)).toEqual(['z.pdf']);
++    });
++
++    it('shares the detail cap across inspection, read and validation failures in collection order', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('a.pdf', 'invalid');
++        writeRunFile('b.pdf', validPdfBytes);
++        writeRunFile('c.pdf', validPdfBytes);
++      });
++      const lstat = vi.mocked(runtime.FS.lstat).getMockImplementation()!;
++      let failed = false;
++      vi.mocked(runtime.FS.lstat).mockImplementation((path: string) => {
++        if (!failed && path.endsWith('/c.pdf')) {
++          failed = true;
++          throw new Error('inspection');
++        }
++        return lstat(path);
++      });
++      const readFile = vi.mocked(runtime.FS.readFile).getMockImplementation()!;
++      vi.mocked(runtime.FS.readFile).mockImplementation((path: string) => {
++        if (path.endsWith('/b.pdf')) throw new Error('read');
++        return readFile(path);
++      });
++      expect(await executePython(runtime, 'ordered failures')).toMatchObject({
++        status: 'success',
++        rejectedPdfs: [
++          { reason: 'inspection-failed', filename: 'c.pdf' },
++          { reason: 'invalid-pdf', filename: 'a.pdf' },
++          { reason: 'read-failed', filename: 'b.pdf' },
++        ],
++      });
++    });
++
++    it.each([
++      ['é'.repeat(126) + '.PDF', true],
++      ['é'.repeat(127) + '.pdf', false],
++    ] as const)(
++      'bounds sanitized multibyte filename %s without truncation',
++      async (filename, included) => {
++        const runtime = createRuntime(({ writeRunFile }) => writeRunFile(filename, 'invalid'));
++        const result = await executePython(runtime, 'long filename');
++        expect(result).toMatchObject({ status: 'success' });
++        if (result.status !== 'success') throw new Error('Expected success');
++        expect(result.rejectedPdfs).toEqual([
++          {
++            reason: 'invalid-pdf',
++            ...(included ? { filename: filename.replace(/\.PDF$/, '.pdf') } : {}),
++          },
++        ]);
++      },
++    );
++
++    it('keeps separate records for identical sanitized display filenames', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('same.pdf', 'invalid');
++        writeRunFile(' same.pdf', 'invalid');
++      });
++      expect(await executePython(runtime, 'duplicate display names')).toMatchObject({
++        status: 'success',
++        rejectedPdfs: [
++          { reason: 'invalid-pdf', filename: 'same.pdf' },
++          { reason: 'invalid-pdf', filename: 'same.pdf' },
++        ],
++      });
++    });
++
++    it('leaves nested, outside, symlink and non-regular entries undisclosed and unread', async () => {
++      const runtime = createRuntime(
++        ({ mkdirRunDir, writeRunFile, writeGlobalFile, symlinkRunDir }) => {
++          mkdirRunDir('nested');
++          writeRunFile('nested/bad.pdf', 'invalid');
++          mkdirRunDir('directory.pdf');
++          writeGlobalFile('/tmp/outside.pdf', validPdfBytes);
++          symlinkRunDir('/tmp/outside.pdf', 'link.pdf');
++        },
++      );
++      const result = await executePython(runtime, 'excluded files');
++      expect(result).toMatchObject({ status: 'success', pdfs: [] });
++      expect(result).not.toHaveProperty('rejectedPdfs');
++      expect(result).not.toHaveProperty('rejectedPdfsOmitted');
++      expect(runtime.FS.readFile).not.toHaveBeenCalled();
++      expect(runtime.FS.unlink).not.toHaveBeenCalledWith('/tmp/outside.pdf');
++    });
++
++    it('retains fatal count enforcement before malformed byte validation', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        for (let i = 0; i < 4; i++) writeRunFile(`bad${i}.pdf`, 'invalid');
++      });
++      const result = await executePython(runtime, 'four malformed PDFs');
++      expect(result).toMatchObject({
++        status: 'error',
++        error: { kind: 'runtime', diagnostic: { code: 'pdf-count-limit', params: { limit: 3 } } },
++      });
++      expect(runtime.FS.readFile).not.toHaveBeenCalled();
++      expect(result).not.toHaveProperty('rejectedPdfs');
++      expect(result).not.toHaveProperty('rejectedPdfsOmitted');
++    });
++
++    it('preserves a primary Python error and never reads its invalid PDF', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('bad.pdf', 'invalid');
++        throw new MockPythonError('ValueError', 'primary error');
++      }, 'primary error');
++      const result = await executePython(runtime, 'raise ValueError');
++      expect(result).toMatchObject({
++        status: 'error',
++        error: { kind: 'python', type: 'ValueError', message: 'primary error' },
++      });
++      expect(runtime.FS.readFile).not.toHaveBeenCalled();
++      expect(result).not.toHaveProperty('rejectedPdfs');
++      expect(result).not.toHaveProperty('rejectedPdfsOmitted');
++    });
++
++    it('omits collected rejection metadata when later cleanup becomes fatal', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => writeRunFile('bad.pdf', 'invalid'), '', {
++        rmdirError: new Error('cleanup failed'),
++      });
++      const result = await executePython(runtime, 'cleanup failure');
++      expect(runtime.FS.readFile).toHaveBeenCalledOnce();
++      expect(result).toMatchObject({
++        status: 'error',
++        error: { kind: 'runtime', message: 'cleanup failed' },
++      });
++      expect(result).not.toHaveProperty('rejectedPdfs');
++      expect(result).not.toHaveProperty('rejectedPdfsOmitted');
++    });
++
++    it('does not mislabel unexpected validation failures as read or invalid-pdf rejections', async () => {
++      const runtime = createRuntime(({ writeRunFile }) =>
++        writeRunFile('report.pdf', validPdfBytes),
++      );
++      vi.mocked(runtime.FS.readFile).mockImplementationOnce(() => {
++        const data = new Uint8Array(5);
++        Object.defineProperty(data, 'length', {
++          get: () => {
++            throw new Error('unexpected validator failure');
++          },
++        });
++        return data;
++      });
++      const result = await executePython(runtime, 'internal failure');
++      expect(result).toMatchObject({
++        status: 'error',
++        error: { kind: 'runtime', message: 'unexpected validator failure' },
++      });
++      expect(result).not.toHaveProperty('rejectedPdfs');
++    });
++
++    it('keeps a directory listing failure fatal', async () => {
++      const runtime = createRuntime();
++      vi.mocked(runtime.FS.readdir).mockImplementationOnce(() => {
++        throw new Error('directory failure');
++      });
++      expect(await executePython(runtime, 'listing failure')).toMatchObject({
++        status: 'error',
++        error: { kind: 'runtime', message: 'directory failure' },
++      });
++    });
++  });
++
+   describe('PDF collection and run lifecycle in executePython', () => {
+     it('Scenario A: returns pdfs: [] when no PDF is written', async () => {
+       const runtime = createRuntime(({ writeStdout }) => writeStdout('hello'));
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index a9ba8cff44f42858cac27dbed229e1aebad3d881..b1a891f45d460f119a4769d91f3cd5b3cde85b7b 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -9,6 +9,9 @@ import {
+   type PythonExecutionError,
+   type PythonExecutionResult,
+   type PythonPdf,
++  type PythonPdfRejectionMetadata,
++  type PythonPdfRejectionReason,
++  type PythonRejectedPdf,
+   type PythonPlot,
+   type PythonWarning,
+ } from './python-runtime-types';
+@@ -423,6 +426,8 @@ export function isValidPdfBytes(data: Uint8Array): boolean {
+ export const MAX_PDF_FILES = 3;
+ export const MAX_SINGLE_PDF_BYTES = 10 * 1024 * 1024;
+ export const MAX_TOTAL_PDF_BYTES = 20 * 1024 * 1024;
++const MAX_REJECTED_PDF_DETAILS = 3;
++const MAX_REJECTED_PDF_FILENAME_BYTES = 256;
+ 
+ type PdfCandidate = {
+   entry: string;
+@@ -431,10 +436,28 @@ type PdfCandidate = {
+   size: number;
+ };
+ 
+-function collectDiscoveredPdfs(runtime: PyodideInterface, runDir: string): PythonPdf[] {
++function collectDiscoveredPdfs(
++  runtime: PyodideInterface,
++  runDir: string,
++): { pdfs: PythonPdf[]; rejectionMetadata: PythonPdfRejectionMetadata } {
+   if (!runtime.FS) {
+-    return [];
++    return { pdfs: [], rejectionMetadata: {} };
+   }
++  const rejectedPdfs: PythonRejectedPdf[] = [];
++  const rejectedPdfsOmitted: Partial<Record<PythonPdfRejectionReason, number>> = {};
++  const recordRejection = (reason: PythonPdfRejectionReason, entry: string): void => {
++    if (rejectedPdfs.length >= MAX_REJECTED_PDF_DETAILS) {
++      rejectedPdfsOmitted[reason] = (rejectedPdfsOmitted[reason] ?? 0) + 1;
++      return;
++    }
++    const filename = sanitizePdfFilename(entry);
++    rejectedPdfs.push({
++      reason,
++      ...(new TextEncoder().encode(filename).length <= MAX_REJECTED_PDF_FILENAME_BYTES
++        ? { filename }
++        : {}),
++    });
++  };
+   const rawEntries = runtime.FS.readdir(runDir).filter(
+     (entry: string) => entry !== '.' && entry !== '..',
+   );
+@@ -446,23 +469,22 @@ function collectDiscoveredPdfs(runtime: PyodideInterface, runDir: string): Pytho
+       continue;
+     }
+     const fullPath = `${runDir}/${entry}`;
++    let stat: ReturnType<typeof runtime.FS.lstat>;
+     try {
+-      const stat = runtime.FS.lstat(fullPath);
+-      if (runtime.FS.isLink(stat.mode)) {
+-        continue;
+-      }
+-      if (!runtime.FS.isFile(stat.mode)) {
+-        continue;
+-      }
+-      candidates.push({
+-        entry,
+-        fullPath,
+-        sanitizedFilename: sanitizePdfFilename(entry),
+-        size: typeof stat.size === 'number' ? stat.size : 0,
+-      });
++      stat = runtime.FS.lstat(fullPath);
+     } catch {
++      recordRejection('inspection-failed', entry);
+       continue;
+     }
++    if (runtime.FS.isLink(stat.mode) || !runtime.FS.isFile(stat.mode)) {
++      continue;
++    }
++    candidates.push({
++      entry,
++      fullPath,
++      sanitizedFilename: sanitizePdfFilename(entry),
++      size: typeof stat.size === 'number' ? stat.size : 0,
++    });
+   }
+ 
+   if (candidates.length > MAX_PDF_FILES) {
+@@ -495,21 +517,30 @@ function collectDiscoveredPdfs(runtime: PyodideInterface, runDir: string): Pytho
+ 
+   const pdfs: PythonPdf[] = [];
+   for (const candidate of candidates) {
++    let data: Uint8Array<ArrayBuffer>;
+     try {
+-      const data = runtime.FS.readFile(candidate.fullPath) as Uint8Array<ArrayBuffer>;
+-      if (!isValidPdfBytes(data)) {
+-        continue;
+-      }
+-      pdfs.push({
+-        filename: candidate.sanitizedFilename,
+-        mimeType: 'application/pdf',
+-        data,
+-      });
++      data = runtime.FS.readFile(candidate.fullPath) as Uint8Array<ArrayBuffer>;
+     } catch {
++      recordRejection('read-failed', candidate.entry);
++      continue;
++    }
++    if (!isValidPdfBytes(data)) {
++      recordRejection('invalid-pdf', candidate.entry);
+       continue;
+     }
++    pdfs.push({
++      filename: candidate.sanitizedFilename,
++      mimeType: 'application/pdf',
++      data,
++    });
+   }
+-  return pdfs;
++  return {
++    pdfs,
++    rejectionMetadata: {
++      ...(rejectedPdfs.length > 0 ? { rejectedPdfs } : {}),
++      ...(Object.keys(rejectedPdfsOmitted).length > 0 ? { rejectedPdfsOmitted } : {}),
++    },
++  };
+ }
+ 
+ export const MAX_ANIMATIONS_PER_RUN = 1;
+@@ -713,6 +744,7 @@ export async function executePython(
+     let plots: PythonPlot[] = [];
+     const pngBudget = new PngOutputBudget();
+     let pdfs: PythonPdf[] = [];
++    let pdfRejectionMetadata: PythonPdfRejectionMetadata = {};
+     let animations: PythonAnimation[] = [];
+     let executionError: PythonExecutionError | undefined;
+     const recordExecutionError = (error: unknown): void => {
+@@ -842,7 +874,10 @@ export async function executePython(
+ 
+       if (executionError === undefined && isRunDirCreated) {
+         try {
+-          pdfs = collectDiscoveredPdfs(runtime, runDir);
++          ({ pdfs, rejectionMetadata: pdfRejectionMetadata } = collectDiscoveredPdfs(
++            runtime,
++            runDir,
++          ));
+         } catch (error) {
+           recordExecutionError(error);
+           pdfs = [];
+@@ -909,6 +944,7 @@ export async function executePython(
+       warnings,
+       plots,
+       pdfs,
++      ...pdfRejectionMetadata,
+       ...(animations.length > 0 ? { animations } : {}),
+     };
+   });
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+index c478c8acf27e8c570fc1e65493f166af403a126d..ceaa1865095e18875c84a4ed4fa13584729cd2b2 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+@@ -1,4 +1,4 @@
+-import { describe, expect, it } from 'vitest';
++import { describe, expect, expectTypeOf, it } from 'vitest';
+ import {
+   createPythonCancelledError,
+   createPythonRuntimeError,
+@@ -12,6 +12,15 @@ import {
+ } from './python-runtime-types';
+ 
+ describe('python-runtime-types', () => {
++  it('keeps PDF rejection metadata exclusive to the success variant', () => {
++    type Success = Extract<PythonExecutionResult, { status: 'success' }>;
++    type Failure = Extract<PythonExecutionResult, { status: 'error' }>;
++    expectTypeOf<Success>().toHaveProperty('rejectedPdfs');
++    expectTypeOf<Success>().toHaveProperty('rejectedPdfsOmitted');
++    expectTypeOf<Failure>().not.toHaveProperty('rejectedPdfs');
++    expectTypeOf<Failure>().not.toHaveProperty('rejectedPdfsOmitted');
++  });
++
+   it('keeps budget metadata structured-clone compatible on error results', () => {
+     const result: PythonExecutionResult = {
+       status: 'error',
+@@ -206,6 +215,12 @@ describe('python-runtime-types', () => {
+         },
+       ],
+       animations: [{ mimeType: 'image/gif', data: gifData, width: 1, height: 1 }],
++      rejectedPdfs: [
++        { reason: 'invalid-pdf', filename: 'bad.pdf' },
++        { reason: 'inspection-failed' },
++        { reason: 'read-failed', filename: 'unread.pdf' },
++      ],
++      rejectedPdfsOmitted: { 'invalid-pdf': 2, 'inspection-failed': 3, 'read-failed': 1 },
+     };
+ 
+     const errorResult: import('./python-runtime-types').PythonExecutionResult = {
+@@ -231,6 +246,8 @@ describe('python-runtime-types', () => {
+     const clonedSuccess = structuredClone(successResult);
+     if (clonedSuccess.status !== 'success') throw new Error('Expected success result');
+     expect(clonedSuccess).toEqual(successResult);
++    expect(clonedSuccess.rejectedPdfs).toEqual(successResult.rejectedPdfs);
++    expect(clonedSuccess.rejectedPdfsOmitted).toEqual(successResult.rejectedPdfsOmitted);
+     expect(clonedSuccess.plots[0]?.data).toBeInstanceOf(Uint8Array);
+     expect(clonedSuccess.pdfs?.[0]?.data).toBeInstanceOf(Uint8Array);
+     expect(clonedSuccess.pdfs?.[0]?.filename).toBe('report.pdf');
+@@ -255,5 +272,7 @@ describe('python-runtime-types', () => {
+     expect(clonedError).toEqual(errorResult);
+     expect(clonedError.plots[0]?.data).toBeInstanceOf(Uint8Array);
+     expect(clonedError.pdfs).toEqual([]);
++    expect(clonedError).not.toHaveProperty('rejectedPdfs');
++    expect(clonedError).not.toHaveProperty('rejectedPdfsOmitted');
+   });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+index d643c974bc879a88caa574c7ce79fb39478ad103..97626a15b2f635bfc3509a76e20af47fdb19c8d6 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+@@ -116,6 +116,18 @@ export type PythonPdf = {
+   data: Uint8Array<ArrayBuffer>;
+ };
+ 
++export type PythonPdfRejectionReason = 'invalid-pdf' | 'inspection-failed' | 'read-failed';
++
++export type PythonRejectedPdf = {
++  reason: PythonPdfRejectionReason;
++  filename?: string;
++};
++
++export type PythonPdfRejectionMetadata = {
++  rejectedPdfs?: PythonRejectedPdf[];
++  rejectedPdfsOmitted?: Partial<Record<PythonPdfRejectionReason, number>>;
++};
++
+ export type PythonAnimation = {
+   mimeType: 'image/gif';
+   data: Uint8Array<ArrayBuffer>;
+@@ -129,7 +141,7 @@ export type PythonExecutionResult = {
+   warningsOmitted?: number;
+   warningsTruncated?: true;
+ } & (
+-  | {
++  | (PythonPdfRejectionMetadata & {
+       status: 'success';
+       stdout: string;
+       stderr: string;
+@@ -137,7 +149,7 @@ export type PythonExecutionResult = {
+       plots: PythonPlot[];
+       pdfs?: PythonPdf[];
+       animations?: PythonAnimation[];
+-    }
++    })
+   | {
+       status: 'error';
+       stdout: string;
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+index 37eff3a04e204e2f4877631baa619a977ad0fabf..1eadf8ee3d8e31199e30b04b65fc92f932fd0e3a 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+@@ -177,6 +177,24 @@ describe('PythonWorkerClient', () => {
+     await expect(execution).resolves.toEqual(result);
+   });
+ 
++  it('forwards clone-safe success PDF rejection metadata unchanged', async () => {
++    const { client, worker } = createClient();
++    await initializeClient(client, worker);
++    const result: PythonExecutionResult = {
++      ...SUCCESS_RESULT,
++      rejectedPdfs: [
++        { reason: 'invalid-pdf', filename: 'bad.pdf' },
++        { reason: 'inspection-failed' },
++        { reason: 'read-failed', filename: 'unread.pdf' },
++      ],
++      rejectedPdfsOmitted: { 'inspection-failed': 8, 'read-failed': 2, 'invalid-pdf': 1 },
++    };
++    const execution = client.executePython('create PDFs');
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(2));
++    worker.respond(structuredClone({ type: 'result', id: getMessage(worker, 1).id, result }));
++    await expect(execution).resolves.toEqual(result);
++  });
++
+   it('forwards clone-safe artifact metadata and the fallback through the existing worker result', async () => {
+     const { client, worker } = createClient();
+     await initializeClient(client, worker);

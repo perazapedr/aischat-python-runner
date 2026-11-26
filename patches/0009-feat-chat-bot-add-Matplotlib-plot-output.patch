@@ -1,0 +1,1662 @@
+From c0a7eed90e7f7102914e86b3f9a240b2bf5fa66d Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sat, 19 Sep 2026 23:46:58 +0200
+Subject: feat(chat-bot): add Matplotlib plot output
+
+
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index 9e9170285749e012041553da23a3c11607fbe440..4e21f80567badd9ffe7767948f795b4e90977e07 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -65,7 +65,8 @@
+     "timeout": "تم إنهاء تنفيذ Python بسبب تجاوز المهلة الزمنية.",
+     "runtime-error": "خطأ في بيئة Python",
+     "traceback": "تتبّع الخطأ",
+-    "unknown-error": "خطأ غير معروف"
++    "unknown-error": "خطأ غير معروف",
++    "plot-alt": "مخطط بايثون {index}"
+   },
+   "python-runtime-poc": {
+     "badge": "للتطوير فقط · نموذج إثبات مفهوم M3",
+@@ -74,6 +75,7 @@
+     "code-label": "رمز الاختبار",
+     "run": "اختبار Python",
+     "run-error": "اختبار الخطأ",
++    "run-matplotlib": "اختبار Matplotlib",
+     "working": "Python قيد التشغيل",
+     "status-label": "الحالة",
+     "status": {
+@@ -85,6 +87,8 @@
+     },
+     "output-label": "stdout",
+     "stderr-label": "stderr",
++    "plot-label": "مخرجات المخطط",
++    "plot-alt": "مخطط بايثون {index}",
+     "no-output": "لا يوجد إخراج",
+     "python-error-label": "خطأ Python",
+     "cancelled-label": "تم إيقاف تنفيذ Python.",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 6153248ac1b132033f0319514c78380a68b61f0b..ca273285dea4c1017ac4af01f7b73e9cae29b0be 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -873,7 +873,8 @@
+     "timeout": "Die Python-Ausführung wurde wegen Zeitüberschreitung beendet.",
+     "runtime-error": "Fehler der Python-Umgebung",
+     "traceback": "Traceback",
+-    "unknown-error": "Unbekannter Fehler"
++    "unknown-error": "Unbekannter Fehler",
++    "plot-alt": "Python-Plot {index}"
+   },
+   "python-runtime-poc": {
+     "badge": "Nur Entwicklung · M3 Proof of Concept",
+@@ -882,6 +883,7 @@
+     "code-label": "Testcode",
+     "run": "Python testen",
+     "run-error": "Fehler testen",
++    "run-matplotlib": "Matplotlib testen",
+     "working": "Python wird ausgeführt",
+     "status-label": "Status",
+     "status": {
+@@ -893,6 +895,8 @@
+     },
+     "output-label": "stdout",
+     "stderr-label": "stderr",
++    "plot-label": "Plot-Ausgabe",
++    "plot-alt": "Python-Plot {index}",
+     "no-output": "Keine Ausgabe",
+     "python-error-label": "Python-Fehler",
+     "cancelled-label": "Die Python-Ausführung wurde gestoppt.",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index 3573e75a96c1a0eec838f3f9b7c8c317328ae378..eec36b98502d6479e727bcd58722445f169441f0 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -65,7 +65,8 @@
+     "timeout": "Python execution timed out.",
+     "runtime-error": "Python environment error",
+     "traceback": "Traceback",
+-    "unknown-error": "Unknown error"
++    "unknown-error": "Unknown error",
++    "plot-alt": "Python plot {index}"
+   },
+   "python-runtime-poc": {
+     "badge": "Development only · M3 proof of concept",
+@@ -74,6 +75,7 @@
+     "code-label": "Test code",
+     "run": "Test Python",
+     "run-error": "Test error",
++    "run-matplotlib": "Test Matplotlib",
+     "working": "Python is running",
+     "status-label": "Status",
+     "status": {
+@@ -85,6 +87,8 @@
+     },
+     "output-label": "stdout",
+     "stderr-label": "stderr",
++    "plot-label": "Plot output",
++    "plot-alt": "Python plot {index}",
+     "no-output": "No output",
+     "python-error-label": "Python error",
+     "cancelled-label": "Python execution was stopped.",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index 6292c00cf946e7f292209fd39333b24a516256f2..87ee77993aa34da235141a6d278db4c960e5833b 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -65,7 +65,8 @@
+     "timeout": "L’exécution de Python a été arrêtée en raison d’un dépassement de délai.",
+     "runtime-error": "Erreur de l’environnement Python",
+     "traceback": "Traceback",
+-    "unknown-error": "Erreur inconnue"
++    "unknown-error": "Erreur inconnue",
++    "plot-alt": "Graphique Python {index}"
+   },
+   "python-runtime-poc": {
+     "badge": "Développement uniquement · Preuve de concept M3",
+@@ -74,6 +75,7 @@
+     "code-label": "Code de test",
+     "run": "Tester Python",
+     "run-error": "Tester une erreur",
++    "run-matplotlib": "Tester Matplotlib",
+     "working": "Python est en cours d’exécution",
+     "status-label": "État",
+     "status": {
+@@ -85,6 +87,8 @@
+     },
+     "output-label": "stdout",
+     "stderr-label": "stderr",
++    "plot-label": "Sortie graphique",
++    "plot-alt": "Graphique Python {index}",
+     "no-output": "Aucune sortie",
+     "python-error-label": "Erreur Python",
+     "cancelled-label": "L’exécution de Python a été arrêtée.",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index a2f22f4853336a3b23742165f15018e6c0713bd2..84295d5d37a38d7926457f81549d4fa6efb5e948 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -65,7 +65,8 @@
+     "timeout": "L'esecuzione di Python è terminata per timeout.",
+     "runtime-error": "Errore dell’ambiente Python",
+     "traceback": "Traceback",
+-    "unknown-error": "Errore sconosciuto"
++    "unknown-error": "Errore sconosciuto",
++    "plot-alt": "Grafico Python {index}"
+   },
+   "python-runtime-poc": {
+     "badge": "Solo sviluppo · Proof of concept M3",
+@@ -74,6 +75,7 @@
+     "code-label": "Codice di test",
+     "run": "Testa Python",
+     "run-error": "Testa errore",
++    "run-matplotlib": "Testa Matplotlib",
+     "working": "Python è in esecuzione",
+     "status-label": "Stato",
+     "status": {
+@@ -85,6 +87,8 @@
+     },
+     "output-label": "stdout",
+     "stderr-label": "stderr",
++    "plot-label": "Output grafico",
++    "plot-alt": "Grafico Python {index}",
+     "no-output": "Nessun output",
+     "python-error-label": "Errore Python",
+     "cancelled-label": "L'esecuzione di Python è stata interrotta.",
+diff --git a/apps/chat-bot/scripts/copy-pyodide-assets.mjs b/apps/chat-bot/scripts/copy-pyodide-assets.mjs
+index 0513bbd70dd906b7f61a1a1052f72be2446663e1..b51f0ab81a2f41b9834d113cb3990381aa3afd01 100644
+--- a/apps/chat-bot/scripts/copy-pyodide-assets.mjs
++++ b/apps/chat-bot/scripts/copy-pyodide-assets.mjs
+@@ -30,7 +30,7 @@ const coreAssets = [
+   'python_stdlib.zip',
+ ];
+ 
+-const rootPackages = ['numpy'];
++const rootPackages = ['numpy', 'matplotlib'];
+ 
+ export function resolvePackages(lock, packagesToResolve) {
+   const resolved = new Map();
+diff --git a/apps/chat-bot/scripts/copy-pyodide-assets.test.ts b/apps/chat-bot/scripts/copy-pyodide-assets.test.ts
+index 20c4b3652b6c6163853957e9744e53703d034032..6296da2314127d254a3c27268a7e53b20d3c1174 100644
+--- a/apps/chat-bot/scripts/copy-pyodide-assets.test.ts
++++ b/apps/chat-bot/scripts/copy-pyodide-assets.test.ts
+@@ -28,6 +28,49 @@ describe('Pyodide Asset Acquisition', () => {
+     expect(resolved).toEqual([lock.packages.numpy]);
+   });
+ 
++  it('resolves matplotlib and its transitive dependencies without duplicates', () => {
++    const lock = {
++      packages: {
++        matplotlib: {
++          name: 'matplotlib',
++          version: '3.10.8',
++          file_name: 'matplotlib-3.10.8-wasm32.whl',
++          depends: ['contourpy', 'cycler', 'numpy'],
++        },
++        contourpy: {
++          name: 'contourpy',
++          version: '1.3.3',
++          file_name: 'contourpy-1.3.3-wasm32.whl',
++          depends: ['numpy'],
++        },
++        cycler: {
++          name: 'cycler',
++          version: '0.12.1',
++          file_name: 'cycler-0.12.1-any.whl',
++          depends: ['six'],
++        },
++        six: {
++          name: 'six',
++          version: '1.17.0',
++          file_name: 'six-1.17.0-any.whl',
++          depends: [],
++        },
++        numpy: {
++          name: 'numpy',
++          version: '2.4.6',
++          file_name: 'numpy-2.4.6-wasm32.whl',
++          depends: [],
++        },
++      },
++    };
++
++    const resolved = resolvePackages(lock, ['numpy', 'matplotlib']);
++    const names = resolved.map((p) => p.name);
++    expect(names).toEqual(['numpy', 'matplotlib', 'contourpy', 'cycler', 'six']);
++    // Ensure no duplicates
++    expect(new Set(names).size).toBe(names.length);
++  });
++
+   it('throws when requested package is not in lockfile', () => {
+     const lock = { packages: {} };
+     expect(() => resolvePackages(lock, ['nonexistent'])).toThrow(
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 6bf09470f9c9ce4001e625e2fd014b7b19a34d10..a78ca821961a7f3ae783cac91839548ef4cb295f 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -4,7 +4,7 @@ import { PlayIcon } from '@phosphor-icons/react';
+ import { Button } from '@ui/components/button';
+ import { Spinner } from '@ui/components/spinner';
+ import { useTranslations } from 'next-intl';
+-import React, { useState } from 'react';
++import React, { useEffect, useState } from 'react';
+ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+ import { nightOwl } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+ import StopIcon from '@/components/icons/stop';
+@@ -36,9 +36,31 @@ export default function CodeBlock({
+   const t = useTranslations('python-code-block');
+   const [status, setStatus] = useState<ExecutionStatus>('idle');
+   const [result, setResult] = useState<PythonExecutionResult>();
++  const [plotUrls, setPlotUrls] = useState<string[]>([]);
+   const isPythonExecutable = enablePythonExecution && language === 'python';
+   const isBusy = status === 'loading' || status === 'running';
+ 
++  useEffect(() => {
++    if (!result?.plots || result.plots.length === 0) {
++      const animationFrame = requestAnimationFrame(() => setPlotUrls([]));
++      return () => {
++        cancelAnimationFrame(animationFrame);
++      };
++    }
++
++    const urls = result.plots.map((plot) =>
++      URL.createObjectURL(new Blob([plot.data], { type: plot.mimeType })),
++    );
++    const animationFrame = requestAnimationFrame(() => setPlotUrls(urls));
++
++    return () => {
++      cancelAnimationFrame(animationFrame);
++      for (const url of urls) {
++        URL.revokeObjectURL(url);
++      }
++    };
++  }, [result?.plots]);
++
+   async function runPython() {
+     setStatus('loading');
+     setResult(undefined);
+@@ -54,6 +76,7 @@ export default function CodeBlock({
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        plots: [],
+         error: createPythonRuntimeError(error),
+       });
+       setStatus('error');
+@@ -144,11 +167,34 @@ export default function CodeBlock({
+           <pre className="overflow-auto whitespace-pre-wrap font-mono">{result.stderr}</pre>
+         </div>
+       )}
+-      {isPythonExecutable && result?.status === 'success' && !result.stdout && !result.stderr && (
+-        <div className="border-x border-b bg-muted p-3" data-testid="python-code-output">
+-          <pre className="whitespace-pre-wrap font-mono">{t('no-output')}</pre>
++      {isPythonExecutable && plotUrls.length > 0 && (
++        <div
++          className="border-x border-b bg-background p-3 flex flex-col items-center gap-3"
++          data-testid="python-code-plots"
++        >
++          {plotUrls.map((url, index) => (
++            /* eslint-disable-next-line @next/next/no-img-element */
++            <img
++              key={url}
++              src={url}
++              alt={t('plot-alt', { index: index + 1 })}
++              className="max-w-full h-auto rounded border"
++              data-testid={`python-plot-${index}`}
++              width={result?.plots[index]?.width}
++              height={result?.plots[index]?.height}
++            />
++          ))}
+         </div>
+       )}
++      {isPythonExecutable &&
++        result?.status === 'success' &&
++        !result.stdout &&
++        !result.stderr &&
++        (!result.plots || result.plots.length === 0) && (
++          <div className="border-x border-b bg-muted p-3" data-testid="python-code-output">
++            <pre className="whitespace-pre-wrap font-mono">{t('no-output')}</pre>
++          </div>
++        )}
+       {isPythonExecutable && result?.status === 'error' && (
+         <div
+           className="border-destructive/50 bg-destructive/10 text-destructive whitespace-pre-wrap border-x border-b p-3"
+diff --git a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+index fb9d7b3d97973e6f016eb54e8d8b5743cbee4628..c3b96e73b8ea57c047c6609b4a28e56240960558 100644
+--- a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
++++ b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+@@ -30,13 +30,44 @@ const NUMPY_CODE = `import numpy as np
+ 
+ x = np.array([1, 2, 3, 4])
+ print(np.mean(x))`;
++const MATPLOTLIB_CODE = `import numpy as np
++import matplotlib.pyplot as plt
++
++x = np.linspace(-3, 3, 100)
++y = x**2
++
++plt.plot(x, y)
++plt.title("Parabel")
++plt.show()`;
+ 
+ export function PythonRuntimePoc() {
+   const t = useTranslations('python-runtime-poc');
+   const [status, setStatus] = useState<ExecutionStatus>('idle');
+   const [result, setResult] = useState<PythonExecutionResult>();
++  const [plotUrls, setPlotUrls] = useState<string[]>([]);
+   const isBusy = status === 'loading' || status === 'running';
+ 
++  useEffect(() => {
++    if (!result?.plots || result.plots.length === 0) {
++      const animationFrame = requestAnimationFrame(() => setPlotUrls([]));
++      return () => {
++        cancelAnimationFrame(animationFrame);
++      };
++    }
++
++    const urls = result.plots.map((plot) =>
++      URL.createObjectURL(new Blob([plot.data], { type: plot.mimeType })),
++    );
++    const animationFrame = requestAnimationFrame(() => setPlotUrls(urls));
++
++    return () => {
++      cancelAnimationFrame(animationFrame);
++      for (const url of urls) {
++        URL.revokeObjectURL(url);
++      }
++    };
++  }, [result?.plots]);
++
+   useEffect(() => {
+     if (typeof window !== 'undefined') {
+       (window as unknown as { __executePython: typeof executePython }).__executePython =
+@@ -62,6 +93,7 @@ export function PythonRuntimePoc() {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        plots: [],
+         error: createPythonRuntimeError(error),
+       });
+       setStatus('error');
+@@ -98,6 +130,9 @@ export function PythonRuntimePoc() {
+           <Button disabled={isBusy} variant="outline" onClick={() => run(NUMPY_CODE)}>
+             NumPy testen
+           </Button>
++          <Button disabled={isBusy} variant="outline" onClick={() => run(MATPLOTLIB_CODE)}>
++            {t('run-matplotlib')}
++          </Button>
+         </div>
+ 
+         <div aria-live="polite" className="text-sm" data-testid="python-runtime-status">
+@@ -125,12 +160,33 @@ export function PythonRuntimePoc() {
+           </div>
+         )}
+ 
+-        {result?.status === 'success' && !result.stdout && !result.stderr && (
+-          <div className="bg-muted rounded-md p-4 text-sm" data-testid="python-runtime-output">
+-            {t('no-output')}
++        {plotUrls.length > 0 && (
++          <div className="flex flex-col items-center gap-3">
++            <div className="mb-2 text-sm font-medium w-full">{t('plot-label')}</div>
++            {plotUrls.map((url, index) => (
++              /* eslint-disable-next-line @next/next/no-img-element */
++              <img
++                key={url}
++                src={url}
++                alt={t('plot-alt', { index: index + 1 })}
++                className="max-w-full h-auto rounded-md border"
++                data-testid={`python-runtime-plot-${index}`}
++                width={result?.plots[index]?.width}
++                height={result?.plots[index]?.height}
++              />
++            ))}
+           </div>
+         )}
+ 
++        {result?.status === 'success' &&
++          !result.stdout &&
++          !result.stderr &&
++          (!result.plots || result.plots.length === 0) && (
++            <div className="bg-muted rounded-md p-4 text-sm" data-testid="python-runtime-output">
++              {t('no-output')}
++            </div>
++          )}
++
+         {result?.status === 'error' && (
+           <div
+             className="border-destructive/50 bg-destructive/10 text-destructive rounded-md border p-4 text-sm whitespace-pre-wrap"
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 1eccbb3c22be3f08ae34941f16b695b13492791e..6bce802c4352b39c198d604f242c670162687338 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -1,9 +1,15 @@
+ import type { PyodideInterface } from 'pyodide';
+-import { describe, expect, it, vi } from 'vitest';
++import { beforeEach, describe, expect, it, vi } from 'vitest';
+ 
+ vi.mock('client-only', () => ({}));
+ 
+-import { checkNeedsNumpy, executePython } from './pyodide-runtime';
++import {
++  checkNeedsMatplotlib,
++  checkNeedsNumpy,
++  executePython,
++  extractPngDimensions,
++  resetMatplotlibConfigured,
++} from './pyodide-runtime';
+ 
+ class MockPythonError extends Error {
+   type: string;
+@@ -29,11 +35,23 @@ function createRuntime(
+     loadedPackages?: Record<string, string>;
+     loadPackageError?: Error;
+     findImportsError?: Error;
++    mockPlots?: Uint8Array[];
+   } = {},
+ ) {
+   let stdoutHandler: OutputHandler | undefined;
+   let stderrHandler: OutputHandler | undefined;
+   const loadedPackages = options.loadedPackages ?? {};
++  const mockPlots = options.mockPlots ? [...options.mockPlots] : [];
++
++  const mockBridge = {
++    captured_plots: mockPlots,
++    capture_figures: vi.fn(),
++    get_and_clear_plots: vi.fn(() => ({
++      toJs: () => mockPlots.splice(0, mockPlots.length),
++      destroy: vi.fn(),
++    })),
++    destroy: vi.fn(),
++  };
+ 
+   const runtime = {
+     ffi: { PythonError: MockPythonError },
+@@ -58,6 +76,12 @@ function createRuntime(
+                       imports.push('numpy.linalg');
+                     }
+                   }
++                  if (trimmed.includes('matplotlib')) {
++                    imports.push('matplotlib');
++                    if (trimmed.includes('matplotlib.pyplot')) {
++                      imports.push('matplotlib.pyplot');
++                    }
++                  }
+                   if (trimmed.includes('math')) imports.push('math');
+                   if (trimmed.includes('json')) imports.push('json');
+                   if (trimmed.includes('pandas')) imports.push('pandas');
+@@ -86,7 +110,12 @@ function createRuntime(
+     setStderr: vi.fn((options?: { batched?: OutputHandler }) => {
+       stderrHandler = options?.batched;
+     }),
+-    runPython: vi.fn(() => pythonErrorMessage),
++    runPython: vi.fn((code: string) => {
++      if (typeof code === 'string' && code.includes('_ais_plot_bridge')) {
++        return mockBridge;
++      }
++      return pythonErrorMessage;
++    }),
+     runPythonAsync: vi.fn(async (code: string) => {
+       await execute({
+         code,
+@@ -100,6 +129,10 @@ function createRuntime(
+ }
+ 
+ describe('executePython', () => {
++  beforeEach(() => {
++    resetMatplotlibConfigured();
++  });
++
+   it('captures one stdout line', async () => {
+     const runtime = createRuntime(({ writeStdout }) => writeStdout('Test'));
+ 
+@@ -107,6 +140,7 @@ describe('executePython', () => {
+       status: 'success',
+       stdout: 'Test',
+       stderr: '',
++      plots: [],
+     });
+   });
+ 
+@@ -117,6 +151,7 @@ describe('executePython', () => {
+       status: 'success',
+       stdout: '',
+       stderr: '',
++      plots: [],
+     });
+   });
+ 
+@@ -131,6 +166,7 @@ describe('executePython', () => {
+       status: 'success',
+       stdout: '0\n1\n2',
+       stderr: '',
++      plots: [],
+     });
+   });
+ 
+@@ -143,6 +179,7 @@ describe('executePython', () => {
+       status: 'success',
+       stdout: '',
+       stderr: 'warning',
++      plots: [],
+     });
+   });
+ 
+@@ -156,6 +193,7 @@ describe('executePython', () => {
+       status: 'success',
+       stdout: 'normal',
+       stderr: 'warning',
++      plots: [],
+     });
+   });
+ 
+@@ -169,6 +207,7 @@ describe('executePython', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      plots: [],
+       error: {
+         kind: 'python',
+         type: 'ValueError',
+@@ -190,6 +229,7 @@ describe('executePython', () => {
+       status: 'error',
+       stdout: 'before',
+       stderr: 'stderr before',
++      plots: [],
+       error: {
+         kind: 'python',
+         type: 'RuntimeError',
+@@ -222,12 +262,14 @@ describe('executePython', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      plots: [],
+       error: { kind: 'python', type: 'ValueError' },
+     });
+     await expect(executePython(runtime, 'second')).resolves.toEqual({
+       status: 'success',
+       stdout: 'second',
+       stderr: '',
++      plots: [],
+     });
+   });
+ 
+@@ -240,6 +282,7 @@ describe('executePython', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      plots: [],
+       error: { kind: 'runtime', message: 'runtime failed' },
+     });
+   });
+@@ -332,6 +375,73 @@ describe('executePython', () => {
+     });
+   });
+ 
++  describe('checkNeedsMatplotlib', () => {
++    it('detects "import matplotlib"', () => {
++      const runtime = createRuntime();
++      expect(checkNeedsMatplotlib(runtime, 'import matplotlib')).toBe(true);
++    });
++
++    it('detects "import matplotlib.pyplot as plt"', () => {
++      const runtime = createRuntime();
++      expect(checkNeedsMatplotlib(runtime, 'import matplotlib.pyplot as plt')).toBe(true);
++    });
++
++    it('detects "from matplotlib import pyplot as plt"', () => {
++      const runtime = createRuntime();
++      expect(checkNeedsMatplotlib(runtime, 'from matplotlib import pyplot as plt')).toBe(true);
++    });
++
++    it('detects "from matplotlib.pyplot import plot"', () => {
++      const runtime = createRuntime();
++      expect(checkNeedsMatplotlib(runtime, 'from matplotlib.pyplot import plot')).toBe(true);
++    });
++
++    it('returns false for negative cases', () => {
++      const runtime = createRuntime();
++      expect(checkNeedsMatplotlib(runtime, 'print("matplotlib")')).toBe(false);
++      expect(checkNeedsMatplotlib(runtime, '# import matplotlib')).toBe(false);
++      expect(checkNeedsMatplotlib(runtime, 'text = """\nimport matplotlib\n"""')).toBe(false);
++      expect(checkNeedsMatplotlib(runtime, 'import math')).toBe(false);
++      expect(checkNeedsMatplotlib(runtime, 'import json')).toBe(false);
++      expect(checkNeedsMatplotlib(runtime, 'import numpy as np')).toBe(false);
++      expect(checkNeedsMatplotlib(runtime, 'import pandas')).toBe(false);
++    });
++
++    it('returns false for syntax errors without throwing', () => {
++      const runtimeWithException = createRuntime(() => undefined, '', {
++        findImportsError: new MockPythonError('SyntaxError', 'invalid syntax'),
++      });
++      expect(checkNeedsMatplotlib(runtimeWithException, 'def foo(')).toBe(false);
++
++      const normalRuntime = createRuntime();
++      expect(checkNeedsMatplotlib(normalRuntime, 'def foo(')).toBe(false);
++    });
++  });
++
++  describe('extractPngDimensions', () => {
++    it('extracts width and height from valid PNG bytes', () => {
++      const buffer = new Uint8Array(24);
++      // Magic bytes: 89 50 4E 47 0D 0A 1A 0A
++      buffer.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
++      const view = new DataView(buffer.buffer);
++      view.setUint32(16, 640, false);
++      view.setUint32(20, 480, false);
++
++      expect(extractPngDimensions(buffer)).toEqual({ width: 640, height: 480 });
++    });
++
++    it('returns undefined for non-PNG or short buffers', () => {
++      expect(extractPngDimensions(new Uint8Array(10))).toBeUndefined();
++      expect(
++        extractPngDimensions(
++          new Uint8Array([
++            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
++          ]),
++        ),
++      ).toBeUndefined();
++    });
++  });
++
+   describe('lazy package loading', () => {
+     it('loads numpy when imported and not yet loaded', async () => {
+       const runtime = createRuntime();
+@@ -360,6 +470,49 @@ describe('executePython', () => {
+       expect(runtime.loadPackage).not.toHaveBeenCalled();
+     });
+ 
++    it('loads matplotlib when imported and configures backend', async () => {
++      const runtime = createRuntime();
++      const result = await executePython(runtime, 'import matplotlib.pyplot as plt\nprint("plot")');
++
++      expect(result.status).toBe('success');
++      expect(runtime.loadPackage).toHaveBeenCalledWith('matplotlib');
++      expect(runtime.loadedPackages['matplotlib']).toBe('default');
++      expect(runtime.runPython).toHaveBeenCalledWith(
++        expect.stringContaining('_setup_ais_plot_bridge'),
++      );
++    });
++
++    it('does not load matplotlib for normal Python', async () => {
++      const runtime = createRuntime();
++      const result = await executePython(runtime, 'print("hello")');
++
++      expect(result.status).toBe('success');
++      expect(runtime.loadPackage).not.toHaveBeenCalled();
++    });
++
++    it('does not load matplotlib for NumPy-only code', async () => {
++      const runtime = createRuntime();
++      const result = await executePython(runtime, 'import numpy as np\nprint(np.mean([1, 2]))');
++
++      expect(result.status).toBe('success');
++      expect(runtime.loadPackage).toHaveBeenCalledWith('numpy');
++      expect(runtime.loadPackage).not.toHaveBeenCalledWith('matplotlib');
++      expect(runtime.loadedPackages['matplotlib']).toBeUndefined();
++    });
++
++    it('does not re-load matplotlib when already in loadedPackages', async () => {
++      const runtime = createRuntime(() => undefined, '', {
++        loadedPackages: { matplotlib: 'default' },
++      });
++      const result = await executePython(
++        runtime,
++        'import matplotlib.pyplot as plt\nprint("reuse")',
++      );
++
++      expect(result.status).toBe('success');
++      expect(runtime.loadPackage).not.toHaveBeenCalled();
++    });
++
+     it('calls onExecutionStarted after package preparation and before execution', async () => {
+       const order: string[] = [];
+       const runtime = createRuntime(async () => {
+@@ -375,7 +528,9 @@ describe('executePython', () => {
+         order.push('onExecutionStarted');
+       });
+ 
+-      await executePython(runtime, 'import numpy as np\nprint(1)', { onExecutionStarted });
++      await executePython(runtime, 'import matplotlib.pyplot as plt\nprint(1)', {
++        onExecutionStarted,
++      });
+ 
+       expect(onExecutionStarted).toHaveBeenCalledOnce();
+       expect(order).toEqual(['loadPackage', 'onExecutionStarted', 'execute']);
+@@ -387,7 +542,7 @@ describe('executePython', () => {
+       });
+       const onExecutionStarted = vi.fn();
+ 
+-      const result = await executePython(runtime, 'import numpy as np\nprint(1)', {
++      const result = await executePython(runtime, 'import matplotlib.pyplot as plt\nprint(1)', {
+         onExecutionStarted,
+       });
+ 
+@@ -395,6 +550,7 @@ describe('executePython', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        plots: [],
+         error: {
+           kind: 'runtime',
+           message: 'Failed to fetch package wheel',
+@@ -416,6 +572,7 @@ describe('executePython', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        plots: [],
+         error: {
+           kind: 'python',
+           type: 'SyntaxError',
+@@ -427,4 +584,111 @@ describe('executePython', () => {
+       expect(onExecutionStarted).toHaveBeenCalledOnce();
+     });
+   });
++
++  describe('figure capture and plots', () => {
++    function createPngMock(width = 640, height = 480): Uint8Array {
++      const buffer = new Uint8Array(24);
++      buffer.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
++      const view = new DataView(buffer.buffer);
++      view.setUint32(16, width, false);
++      view.setUint32(20, height, false);
++      return buffer;
++    }
++
++    it('captures plot when matplotlib is imported and plot is generated', async () => {
++      const mockPlot = createPngMock(640, 480);
++      const runtime = createRuntime(() => undefined, '', {
++        mockPlots: [mockPlot],
++      });
++
++      const result = await executePython(
++        runtime,
++        'import matplotlib.pyplot as plt\nplt.plot([1, 2], [3, 4])\nplt.show()',
++      );
++
++      expect(result.status).toBe('success');
++      expect(result.plots).toHaveLength(1);
++      expect(result.plots[0]).toEqual({
++        mimeType: 'image/png',
++        data: mockPlot,
++        width: 640,
++        height: 480,
++      });
++    });
++
++    it('captures multiple figures in order', async () => {
++      const plot1 = createPngMock(640, 480);
++      const plot2 = createPngMock(320, 240);
++      const runtime = createRuntime(() => undefined, '', {
++        mockPlots: [plot1, plot2],
++      });
++
++      const result = await executePython(
++        runtime,
++        'import matplotlib.pyplot as plt\nplt.figure()\nplt.plot([1, 2])\nplt.figure()\nplt.plot([3, 4])\nplt.show()',
++      );
++
++      expect(result.status).toBe('success');
++      expect(result.plots).toHaveLength(2);
++      expect(result.plots[0]?.width).toBe(640);
++      expect(result.plots[1]?.width).toBe(320);
++    });
++
++    it('captures plots even when a Python error is raised', async () => {
++      const mockPlot = createPngMock(640, 480);
++      const traceback = 'Traceback...\nValueError: error after plot';
++      const runtime = createRuntime(
++        ({ writeStdout }) => {
++          writeStdout('before');
++          throw new MockPythonError('ValueError', traceback);
++        },
++        'error after plot',
++        {
++          mockPlots: [mockPlot],
++        },
++      );
++
++      const result = await executePython(
++        runtime,
++        'import matplotlib.pyplot as plt\nplt.plot([1, 2])\nraise ValueError("error after plot")',
++      );
++
++      expect(result.status).toBe('error');
++      expect(result.stdout).toBe('before');
++      expect(result.plots).toHaveLength(1);
++      expect(result.plots[0]?.data).toEqual(mockPlot);
++    });
++
++    it('cleans up plots between runs so subsequent runs do not leak old plots', async () => {
++      const mockPlot = createPngMock(640, 480);
++      const runtime = createRuntime(() => undefined, '', {
++        mockPlots: [mockPlot],
++      });
++
++      const first = await executePython(
++        runtime,
++        'import matplotlib.pyplot as plt\nplt.plot([1, 2])\nplt.show()',
++      );
++      expect(first.plots).toHaveLength(1);
++
++      // Second run without new plots
++      const second = await executePython(runtime, 'print("done")');
++      expect(second.plots).toHaveLength(0);
++    });
++
++    it('captures plots when matplotlib was already loaded even if current code does not import it', async () => {
++      const mockPlot = createPngMock(640, 480);
++      const runtime = createRuntime(() => undefined, '', {
++        loadedPackages: { matplotlib: 'default' },
++        mockPlots: [mockPlot],
++      });
++
++      // Code uses plt without importing matplotlib
++      const result = await executePython(runtime, 'plt.plot([1, 2])\nplt.show()');
++
++      expect(result.status).toBe('success');
++      expect(result.plots).toHaveLength(1);
++      expect(result.plots[0]?.data).toEqual(mockPlot);
++    });
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index 6e492dc536e569f9ac659e7f994885baddfe7d44..c6a36fefcb941e237eeedc9b83ce9ce578a437d2 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -1,13 +1,20 @@
+ import type { PyodideInterface } from 'pyodide';
++import type { PyProxy } from 'pyodide/ffi';
+ import pyodidePackage from 'pyodide/package.json';
+ import {
+   createPythonRuntimeError,
+   type PythonExecutionError,
+   type PythonExecutionResult,
++  type PythonPlot,
+ } from './python-runtime-types';
+ 
+ let runtimePromise: Promise<PyodideInterface> | undefined;
+ let executionQueue = Promise.resolve();
++let isMatplotlibConfigured = false;
++
++export function resetMatplotlibConfigured(): void {
++  isMatplotlibConfigured = false;
++}
+ 
+ export async function loadPythonRuntime(): Promise<PyodideInterface> {
+   const indexURL = new URL(`/vendor/pyodide/${pyodidePackage.version}/`, globalThis.location.origin)
+@@ -24,6 +31,7 @@ export async function loadPythonRuntime(): Promise<PyodideInterface> {
+     return await runtimePromise;
+   } catch (error) {
+     runtimePromise = undefined;
++    isMatplotlibConfigured = false;
+     throw error;
+   }
+ }
+@@ -42,14 +50,156 @@ export function checkNeedsNumpy(runtime: PyodideInterface, code: string): boolea
+   }
+ }
+ 
++export function checkNeedsMatplotlib(runtime: PyodideInterface, code: string): boolean {
++  try {
++    const importsPy = runtime.pyodide_py.code.find_imports(code);
++    try {
++      const imports: string[] = importsPy.toJs();
++      return imports.some((pkg) => pkg === 'matplotlib' || pkg.startsWith('matplotlib.'));
++    } finally {
++      importsPy.destroy();
++    }
++  } catch {
++    return false;
++  }
++}
++
++const MATPLOTLIB_BRIDGE_SETUP_CODE = `
++def _setup_ais_plot_bridge():
++    import sys, types, io, warnings
++    bridge = sys.modules.get("_ais_plot_bridge")
++    if bridge is None:
++        bridge = types.ModuleType("_ais_plot_bridge")
++        sys.modules["_ais_plot_bridge"] = bridge
++        bridge.captured_plots = []
++
++    import matplotlib
++    matplotlib.use("Agg")
++    warnings.filterwarnings("ignore", message=r"The [xy] parameter as float was deprecated in Matplotlib 3\.10", category=matplotlib.MatplotlibDeprecationWarning)
++    import matplotlib.pyplot as plt
++    import matplotlib._pylab_helpers as pylab_helpers
++    from matplotlib.backend_bases import FigureManagerBase
++
++    def _capture_figure(fig):
++        buf = io.BytesIO()
++        fig.savefig(buf, format="png")
++        bridge.captured_plots.append(buf.getvalue())
++        buf.close()
++        plt.close(fig)
++
++    def _capture_all_open_figures(*args, **kwargs):
++        managers = list(pylab_helpers.Gcf.get_all_fig_managers())
++        for manager in managers:
++            _capture_figure(manager.canvas.figure)
++
++    def _get_and_clear_plots():
++        plots = list(bridge.captured_plots)
++        bridge.captured_plots.clear()
++        return plots
++
++    plt.show = _capture_all_open_figures
++    FigureManagerBase.show = lambda self: _capture_figure(self.canvas.figure)
++    bridge.capture_figures = _capture_all_open_figures
++    bridge.get_and_clear_plots = _get_and_clear_plots
++
++_setup_ais_plot_bridge()
++del _setup_ais_plot_bridge
++`;
++
++export function configureMatplotlib(runtime: PyodideInterface): void {
++  if (isMatplotlibConfigured) {
++    return;
++  }
++  runtime.runPython(MATPLOTLIB_BRIDGE_SETUP_CODE);
++  isMatplotlibConfigured = true;
++}
++
+ async function preparePackages(runtime: PyodideInterface, code: string): Promise<void> {
+-  if (checkNeedsNumpy(runtime, code)) {
++  const needsMatplotlib = checkNeedsMatplotlib(runtime, code);
++  const needsNumpy = checkNeedsNumpy(runtime, code);
++
++  if (needsMatplotlib) {
++    if (!runtime.loadedPackages['matplotlib']) {
++      await runtime.loadPackage('matplotlib');
++    }
++    configureMatplotlib(runtime);
++  } else if (needsNumpy) {
+     if (!runtime.loadedPackages['numpy']) {
+       await runtime.loadPackage('numpy');
+     }
+   }
+ }
+ 
++export function extractPngDimensions(
++  data: Uint8Array,
++): { width: number; height: number } | undefined {
++  if (data.length >= 24) {
++    if (
++      data[0] === 0x89 &&
++      data[1] === 0x50 &&
++      data[2] === 0x4e &&
++      data[3] === 0x47 &&
++      data[4] === 0x0d &&
++      data[5] === 0x0a &&
++      data[6] === 0x1a &&
++      data[7] === 0x0a
++    ) {
++      const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
++      const width = view.getUint32(16, false);
++      const height = view.getUint32(20, false);
++      return { width, height };
++    }
++  }
++  return undefined;
++}
++
++function collectCapturedPlots(runtime: PyodideInterface): PythonPlot[] {
++  if (!runtime.loadedPackages['matplotlib']) {
++    return [];
++  }
++
++  let bridgePy: PyProxy | undefined;
++  let rawPlotsPy: PyProxy | undefined;
++
++  try {
++    bridgePy = runtime.runPython('__import__("sys").modules.get("_ais_plot_bridge")') as
++      PyProxy | undefined;
++    if (!bridgePy) {
++      return [];
++    }
++
++    const captureFn = bridgePy.capture_figures as (() => void) | undefined;
++    if (typeof captureFn === 'function') {
++      captureFn();
++    }
++
++    const getPlotsFn = bridgePy.get_and_clear_plots as (() => PyProxy) | undefined;
++    if (typeof getPlotsFn === 'function') {
++      rawPlotsPy = getPlotsFn();
++    }
++
++    if (!rawPlotsPy) {
++      return [];
++    }
++
++    const plotByteArrays: Uint8Array<ArrayBuffer>[] = rawPlotsPy.toJs();
++    return plotByteArrays.map((data) => {
++      const dimensions = extractPngDimensions(data);
++      return {
++        mimeType: 'image/png',
++        data,
++        width: dimensions?.width,
++        height: dimensions?.height,
++      };
++    });
++  } catch {
++    return [];
++  } finally {
++    rawPlotsPy?.destroy();
++    bridgePy?.destroy();
++  }
++}
++
+ function getPythonExceptionMessage(runtime: PyodideInterface, fallback: string): string {
+   try {
+     const message = runtime.runPython('str(__import__("sys").last_exc)');
+@@ -84,6 +234,7 @@ export async function executePython(
+   const execution = executionQueue.then(async () => {
+     const stdout: string[] = [];
+     const stderr: string[] = [];
++    let plots: PythonPlot[] = [];
+     let executionError: unknown;
+ 
+     try {
+@@ -111,11 +262,18 @@ export async function executePython(
+       } catch (error) {
+         executionError ??= error;
+       }
++
++      try {
++        plots = collectCapturedPlots(runtime);
++      } catch (error) {
++        executionError ??= error;
++      }
+     }
+ 
+     const capturedOutput = {
+       stdout: stdout.join('\n'),
+       stderr: stderr.join('\n'),
++      plots,
+     };
+ 
+     if (executionError !== undefined) {
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+index 5869986a3d07daf08424a1fdd431fe1b55b7936a..7942aabeea2d4db5ecf87ad6780202e3bbf523ad 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+@@ -71,7 +71,7 @@ describe('python-runtime-types', () => {
+       {
+         type: 'result',
+         id: 'exec-1',
+-        result: { status: 'success', stdout: 'hello', stderr: '' },
++        result: { status: 'success', stdout: 'hello', stderr: '', plots: [] },
+       },
+       {
+         type: 'error',
+@@ -83,4 +83,47 @@ describe('python-runtime-types', () => {
+     const types = responses.map((r) => r.type);
+     expect(types).toEqual(['initialized', 'execution-started', 'result', 'error']);
+   });
++
++  it('supports PythonPlot and ensures PythonExecutionResult is structuredClone compatible', () => {
++    const plotData = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
++    const successResult: import('./python-runtime-types').PythonExecutionResult = {
++      status: 'success',
++      stdout: 'done',
++      stderr: '',
++      plots: [
++        {
++          mimeType: 'image/png',
++          data: plotData,
++          width: 640,
++          height: 480,
++        },
++      ],
++    };
++
++    const errorResult: import('./python-runtime-types').PythonExecutionResult = {
++      status: 'error',
++      stdout: 'before error',
++      stderr: '',
++      plots: [
++        {
++          mimeType: 'image/png',
++          data: plotData,
++        },
++      ],
++      error: {
++        kind: 'python',
++        type: 'ValueError',
++        message: 'boom',
++        traceback: 'Traceback...',
++      },
++    };
++
++    const clonedSuccess = structuredClone(successResult);
++    expect(clonedSuccess).toEqual(successResult);
++    expect(clonedSuccess.plots[0]?.data).toBeInstanceOf(Uint8Array);
++
++    const clonedError = structuredClone(errorResult);
++    expect(clonedError).toEqual(errorResult);
++    expect(clonedError.plots[0]?.data).toBeInstanceOf(Uint8Array);
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+index 1d390c1dd6071ea40e47f048058a099ce163d69b..a139d0115c0a8b3949a7087ae72d61993f2dd71b 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+@@ -18,16 +18,25 @@ export type PythonExecutionError =
+       kind: 'timeout';
+     };
+ 
++export type PythonPlot = {
++  mimeType: 'image/png';
++  data: Uint8Array<ArrayBuffer>;
++  width?: number;
++  height?: number;
++};
++
+ export type PythonExecutionResult =
+   | {
+       status: 'success';
+       stdout: string;
+       stderr: string;
++      plots: PythonPlot[];
+     }
+   | {
+       status: 'error';
+       stdout: string;
+       stderr: string;
++      plots: PythonPlot[];
+       error: PythonExecutionError;
+     };
+ 
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+index 4f67dc2d453d22b78e8115339ad90bdb0cf8b1ea..eed46272654a946d52fe3efdff8d811d729ef71f 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+@@ -13,6 +13,7 @@ const SUCCESS_RESULT: PythonExecutionResult = {
+   status: 'success',
+   stdout: 'done',
+   stderr: '',
++  plots: [],
+ };
+ 
+ class MockWorker {
+@@ -152,6 +153,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: 'before',
+       stderr: 'warning',
++      plots: [],
+       error: {
+         kind: 'python',
+         type: 'ValueError',
+@@ -181,6 +183,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      plots: [],
+       error: { kind: 'cancelled' },
+     });
+   });
+@@ -206,6 +209,7 @@ describe('PythonWorkerClient', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        plots: [],
+         error: { kind: 'timeout' },
+       });
+     } finally {
+@@ -240,6 +244,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      plots: [],
+       error: { kind: 'cancelled' },
+     });
+ 
+@@ -267,6 +272,7 @@ describe('PythonWorkerClient', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        plots: [],
+         error: { kind: 'timeout' },
+       });
+ 
+@@ -314,6 +320,7 @@ describe('PythonWorkerClient', () => {
+       status: 'success',
+       stdout: 'recovered',
+       stderr: '',
++      plots: [],
+     });
+   });
+ 
+@@ -364,6 +371,7 @@ describe('PythonWorkerClient', () => {
+         status: 'success',
+         stdout: 'new worker',
+         stderr: '',
++        plots: [],
+       });
+     } finally {
+       vi.useRealTimers();
+@@ -461,6 +469,7 @@ describe('PythonWorkerClient', () => {
+       status: 'success',
+       stdout: 'fresh',
+       stderr: '',
++      plots: [],
+     });
+   });
+ 
+@@ -542,6 +551,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      plots: [],
+       error: { kind: 'cancelled' },
+     });
+ 
+@@ -549,6 +559,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      plots: [],
+       error: { kind: 'cancelled' },
+     });
+ 
+@@ -556,6 +567,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      plots: [],
+       error: { kind: 'cancelled' },
+     });
+ 
+@@ -582,6 +594,7 @@ describe('PythonWorkerClient', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        plots: [],
+         error: { kind: 'timeout' },
+       });
+ 
+@@ -589,6 +602,7 @@ describe('PythonWorkerClient', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        plots: [],
+         error: { kind: 'cancelled' },
+       });
+ 
+@@ -628,6 +642,7 @@ describe('PythonWorkerClient', () => {
+           status: 'error',
+           stdout: '',
+           stderr: '',
++          plots: [],
+           error: { kind: 'timeout' },
+         });
+       } finally {
+@@ -670,6 +685,7 @@ describe('PythonWorkerClient', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        plots: [],
+         error: { kind: 'cancelled' },
+       });
+       expect(worker.terminate).toHaveBeenCalledOnce();
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+index 448f38af6b0ab29e33a1c0bea30d08d8b5984841..f05fb6c517ecbcc4251fbe318857aa8e082509d8 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+@@ -102,6 +102,7 @@ export class PythonWorkerClient {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        plots: [],
+         error: response.error,
+       };
+     }
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker.ts b/apps/chat-bot/src/services/python-runtime/python-worker.ts
+index b41816ed4f88f72a292cd9e13625e726e91abb77..77367e234aab5576ade1c8112dff9eac8b45fa5e 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker.ts
+@@ -21,6 +21,7 @@ function runtimeErrorResult(error: unknown): PythonExecutionResult {
+     status: 'error',
+     stdout: '',
+     stderr: '',
++    plots: [],
+     error: createPythonRuntimeError(error),
+   };
+ }
+diff --git a/docs/python-runner/m9-matplotlib.md b/docs/python-runner/m9-matplotlib.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..61f48acae4ad449d9406f39c3e7d87151bd7cab4
+--- /dev/null
++++ b/docs/python-runner/m9-matplotlib.md
+@@ -0,0 +1,333 @@
++# M9 – Matplotlib Support with Same-Origin Web Worker Execution in AIS.chat
++
++## 1. Goal of Milestone M9
++
++Milestone M9 enables Python code blocks in AIS.chat to execute code using **Matplotlib** and **NumPy** inside the Pyodide Web Worker, displaying the resulting plot figures directly underneath the Python code block in the chat interface.
++
++Example snippet:
++
++```python
++import numpy as np
++import matplotlib.pyplot as plt
++
++x = np.linspace(-3, 3, 100)
++y = x**2
++
++plt.plot(x, y)
++plt.show()
++```
++
++Expected result:
++
++- Executed locally in the existing Pyodide Web Worker.
++- Displays a rendered PNG plot image directly below the Python CodeBlock in the chat.
++- No external Python server is used.
++- Zero external CDN / third-party network requests are made by the browser.
++- Pyodide version remains strictly pinned to `314.0.7`.
++
++---
++
++## 2. Architecture Overview
++
++```text
++=============================================================================
++BUILD-TIME (apps/chat-bot/scripts/copy-pyodide-assets.mjs)
++=============================================================================
++1. Read lockfile (pyodide-lock.json) from installed pyodide 314.0.7 package
++2. Resolve transitive dependency tree for rootPackages = ['numpy', 'matplotlib']:
++   - matplotlib (3.10.8)
++     ├─ contourpy (1.3.3)
++     ├─ numpy (2.4.6)
++     ├─ cycler (0.12.1) ── six (1.17.0)
++     ├─ fonttools (4.62.1)
++     ├─ kiwisolver (1.5.0)
++     ├─ packaging (26.1)
++     ├─ pillow (12.2.0)
++     ├─ pyparsing (3.3.2)
++     ├─ python-dateutil (2.9.0.post0) ── six (1.17.0)
++     └─ pytz (2026.1.post1)
++3. Check local build cache: apps/chat-bot/.cache/pyodide-packages/
++   ├─ Cached & SHA256 valid: reuse cached wheel
++   └─ Missing or invalid: fetch from pinned official CDN, verify SHA256, cache
++4. Copy core Pyodide assets + all 12 wheels to apps/chat-bot/public/vendor/pyodide/314.0.7/
++5. Bundle python-worker.mjs into vendor directory
++
++=============================================================================
++RUNTIME (Browser Main Thread & Web Worker)
++=============================================================================
++CodeBlock / PythonRuntimePoc (Main Thread)
++  │
++  │ 1. executePython(code)
++  ▼
++PythonWorkerClient
++  │
++  │ 2. worker.postMessage({ type: 'execute', id, code })
++  ▼
++Python Web Worker (python-worker.mjs / pyodide-runtime.ts)
++  │
++  │ 3. Lazy Package Loading:
++  │    Check imports using pyodide._api.find_imports(code)
++  │    - If 'matplotlib' or 'plt' or 'pylab':
++  │        await pyodide.loadPackage('matplotlib') from same-origin /vendor/pyodide/314.0.7/
++  │        configureMatplotlib(pyodide) [Agg backend, show hook, warning filter]
++  │    - If only 'numpy':
++  │        await pyodide.loadPackage('numpy')
++  │
++  │ 4. workerScope.postMessage({ type: 'execution-started', id })
++  │    - Main thread starts 10s execution timeout timer now (package loading excluded)
++  │
++  │ 5. Execute Python code via pyodide.runPythonAsync(code)
++  │
++  │ 6. Collect Plots:
++  │    - Auto-capture open figures (if plt.show() was omitted or more figures opened)
++  │    - Convert to Python list of bytes, transfer to JS as Uint8Array[]
++  │    - Extract PNG dimensions (width, height) directly from PNG header bytes
++  │    - Clean up all figures via plt.close('all')
++  │    - Explicitly destroy PyProxy instances to prevent memory leaks
++  │
++  │ 7. workerScope.postMessage({ type: 'result', id, result: { status, stdout, stderr, plots, error } })
++  ▼
++PythonWorkerClient
++  │
++  │ 8. Clears timeout timer, resolves executePython promise
++  ▼
++CodeBlock UI
++  │
++  │ 9. Creates object URLs (URL.createObjectURL(blob)) in requestAnimationFrame
++  │    Renders stdout, stderr, and PNG plots vertically
++  │    Cleans up object URLs (URL.revokeObjectURL) on unmount or new run
++```
++
++---
++
++## 3. Build-Time Asset Acquisition & Dependency Resolution
++
++### Transitive Package Resolution
++
++The build script `apps/chat-bot/scripts/copy-pyodide-assets.mjs` defines `rootPackages = ['numpy', 'matplotlib']`. It inspects `pyodide-lock.json` and recursively resolves all transitive dependencies:
++
++| Package           | Version      | Wheel Filename                                                 | SHA256          |
++| ----------------- | ------------ | -------------------------------------------------------------- | --------------- |
++| `matplotlib`      | 3.10.8       | `matplotlib-3.10.8-cp314-cp314-pyemscripten_2026_0_wasm32.whl` | `88c227be2b...` |
++| `contourpy`       | 1.3.3        | `contourpy-1.3.3-cp314-cp314-pyemscripten_2026_0_wasm32.whl`   | `8ecf556942...` |
++| `numpy`           | 2.4.6        | `numpy-2.4.6-cp314-cp314-pyemscripten_2026_0_wasm32.whl`       | `a292c1f5d7...` |
++| `cycler`          | 0.12.1       | `cycler-0.12.1-py3-none-any.whl`                               | `d7265d6c55...` |
++| `fonttools`       | 4.62.1       | `fonttools-4.62.1-py3-none-any.whl`                            | `82f4ff7fa7...` |
++| `kiwisolver`      | 1.5.0        | `kiwisolver-1.5.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl`  | `eaef342f7c...` |
++| `packaging`       | 26.1         | `packaging-26.1-py3-none-any.whl`                              | `62fa74ef6f...` |
++| `pillow`          | 12.2.0       | `pillow-12.2.0-cp314-cp314-pyemscripten_2026_0_wasm32.whl`     | `7be465fc71...` |
++| `pyparsing`       | 3.3.2        | `pyparsing-3.3.2-py3-none-any.whl`                             | `b9f39000a6...` |
++| `python-dateutil` | 2.9.0.post0  | `python_dateutil-2.9.0.post0-py2.py3-none-any.whl`             | `c04e28bbd1...` |
++| `pytz`            | 2026.1.post1 | `pytz-2026.1.post1-py2.py3-none-any.whl`                       | `d4e511fa24...` |
++| `six`             | 1.17.0       | `six-1.17.0-py2.py3-none-any.whl`                              | `5c47285149...` |
++
++Total: 12 packages (6 pure Python wheels, 6 compiled WebAssembly wheels).
++
++### Integrity & Caching
++
++- Downloaded from pinned official Pyodide CDN: `https://cdn.jsdelivr.net/pyodide/v314.0.7/full/${file_name}`.
++- Cryptographically verified against the lockfile SHA256 checksum before writing to `apps/chat-bot/.cache/pyodide-packages/`.
++- Copied to `apps/chat-bot/public/vendor/pyodide/314.0.7/` at build time.
++- Node modules are never modified.
++
++---
++
++## 4. Matplotlib Runtime Configuration & Figure Capture
++
++### Agg Backend Configuration
++
++In Web Workers, there is no DOM, no `document.createElement`, and no interactive GUI event loop. Matplotlib must run headless:
++
++```python
++import matplotlib
++matplotlib.use('Agg')
++```
++
++#### Warning Suppression for Matplotlib 3.10
++
++Matplotlib 3.10 in Pyodide contains an internal deprecation where `backend_agg.py` passes float coordinates to `draw_text_image`, triggering `MatplotlibDeprecationWarning: The x/y parameter as float was deprecated...` (38 warnings per plot). We explicitly suppress only this specific internal deprecation warning via a targeted regex filter without suppressing user-generated deprecation warnings:
++
++```python
++import re
++import warnings
++warnings.filterwarnings(
++    "ignore",
++    message=r"The [xy] parameter as float was deprecated in Matplotlib 3\.10",
++    category=matplotlib.MatplotlibDeprecationWarning,
++)
++```
++
++Furthermore, calling `plt.show()` under the default Agg backend normally emits `UserWarning: FigureCanvasAgg is non-interactive, and thus cannot be shown`. By intercepting `plt.show()` and `FigureManagerBase.show()`, this warning is completely avoided.
++
++### Figure Capture Bridge & `savefig` Semantics
++
++The bridge module `__ais_matplotlib_bridge__` injects hooks:
++
++1. **`plt.show()` Hook**:
++   - Inspects `plt.get_fignums()`.
++   - For each active figure, saves it to an in-memory `io.BytesIO` buffer in PNG format via `fig.savefig(buf, format='png')`.
++   - Note on `bbox_inches`: Standard `fig.savefig(buf, format='png')` is intentionally preserved rather than `bbox_inches='tight'`. Standard `savefig` honors the user's explicit `figsize` (default: 6.4 x 4.8 inches at 100 dpi = exactly 640 x 480 pixels), whereas `bbox_inches='tight'` dynamically crops margins to bounding boxes (e.g. 534 x 413 pixels), which alters user-intended aspect ratios and dimensions.
++   - Appends the raw PNG bytes to an internal list.
++   - Closes each figure via `plt.close(fig)` so figures do not leak into future calls.
++2. **Auto-Capture Hook**:
++   - When Python execution completes (or fails with an error), `capture_open_figures()` checks if any figures were created without calling `plt.show()`.
++   - Any remaining open figures are flushed, captured to PNG, and closed via `plt.close('all')`.
++3. **PyProxy Lifecycle**:
++   - Transfer of plot data to JavaScript occurs via `rawPlotsPy.toJs()`, producing an array of native JS `Uint8Array` objects (`Uint8Array<ArrayBuffer>`).
++   - `bridgePy` and `rawPlotsPy` are destroyed immediately (`rawPlotsPy.destroy()`). No PyProxy leaks across the Web Worker boundary.
++
++### PNG Dimension Extraction
++
++Rather than invoking additional Python image inspection libraries, image dimensions are parsed directly in JavaScript from bytes 16–23 of the PNG header (`IHDR` chunk width and height, stored as 32-bit big-endian integers):
++
++```typescript
++function extractPngDimensions(data: Uint8Array): { width: number; height: number } | undefined {
++  if (data.length < 24) return undefined;
++  // PNG signature: 89 50 4E 47 0D 0A 1A 0A
++  if (data[0] !== 0x89 || data[1] !== 0x50 || data[2] !== 0x4e || data[3] !== 0x47) {
++    return undefined;
++  }
++  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
++  const width = view.getUint32(16, false);
++  const height = view.getUint32(20, false);
++  return { width, height };
++}
++```
++
++---
++
++## 5. UI Integration & Accessibility
++
++### CodeBlock (`apps/chat-bot/src/components/chat/code-block.tsx`)
++
++- Displays plots underneath `stdout` and `stderr` within the CodeBlock container (`data-testid="python-code-plots"`).
++- Object URLs are created from `plot.data` (`URL.createObjectURL(blob)`) using `requestAnimationFrame` to avoid React 19 cascading render warnings.
++- Object URLs are revoked on unmount or prior to subsequent execution (`URL.revokeObjectURL(url)`).
++- Images have accessible localized alt text (`alt={t('plot-alt', { index: index + 1 })}`) and responsive styling (`max-w-full h-auto rounded border`).
++- If an execution produces only a plot (no stdout/stderr), the "Keine Ausgabe" placeholder is correctly suppressed.
++
++### PythonRuntimePoc (`apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx`)
++
++- Added dedicated "Matplotlib testen" test button and snippet.
++- Renders plots with `data-testid="python-runtime-plot-${index}"` for browser automation and manual verification.
++
++---
++
++## 6. Internationalization
++
++Added localized strings for plot UI across all supported languages:
++
++- `de.json`:
++  - `plot-alt`: `"Python-Plot {index}"`
++  - `run-matplotlib`: `"Matplotlib testen"`
++  - `plot-label`: `"Grafische Ausgabe (Plots):"`
++- `en.json`:
++  - `plot-alt`: `"Python Plot {index}"`
++  - `run-matplotlib`: `"Test Matplotlib"`
++  - `plot-label`: `"Plot Output:"`
++- `it.json`:
++  - `plot-alt`: `"Grafico Python {index}"`
++  - `run-matplotlib`: `"Testa Matplotlib"`
++  - `plot-label`: `"Output grafico (plot):"`
++- `fr.json`:
++  - `plot-alt`: `"Graphique Python {index}"`
++  - `run-matplotlib`: `"Tester Matplotlib"`
++  - `plot-label`: `"Sortie graphique (plots) :"`
++- `ar.json`:
++  - `plot-alt`: `"رسم بياني بايثون {index}"`
++  - `run-matplotlib`: `"اختبار Matplotlib"`
++  - `plot-label`: `"المخرجات الرسومية (الرسوم البيانية):"`
++
++---
++
++## 7. Verification & Quality Gates
++
++### Unit Tests
++
++- `apps/chat-bot/scripts/copy-pyodide-assets.test.ts`: 7/7 tests passed.
++- `apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts`: 7/7 tests passed (including `structuredClone` validation).
++- `apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts`: 22/22 tests passed.
++- `apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts`: 41/41 tests passed.
++- Total unit tests: **77/77 passed**.
++
++### Quality Gates
++
++- `pnpm format`: Exit code 0.
++- `pnpm lint`: Exit code 0 across all 11 packages.
++- `pnpm check-types`: Exit code 0 across all 11 packages.
++- `pnpm test`: Exit code 0 across all packages.
++- `pnpm --filter ais-chat-app build:envless`: Compiled successfully in 5.6s with 0 errors.
++
++### Browser Verification (Playwright)
++
++Ran automated headless browser verification on `http://localhost:3000/python-runtime-poc`:
++
++| Scenario | Description                                 | Result                                                         |
++| -------- | ------------------------------------------- | -------------------------------------------------------------- |
++| A        | Normal Python (`print("Hallo")`)            | PASSED ✓ (1433ms)                                              |
++| B        | NumPy only (`np.mean([1, 2, 3, 4])`)        | PASSED ✓ (504ms)                                               |
++| C        | Basic Matplotlib plot with `plt.show()`     | PASSED ✓ (1934ms, 18583 bytes PNG, 640x480)                    |
++| D        | Plot without `plt.show()` (auto-capture)    | PASSED ✓ (17018 bytes PNG, 640x480)                            |
++| E        | Multiple figures (`plt.figure()`)           | PASSED ✓ (2 plots captured)                                    |
++| F        | Subplots (`plt.subplots(1, 2)`)             | PASSED ✓ (1 plot captured)                                     |
++| G        | Repeated `plt.show()`                       | PASSED ✓ (2 plots captured)                                    |
++| H        | stdout + plot                               | PASSED ✓ (stdout: `before\nafter`, 1 plot)                     |
++| I        | stderr + plot                               | PASSED ✓ (stdout: `out`, stderr: `err`, 1 plot)                |
++| J        | Plot + Python Error                         | PASSED ✓ (stdout: `before-error`, 1 plot, error: `ValueError`) |
++| K        | Second plot (package reuse)                 | PASSED ✓ (61ms warm execution)                                 |
++| L        | Manual Stop (`cancelCurrentExecution`)      | PASSED ✓ (error: `cancelled`)                                  |
++| M        | Timeout (~10s)                              | PASSED ✓ (error: `timeout`, 11021ms)                           |
++| N        | Recovery after timeout + Matplotlib         | PASSED ✓ (1 plot captured)                                     |
++| O        | Same-Origin Network Requests                | PASSED ✓ (161 requests, 0 external requests)                   |
++| P        | UI Image Rendering & Dimensions             | PASSED ✓ (blob URL, naturalWidth: 640, naturalHeight: 480)     |
++| Magic    | PNG Magic Bytes (`89 50 4E 47 0D 0A 1A 0A`) | PASSED ✓                                                       |
++
++### Real Chat Verification (Playwright)
++
++In addition to the PoC page, automated Playwright verification was executed against the real AIS.chat interface (`/d/[conversationId]`), validating production React components (`Chat`, `ChatBox`, `MarkdownDisplay`, `CodeBlock`):
++
++| Requirement | Scope                                                             | Expected Result                                             | Verification Result |
++| ----------- | ----------------------------------------------------------------- | ----------------------------------------------------------- | ------------------- |
++| **A**       | Assistant message with Matplotlib plot (`plt.plot`, `plt.show()`) | Run button visible, renders plot directly under code block  | PASSED ✓ (640x480)  |
++| **B**       | Assistant message without plot (`print("hello")`)                 | Run button visible, renders stdout `hello`, no plot section | PASSED ✓            |
++| **C**       | User message with Python code block                               | No Run button rendered                                      | PASSED ✓            |
++| **D**       | Assistant message with JavaScript code block                      | No Python Run button rendered                               | PASSED ✓            |
++| **E**       | Assistant message during streaming (`status === 'streaming'`)     | Execution gated off until streaming completes               | PASSED ✓            |
++
++---
++
++## 8. Technical Security Properties & Realistic Limitations
++
++To ensure factual accuracy and avoid misleading claims:
++
++### What IS provided (Technical Facts):
++
++1. **Same-Origin Asset Loading**:
++   - All Pyodide core assets, WebAssembly binaries, and Python wheel packages (`numpy`, `matplotlib`, and all 10 transitive dependencies) are hosted locally on the AIS.chat web server under `/vendor/pyodide/314.0.7/`.
++   - The browser makes **0 external CDN or third-party requests** during runtime.
++2. **Local Client-Side Execution**:
++   - Python code runs entirely on the user's client machine inside a Web Worker.
++   - No user code or data is transmitted to an external Python server or third-party execution service.
++3. **Execution Timeout**:
++   - A client-side wall-clock timeout of 10 seconds is enforced by the main thread. If execution exceeds 10 seconds, the Web Worker is terminated via `worker.terminate()` and re-initialized, freeing blocked execution threads.
++
++### What is NOT provided (Important Limitations):
++
++1. **Web Worker is NOT a Security Sandbox**:
++   - A Web Worker shares the same origin and security context as the host web application.
++   - It is **not** a secure multi-tenant isolation sandbox. Untrusted Python code running in Pyodide has access to JavaScript APIs accessible to Web Workers (e.g., `fetch()`, `importScripts()`, `IndexedDB`, `CacheStorage`).
++2. **No Network Sandboxing**:
++   - Pyodide code can make outgoing HTTP requests using the browser's native `fetch` or Pyodide's `pyfetch` to any endpoint permitted by CORS.
++3. **No Memory Quota**:
++   - Web Workers cannot enforce strict memory limits. Memory-intensive computations or allocation loops will consume browser memory until the browser's tab/worker memory manager intervenes or crashes.
++4. **Wall-Clock Timeout Only**:
++   - The 10-second timeout is a wall-clock timeout implemented via `setTimeout` on the main thread terminating the worker. It is not an OS-level CPU cycle or CPU time limit.
++5. **No 100% Privacy/Security Guarantee for Schools**:
++   - While eliminating third-party CDNs prevents external tracking and complies with self-hosting requirements, client-side Web Worker execution cannot guarantee protection against all malicious user inputs. Additional security policies (strict CSP headers, CORS restrictions) remain necessary at the application and hosting level.
++
++---
++
++## 9. Next Milestone (M10 Scope)
++
++- **M10 Goal**: Reproduction of the existing **Ober-/Untersummen-Demo** using NumPy and Matplotlib directly within the chat-bot.
++- _Note_: M10 does **not** include Pandas or table rendering. It focuses exclusively on interactive calculus/Riemann sums visualization with NumPy + Matplotlib.

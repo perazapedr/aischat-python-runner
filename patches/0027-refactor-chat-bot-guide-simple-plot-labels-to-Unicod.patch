@@ -1,0 +1,41 @@
+From 471e6d9f9fa041339bda997c4b134255e9922744 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sun, 27 Sep 2026 13:03:58 +0200
+Subject: refactor(chat-bot): guide simple plot labels to Unicode
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index 97b734569c5b58eb5e1f0e066438565fd63fd9eb..9a8d94f76e3654256384637894051076a0094331 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -137,11 +137,14 @@ describe('constructChatSystemPrompt', () => {
+       '`np.trapz` ist in der bereitgestellten NumPy-Version nicht verfügbar und darf nicht erzeugt werden',
+     );
+     expect(prompt).toContain(
+-      'Verwende für einfache mathematische Beschriftungen standardmäßig normalen Text oder Unicode',
++      'Verwende für einfache mathematische Achsen- und Tickbeschriftungen direkt normalen Text oder Unicode.',
+     );
+-    expect(prompt).toContain('`π`, `π/2`, `3π/2`, `2π`, `x²`, `√x`, `≈`, `≤` oder `≥`');
++    expect(prompt).toContain('ax.set_xticklabels(["0", "π/2", "π", "3π/2", "2π"])');
+     expect(prompt).toContain(
+-      'Verwende MathText nur, wenn es gegenüber Plain Text oder Unicode einen klaren Darstellungsmehrwert bietet.',
++      'Verwende für solche einfachen Ticklabels keine `$...$`-MathText-Strings.',
++    );
++    expect(prompt).toContain(
++      'Nutze MathText nur für komplexere mathematische Ausdrücke, die sich mit Plain Text oder Unicode nicht klar darstellen lassen.',
+     );
+     expect(prompt).toContain(
+       'Benötigt MathText Backslash-Befehle, verwende Raw Strings und ausschließlich von Matplotlib-MathText unterstützte Syntax.',
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index 7473f66fb3524b30fd0af061dda841052a03d41a..9f6f18b54f809af4eb7e5b008227ab8ed67e2857 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -104,7 +104,7 @@ Für Matplotlib-Konturen gilt:
+ - Nutze für Kontursegmente je nach Aufgabe eine öffentliche kompatible API wie \`allsegs\`; bei einer einzelnen Nullkontur ist beispielsweise \`contour.allsegs[0]\` geeignet. Verwende \`get_paths()\` nur, wenn dessen Pfadsemantik tatsächlich zur weiteren Verarbeitung passt.
+ - Wenn Konturdaten für eine 3D-Darstellung extrahiert werden, berechne die Kontur auf einer separaten 2D-Achse statt auf einer aktiven 3D-Achse. Schließe eine nur zur Berechnung verwendete temporäre Figure gezielt, bevor du die finale Figure ausgibst.
+ 
+-Verwende für einfache mathematische Beschriftungen standardmäßig normalen Text oder Unicode, zum Beispiel \`π\`, \`π/2\`, \`3π/2\`, \`2π\`, \`x²\`, \`√x\`, \`≈\`, \`≤\` oder \`≥\`. Verwende MathText nur, wenn es gegenüber Plain Text oder Unicode einen klaren Darstellungsmehrwert bietet. Benötigt MathText Backslash-Befehle, verwende Raw Strings und ausschließlich von Matplotlib-MathText unterstützte Syntax. Raw Strings lösen nur Python-Escaping und machen unbekannte MathText-Befehle nicht gültig. Verwende kein externes LaTeX und kein \`usetex\`.
++Verwende für einfache mathematische Achsen- und Tickbeschriftungen direkt normalen Text oder Unicode. Setze einfache π-Ticks beispielsweise als \`ax.set_xticklabels(["0", "π/2", "π", "3π/2", "2π"])\`. Verwende für solche einfachen Ticklabels keine \`$...$\`-MathText-Strings. Nutze MathText nur für komplexere mathematische Ausdrücke, die sich mit Plain Text oder Unicode nicht klar darstellen lassen. Benötigt MathText Backslash-Befehle, verwende Raw Strings und ausschließlich von Matplotlib-MathText unterstützte Syntax. Raw Strings lösen nur Python-Escaping und machen unbekannte MathText-Befehle nicht gültig. Verwende kein externes LaTeX und kein \`usetex\`.
+ 
+ ### 7. Fehlerbehandlung und Ressourcen
+ 

@@ -1,0 +1,76 @@
+From d22100e3382882250207092a27297e1e10f2f600 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sun, 27 Sep 2026 19:11:10 +0200
+Subject: fix(chat-bot): suppress known Matplotlib bridge warnings
+
+
+diff --git a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+index 8b2c260dde05a44b22826b16d28a53da794859df..f8e7ed29eafc67ea6edc976b64b944f4d72e5deb 100644
+--- a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
++++ b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+@@ -89,7 +89,7 @@ print("VISIBLE_STDERR", file=sys.stderr)
+ 
+ fig, ax = plt.subplots()
+ ax.plot(x, x**2)
+-ax.set_title("Integral of x squared")
++ax.set_title(r"$\sqrt{x}$")
+ plt.show()
+ 
+ raise ValueError("VISIBLE_PYTHON_ERROR")
+@@ -117,7 +117,7 @@ raise ValueError("VISIBLE_PYTHON_ERROR")
+     await expect(warnings).toContainText('UserWarning');
+     await expect(warnings).toContainText('VISIBLE_USER_WARNING');
+     await expect(warnings).not.toContainText(
+-      /The (?:x|y|width|height) parameter as float was deprecated in Matplotlib 3\.10/,
++      /The (?:x|y|x0|y0|x1|y1|width|height) parameter as float was deprecated in Matplotlib 3\.10/,
+     );
+     await expect(stderr).toContainText('VISIBLE_STDERR');
+ 
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 618f7bdbfc20988e26b51ba9f161a360dda16177..16b051f383c62c8615fe1a5c633a5bc71c1fa97d 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -558,12 +558,29 @@ describe('executePython', () => {
+         .find((code) => typeof code === 'string' && code.includes('_setup_ais_plot_bridge'));
+ 
+       expect(setupCode).toContain(
+-        'message=r"The (?:x|y|width|height) parameter as float was deprecated in Matplotlib 3\\.10"',
++        'message=r"The (?:x|y|x0|y0|x1|y1|width|height) parameter as float was deprecated in Matplotlib 3\\.10"',
+       );
+       expect(setupCode).toContain('category=matplotlib.MatplotlibDeprecationWarning');
+       expect(setupCode).not.toContain(
+         'warnings.filterwarnings("ignore", category=matplotlib.MatplotlibDeprecationWarning)',
+       );
++
++      const pattern =
++        /The (?:x|y|x0|y0|x1|y1|width|height) parameter as float was deprecated in Matplotlib 3\.10/;
++      const expectedParams = ['x', 'y', 'x0', 'y0', 'x1', 'y1', 'width', 'height'];
++      for (const param of expectedParams) {
++        expect(
++          pattern.test(
++            `The ${param} parameter as float was deprecated in Matplotlib 3.10 and will be removed in 3.12. Use int(${param}) instead.`,
++          ),
++        ).toBe(true);
++      }
++      expect(
++        pattern.test(
++          'The z parameter as float was deprecated in Matplotlib 3.10 and will be removed in 3.12. Use int(z) instead.',
++        ),
++      ).toBe(false);
++      expect(pattern.test('UNRELATED_MATPLOTLIB_WARNING')).toBe(false);
+     });
+ 
+     it('does not load matplotlib for normal Python', async () => {
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index 71bfb2df3cdf68e397f834dcd55f9696120fa369..9e28ece2801567e689bb2ab1d78a381600ca4c26 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -132,7 +132,7 @@ def _setup_ais_plot_bridge():
+     matplotlib.use("Agg")
+     # Pyodide's Matplotlib bindings misclassify these internal integer arguments as floats.
+     # Revisit this compatibility filter when upgrading Matplotlib or Pyodide.
+-    warnings.filterwarnings("ignore", message=r"The (?:x|y|width|height) parameter as float was deprecated in Matplotlib 3\\.10", category=matplotlib.MatplotlibDeprecationWarning)
++    warnings.filterwarnings("ignore", message=r"The (?:x|y|x0|y0|x1|y1|width|height) parameter as float was deprecated in Matplotlib 3\\.10", category=matplotlib.MatplotlibDeprecationWarning)
+     import matplotlib.pyplot as plt
+     import matplotlib._pylab_helpers as pylab_helpers
+     from matplotlib.backend_bases import FigureManagerBase

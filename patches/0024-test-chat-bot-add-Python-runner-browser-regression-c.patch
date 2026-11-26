@@ -1,0 +1,239 @@
+From 126efcbb75678de69aaeaece3a6fb4e32fd9fa1d Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Fri, 25 Sep 2026 13:10:20 +0200
+Subject: test(chat-bot): add Python runner browser regression coverage
+
+
+diff --git a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8b2c260dde05a44b22826b16d28a53da794859df
+--- /dev/null
++++ b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+@@ -0,0 +1,227 @@
++import { expect, type Locator, test } from '@playwright/test';
++import { AUTH_FILES } from '../../utils/const';
++import { selectDifferentModel, sendMessage } from '../../utils/chat';
++
++test.use({ storageState: AUTH_FILES.teacher });
++test.describe.configure({ timeout: 180_000 });
++
++const MOCK_LLM_MODEL = 'Mock LLM';
++
++function pythonBlockContaining(message: Locator, sourceMarker: string): Locator {
++  return message
++    .locator('pre:has(code)', { hasText: sourceMarker })
++    .locator(
++      'xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " py-2 ") and contains(concat(" ", normalize-space(@class), " "), " max-w-full ")][1]',
++    );
++}
++
++test.describe('Python runner product path', () => {
++  test.beforeEach(async ({ browserName, page }) => {
++    test.skip(browserName !== 'chromium', 'The real Pyodide regression suite runs in Chromium.');
++    await page.goto('/');
++    await selectDifferentModel(page, MOCK_LLM_MODEL);
++    await expect(page.getByTestId('main-menu-item-model-dropdown')).toContainText(MOCK_LLM_MODEL);
++  });
++
++  test('renders and independently executes multiple assistant Python blocks', async ({ page }) => {
++    const markdown = `Führe diese beiden unabhängigen Beispiele aus.
++
++\`\`\`python
++print("FIRST_BLOCK_RESULT")
++\`\`\`
++
++\`\`\`python
++print("SECOND_BLOCK_RESULT")
++\`\`\``;
++
++    await sendMessage(page, markdown);
++
++    const userMessage = page.getByLabel('user message 1');
++    const assistantMessage = page.getByLabel('assistant message 1');
++
++    await expect(userMessage.getByTestId('run-python-code')).toHaveCount(0);
++    await expect(assistantMessage.getByTestId('run-python-code')).toHaveCount(2);
++
++    const firstBlock = pythonBlockContaining(assistantMessage, 'FIRST_BLOCK_RESULT');
++    const secondBlock = pythonBlockContaining(assistantMessage, 'SECOND_BLOCK_RESULT');
++
++    await firstBlock.getByTestId('run-python-code').click();
++    await expect(firstBlock.getByTestId('python-code-output')).toContainText('FIRST_BLOCK_RESULT', {
++      timeout: 60_000,
++    });
++    await expect(secondBlock.getByTestId('python-code-output')).toHaveCount(0);
++
++    await secondBlock.getByTestId('run-python-code').click();
++    await expect(secondBlock.getByTestId('python-code-output')).toContainText(
++      'SECOND_BLOCK_RESULT',
++      { timeout: 60_000 },
++    );
++    await expect(firstBlock.getByTestId('python-code-output')).toContainText('FIRST_BLOCK_RESULT');
++  });
++
++  test('executes vendored Python, NumPy, and Matplotlib with separated output channels', async ({
++    page,
++  }) => {
++    const workerUrls: string[] = [];
++    const requestedPaths = new Set<string>();
++
++    page.on('worker', (worker) => workerUrls.push(worker.url()));
++    page.on('request', (request) => requestedPaths.add(new URL(request.url()).pathname));
++
++    const markdown = `Berechne das Integral und zeige die Runtime-Ausgaben.
++
++\`\`\`python
++import sys
++import warnings
++import numpy as np
++import matplotlib
++import matplotlib.pyplot as plt
++
++x = np.linspace(0.0, 3.0, 3001)
++integral = np.trapezoid(x**2, x)
++
++print(f"PYTHON_VERSION={sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")
++print(f"NUMPY_VERSION={np.__version__}")
++print(f"MATPLOTLIB_VERSION={matplotlib.__version__}")
++print(f"INTEGRAL_RESULT={integral:.6f}")
++warnings.warn("VISIBLE_USER_WARNING", UserWarning)
++print("VISIBLE_STDERR", file=sys.stderr)
++
++fig, ax = plt.subplots()
++ax.plot(x, x**2)
++ax.set_title("Integral of x squared")
++plt.show()
++
++raise ValueError("VISIBLE_PYTHON_ERROR")
++\`\`\``;
++
++    await sendMessage(page, markdown);
++
++    const assistantMessage = page.getByLabel('assistant message 1');
++    const block = pythonBlockContaining(assistantMessage, 'INTEGRAL_RESULT');
++
++    await block.getByTestId('run-python-code').click();
++
++    const output = block.getByTestId('python-code-output');
++    const warnings = block.getByTestId('python-code-warnings');
++    const stderr = block.getByTestId('python-code-stderr');
++    const error = block.getByTestId('python-code-error');
++    const plot = block.getByTestId('python-plot-0');
++
++    await expect(error).toContainText('ValueError: VISIBLE_PYTHON_ERROR', { timeout: 90_000 });
++    await expect(output).toContainText('PYTHON_VERSION=3.14.2');
++    await expect(output).toContainText('NUMPY_VERSION=2.4.6');
++    await expect(output).toContainText('MATPLOTLIB_VERSION=3.10.8');
++    await expect(output).toContainText('INTEGRAL_RESULT=9.000000');
++
++    await expect(warnings).toContainText('UserWarning');
++    await expect(warnings).toContainText('VISIBLE_USER_WARNING');
++    await expect(warnings).not.toContainText(
++      /The (?:x|y|width|height) parameter as float was deprecated in Matplotlib 3\.10/,
++    );
++    await expect(stderr).toContainText('VISIBLE_STDERR');
++
++    await expect(plot).toBeVisible();
++    await expect
++      .poll(
++        () =>
++          plot.evaluate(
++            (image: HTMLImageElement) =>
++              image.complete && image.naturalWidth > 0 && image.naturalHeight > 0,
++          ),
++        { timeout: 60_000 },
++      )
++      .toBe(true);
++
++    const dimensions = await plot.evaluate((image: HTMLImageElement) => ({
++      height: image.naturalHeight,
++      width: image.naturalWidth,
++    }));
++    expect(dimensions.width).toBeGreaterThan(0);
++    expect(dimensions.height).toBeGreaterThan(0);
++
++    expect(workerUrls).toContain('http://localhost:3000/vendor/pyodide/314.0.7/python-worker.mjs');
++    expect(requestedPaths).toContain('/vendor/pyodide/314.0.7/pyodide.mjs');
++    expect(
++      [...requestedPaths].some((path) => path.startsWith('/vendor/pyodide/314.0.7/numpy-2.4.6-')),
++    ).toBe(true);
++    expect(
++      [...requestedPaths].some((path) =>
++        path.startsWith('/vendor/pyodide/314.0.7/matplotlib-3.10.8-'),
++      ),
++    ).toBe(true);
++  });
++
++  test('isolates executions, resets figures, and recovers after CPU-bound cancellation', async ({
++    page,
++  }) => {
++    const markdown = `Führe die folgenden Blöcke einzeln aus.
++
++\`\`\`python
++import matplotlib.pyplot as plt
++
++runner_marker = 12345
++fig, ax = plt.subplots()
++ax.plot([0, 1], [0, 1])
++print("RUN_A_COMPLETE")
++\`\`\`
++
++\`\`\`python
++import matplotlib.pyplot as plt
++
++fig, ax = plt.subplots()
++ax.plot([0, 1], [1, 0])
++print("RUN_B_FIGURE_CREATED")
++print(runner_marker)
++\`\`\`
++
++\`\`\`python
++while True:
++    pass
++\`\`\`
++
++\`\`\`python
++print("RECOVERED_AFTER_CANCEL")
++\`\`\``;
++
++    await sendMessage(page, markdown);
++
++    const assistantMessage = page.getByLabel('assistant message 1');
++    await expect(assistantMessage.getByTestId('run-python-code')).toHaveCount(4);
++
++    const runA = pythonBlockContaining(assistantMessage, 'RUN_A_COMPLETE');
++    const runB = pythonBlockContaining(assistantMessage, 'RUN_B_FIGURE_CREATED');
++    const infiniteRun = pythonBlockContaining(assistantMessage, 'while True');
++    const recoveryRun = pythonBlockContaining(assistantMessage, 'RECOVERED_AFTER_CANCEL');
++
++    await runA.getByTestId('run-python-code').click();
++    await expect(runA.getByTestId('python-code-output')).toContainText('RUN_A_COMPLETE', {
++      timeout: 90_000,
++    });
++    await expect(runA.getByTestId('python-code-plots')).toBeVisible();
++    await expect(runA.locator('[data-testid^="python-plot-"]')).toHaveCount(1);
++
++    await runB.getByTestId('run-python-code').click();
++    await expect(runB.getByTestId('python-code-error')).toContainText(
++      "NameError: name 'runner_marker' is not defined",
++      { timeout: 60_000 },
++    );
++    await expect(runB.getByTestId('python-code-output')).toContainText('RUN_B_FIGURE_CREATED');
++    await expect(runB.locator('[data-testid^="python-plot-"]')).toHaveCount(1);
++
++    await infiniteRun.getByTestId('run-python-code').click();
++    const stopButton = infiniteRun.getByTestId('stop-python-code');
++    await expect(stopButton).toContainText('Wird ausgeführt …', { timeout: 60_000 });
++    await stopButton.click();
++    await expect(infiniteRun.getByTestId('python-code-error')).toContainText(
++      'Die Python-Ausführung wurde gestoppt.',
++      { timeout: 30_000 },
++    );
++
++    await recoveryRun.getByTestId('run-python-code').click();
++    await expect(recoveryRun.getByTestId('python-code-output')).toContainText(
++      'RECOVERED_AFTER_CANCEL',
++      { timeout: 90_000 },
++    );
++  });
++});

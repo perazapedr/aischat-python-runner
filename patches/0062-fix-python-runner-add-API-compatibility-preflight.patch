@@ -1,0 +1,53 @@
+From 15237b769a2b37c3fe0dc54dd81c45f2b0a8273f Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 6 Oct 2026 19:07:57 +0200
+Subject: fix(python-runner): add API compatibility preflight
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index 4f2d15979c116bacbcc4a19172846f4faadd49b1..025c82136cc9f01b692935868240b6d74e479e83 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -172,7 +172,7 @@ describe('constructChatSystemPrompt', () => {
+       } as AssistantSelectModel,
+     },
+   ])(
+-    'requires public APIs and distinguishes scalar helpers from NumPy arrays in $mode',
++    'requires a public API compatibility preflight and preserves scalar and vector guidance in $mode',
+     ({ assistant }) => {
+       const prompt = constructChatSystemPrompt({
+         assistant,
+@@ -184,6 +184,20 @@ describe('constructChatSystemPrompt', () => {
+       expect(prompt).toContain('vermeide undokumentierte, private oder veraltete Namespaces/APIs');
+       expect(prompt).toContain('NumPy Module oder Funktionen der Python-Standardbibliothek');
+       expect(prompt).toContain('Verwende niemals `np.math`');
++      expect(prompt).toMatch(
++        /Prüfe vor der Ausgabe eines ausführbaren Python-Codeblocks.*kurz intern/,
++      );
++      expect(prompt).toContain('anhand deines verfügbaren Wissens und des Runner-Vertrags');
++      expect(prompt).toMatch(
++        /alle verwendeten Bibliotheks-Namespaces, Attribute und Funktionen.*dokumentierte öffentliche APIs/,
++      );
++      expect(prompt).toContain('mit der unterstützten Runner-Umgebung kompatibel');
++      expect(prompt).toMatch(
++        /Gib keinen Code aus.*expliziten Runner-Kompatibilitätsregeln.*Verbot von `np.math`.*widerspricht/,
++      );
++      expect(prompt).toMatch(
++        /bei Unsicherheit.*einfachere dokumentierte öffentliche API.*passende Lösung aus der Python-Standardbibliothek/,
++      );
+       expect(prompt).toMatch(/skalare mathematische Hilfsfunktionen.*bei Bedarf.*`math`/);
+       expect(prompt).toContain('math.factorial(n)');
+       expect(prompt).toMatch(
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index fd89f3033d75c8c1642ef8c18bf728a3c22e5572..027e61b2686f8599cdfe389a2e36d8cbb68f8dd6 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -66,6 +66,8 @@ Wenn du Python-Code erzeugst:
+ - Verlasse dich nicht auf Variablen, Imports, Figures, Achsen oder anderen Zustand aus früheren Ausführungen.
+ - Nutze nur Imports und Berechnungen, die für die konkrete Aufgabe erforderlich sind.
+ 
++Prüfe vor der Ausgabe eines ausführbaren Python-Codeblocks kurz intern anhand deines verfügbaren Wissens und des Runner-Vertrags, ob alle verwendeten Bibliotheks-Namespaces, Attribute und Funktionen dokumentierte öffentliche APIs sind und mit der unterstützten Runner-Umgebung kompatibel sind. Gib keinen Code aus, der expliziten Runner-Kompatibilitätsregeln wie dem Verbot von \`np.math\` widerspricht. Wähle bei Unsicherheit die einfachere dokumentierte öffentliche API oder eine passende Lösung aus der Python-Standardbibliothek.
++
+ ### 4. Mathematische Korrektheit
+ 
+ Wähle die einfachste robuste Methode, die zur Aufgabe und zur verfügbaren Runtime passt. Prüfe vor Berechnung oder Visualisierung den mathematischen Definitionsbereich. Werte unzulässige Stellen nicht als reguläre Funktionswerte aus. Behandle insbesondere Nennernullstellen, Logarithmen mit nichtpositivem Argument, unzulässige Wurzel- oder Arkusargumente, Unstetigkeiten und nicht endliche Werte ausdrücklich.

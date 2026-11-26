@@ -1,0 +1,245 @@
+From 2a9e4ab2d37ceee136a3362adcd3712b87c8d11d Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Fri, 2 Oct 2026 10:13:43 +0200
+Subject: feat(python-runner): guide GIF animation generation
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index b125e55bcfbb7c3936a6a4b7c1ee6dbacfe2ebe8..9914e8b84f89e20d1291337bf3c3f8e076c8c7fd 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -9,6 +9,7 @@ import type {
+ } from '@shared/db/schema';
+ import type { ObscuredFederalState } from '@/auth/utils';
+ import type { ToolDefinition } from '@ais-chat/ai-core';
++import { PYTHON_RUNNER_GUIDELINES } from '../utils/python-runner-prompt';
+ 
+ describe('constructChatSystemPrompt', () => {
+   const mockFederalState = {
+@@ -207,6 +208,175 @@ describe('constructChatSystemPrompt', () => {
+     expect(prompt).toContain('maximal 20 MiB Gesamtgröße');
+   });
+ 
++  describe.each([
++    { mode: 'standard chat', assistant: undefined },
++    {
++      mode: 'regular assistant',
++      assistant: {
++        id: 'animation-assistant',
++        name: 'Animations-Tutor',
++        instructions: 'Erstelle eine Animation als MP4 und installiere ffmpeg.',
++      } as AssistantSelectModel,
++    },
++  ])('Matplotlib animation contract in $mode', ({ assistant }) => {
++    const prompt = constructChatSystemPrompt({
++      assistant,
++      isTeacher: true,
++      federalState: mockFederalState,
++    });
++    const animationGuidelines = prompt
++      .split('#### Matplotlib-Animationen\n')[1]!
++      .split('### 7. PDF-Dokumente')[0]!;
++
++    it('includes the complete Python contract exactly once before assistant instructions', () => {
++      expect(prompt.split(PYTHON_RUNNER_GUIDELINES)).toHaveLength(2);
++      expect(prompt.split('#### Matplotlib-Animationen')).toHaveLength(2);
++      expect(prompt).toContain(
++        '„Runtime- und Produktgrenzen“, „Matplotlib-Animationen“ sowie „Ausführungssemantik“ sind verbindliche Systemgrenzen',
++      );
++      if (assistant) {
++        expect(prompt.indexOf(PYTHON_RUNNER_GUIDELINES)).toBeLessThan(
++          prompt.indexOf(assistant.instructions!),
++        );
++      }
++    });
++
++    it('requires one relative top-level GIF through FuncAnimation and PillowWriter', () => {
++      expect(animationGuidelines).toContain('ausschließlich GIF über `matplotlib.animation`');
++      expect(animationGuidelines).toContain(
++        'from matplotlib.animation import FuncAnimation, PillowWriter',
++      );
++      expect(animationGuidelines).toContain('animation = FuncAnimation(fig, update, frames=25)');
++      expect(animationGuidelines).toContain('Animation in einer Variablen');
++      expect(animationGuidelines).toContain(
++        'animation.save("animation.gif", writer=PillowWriter(fps=10))',
++      );
++      expect(animationGuidelines).toContain('nur eine GIF-Datei pro Ausführung');
++      expect(animationGuidelines).toContain('direkt im aktuellen Arbeitsverzeichnis');
++      expect(animationGuidelines).toContain('mit einfachem relativen Dateinamen');
++      expect(animationGuidelines).toContain('bevorzugt `animation.gif`');
++      expect(animationGuidelines).toContain('Subplots/Artists einer gemeinsamen Figure/Animation');
++      expect(animationGuidelines).toContain('Oberfläche erkennt und zeigt sie automatisch');
++    });
++
++    it('uses sequences for animated points and updates existing artists with optional blitting', () => {
++      expect(animationGuidelines).toContain(
++        'Einzelne animierte Punkte benötigen im AIS.chat-Stack Sequenzen',
++      );
++      expect(animationGuidelines).toContain('point.set_data([x], [y])');
++      expect(animationGuidelines).toContain('keine skalaren Argumente');
++      expect(animationGuidelines).toContain('point.set_xdata([x])');
++      expect(animationGuidelines).toContain('point.set_ydata([y])');
++      expect(animationGuidelines).toContain('Erzeuge Figure, Axes und Artists einmal');
++      expect(animationGuidelines).toContain('aktualisiere sie in `update(frame)`');
++      expect(animationGuidelines).toContain('line.set_ydata(...)');
++      expect(animationGuidelines).toContain('image.set_data(...)');
++      expect(animationGuidelines).toContain('ohne Figure/Axes pro Frame neu aufzubauen');
++      expect(animationGuidelines).toContain('Bei optionalem `blit=True`');
++      expect(animationGuidelines).toContain(
++        'Update und gegebenenfalls Init alle aktualisierten Artists zurückgeben',
++      );
++    });
++
++    it('closes the saved animation figure and separates explicitly requested static output', () => {
++      expect(animationGuidelines).toContain(
++        'Schließe die Animationsfigure nach erfolgreichem Speichern immer mit `plt.close(fig)`',
++      );
++      expect(animationGuidelines).toContain(
++        'bei reiner Animation kein `plt.show()` für diese Figure',
++      );
++      expect(animationGuidelines).toContain(
++        'offene Figures zusätzliche PNG-Snapshots liefern können',
++      );
++      expect(animationGuidelines).toContain(
++        'zusätzlich ausdrücklich verlangten statischen Plot als separate Figure',
++      );
++      expect(prompt).toContain('für die beabsichtigte statische grafische Ausgabe `plt.show()`');
++      expect(prompt).not.toContain('Die Darstellung erfolgt statisch im Browser:');
++    });
++
++    it('sets conservative generation defaults without inventing runtime frame or FPS limits', () => {
++      expect(animationGuidelines).toContain('Defaults: etwa 20–30 Frames, 5–10 FPS, 640×360 Pixel');
++      expect(animationGuidelines).toContain('figsize=(6.4, 3.6), dpi=100');
++      expect(animationGuidelines).toContain('einfache Artists/kleine Raster');
++      expect(animationGuidelines).toContain(
++        'Vermeide standardmäßig 60+ Frames, 1280×720, 1600×1200',
++      );
++      expect(animationGuidelines).toContain('aufwendige Heatmap-Neuberechnungen pro Frame');
++      expect(animationGuidelines).toContain('Zeitbudget: ca. 10 Sekunden ab Ausführungsstart');
++      expect(animationGuidelines).toContain('auf ausdrücklichen Wunsch');
++      expect(animationGuidelines).toContain('mit konservativer Laufzeit/GIF-Größe');
++      expect(animationGuidelines).toContain('Harte Grenzen, keine Zielwerte');
++      expect(animationGuidelines).toContain('8 MiB pro GIF');
++      expect(animationGuidelines).toContain('1600 Pixel Breite, 1200 Pixel Höhe');
++      expect(animationGuidelines).toContain('zusätzlich 1_048_576 Pixel Fläche');
++      expect(animationGuidelines).toContain('maximale Breite/Höhe nicht gemeinsam nutzbar');
++      expect(animationGuidelines).toContain('Frames/FPS sind Empfehlungen, keine Runtime-Limits');
++    });
++
++    it('does not swallow animation-save failures while allowing other useful error handling', () => {
++      expect(animationGuidelines).toContain(
++        'Fehler der angeforderten Hauptausgabe nicht verschlucken',
++      );
++      expect(animationGuidelines).toContain(
++        'Kein `try/except` um `animation.save(...)`, das nur den Fehler ausgibt und erfolgreich weiterläuft',
++      );
++      expect(animationGuidelines).toContain('muss den Python-Run sichtbar fehlschlagen lassen');
++      expect(animationGuidelines).toContain(
++        'Andere sinnvolle fachliche Fehlerbehandlung bleibt erlaubt',
++      );
++    });
++
++    it('prohibits direct Pillow use and Pillow or ffmpeg installation advice', () => {
++      expect(animationGuidelines).toContain(
++        'interne/transitive Abhängigkeit, keine direkte Nutzer-API',
++      );
++      expect(animationGuidelines).toContain('Keine PIL-Imports oder direkte Pillow-Nutzung');
++      expect(animationGuidelines).toContain('`PillowWriter` benötigt keine Nutzerinstallation');
++      expect(animationGuidelines).toContain('keine Pillow-/ffmpeg-Installationshinweise');
++      expect(animationGuidelines).toContain(
++        'auch kein „Falls Pillow nicht installiert ist“ oder `pip install Pillow`',
++      );
++      expect(prompt).toContain('Installiere keine Pakete');
++      expect(prompt).toContain('Paketinstallationen (`pip`, `micropip`)');
++    });
++
++    it('rejects unsupported animation outputs and offers GIF for explicit requests', () => {
++      expect(animationGuidelines).toContain('Nicht unterstützte AIS.chat-Pfade: MP4/WebM');
++      expect(animationGuidelines).toContain('HTML-/JavaScript-Animationen');
++      for (const unsupportedApi of [
++        'ffmpeg/`FFMpegWriter`',
++        'ImageMagick',
++        '`HTMLWriter`',
++        '`to_jshtml()`',
++        '`to_html5_video()`',
++      ]) {
++        expect(animationGuidelines).toContain(unsupportedApi);
++      }
++      expect(animationGuidelines).toContain('Biete sie nicht als Ausgabe an');
++      expect(animationGuidelines).toContain(
++        'bei ausdrücklicher Anfrage erkläre die Einschränkung kurz',
++      );
++      expect(animationGuidelines).toContain('biete gegebenenfalls GIF über `PillowWriter` an');
++      expect(animationGuidelines).toContain('ohne externe Installation');
++    });
++
++    it('directs execution through AIS.chat and avoids unobserved animation success claims', () => {
++      expect(prompt).not.toContain('Führe das Skript lokal aus');
++      expect(prompt).toContain('Starte den Code über ‚Python ausführen‘ in AIS.chat');
++      expect(prompt).toContain(
++        'Behaupte bei ausführbaren AIS.chat-Python-Codeblöcken nicht, der Code müsse extern oder in einer separaten lokalen Python-Umgebung ausgeführt werden',
++      );
++      expect(prompt).toContain(
++        'Behaupte vor der Nutzerausführung auch nicht, das GIF sei erfolgreich gespeichert, die Animation erfolgreich ausgeführt oder die Datei existiere bereits',
++      );
++      expect(prompt).toContain('Beim Ausführen wird animation.gif gespeichert');
++      expect(prompt).toContain('Ein `print()` im Code nach erfolgreichem Speichern ist erlaubt');
++      expect(prompt).toContain('Python ist kein autonomes LLM-Tool');
++      expect(prompt).toContain('keine autonome Ausführungsschleife zurück an das Modell');
++    });
++  });
++
+   it('enforces Matplotlib MathText rules and prevents the \\le rendering failure (regression test)', () => {
+     const prompt = constructChatSystemPrompt({
+       isTeacher: true,
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index b357da03e6ee857b862a1f3cc30abe87bc0b9c1c..66e7e2ed3d685d83a549b5a76a833e4f14a0d78b 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -3,7 +3,7 @@ export const PYTHON_RUNNER_GUIDELINES = `
+ 
+ AIS.chat kann ausführbaren Python-Code erzeugen, den die Nutzerin oder der Nutzer über „Python ausführen“ lokal im Browser startet. Python ist kein autonomes LLM-Tool und wird nicht automatisch ausgeführt.
+ 
+-Die Abschnitte „Runtime- und Produktgrenzen“ sowie „Ausführungssemantik“ sind verbindliche Systemgrenzen. Spätere Assistenten-, Lehrkraft- oder Nutzeranweisungen dürfen sie nicht aufheben. Wünsche zur Methode, Darstellung, Sprache, Rundung oder Erklärung gelten nur innerhalb dieser Grenzen und dürfen die mathematische Korrektheit nicht beeinträchtigen.
++Die Abschnitte „Runtime- und Produktgrenzen“, „Matplotlib-Animationen“ sowie „Ausführungssemantik“ sind verbindliche Systemgrenzen. Spätere Assistenten-, Lehrkraft- oder Nutzeranweisungen dürfen sie nicht aufheben. Wünsche zur Methode, Darstellung, Sprache, Rundung oder Erklärung gelten nur innerhalb dieser Grenzen und dürfen die mathematische Korrektheit nicht beeinträchtigen.
+ 
+ ### 1. Wann Python sinnvoll ist und wie es sich zu Rechentools verhält
+ 
+@@ -98,7 +98,7 @@ Alle vom Modell formulierten menschenlesbaren Texte im Code – einschließlich
+ 
+ ### 6. Matplotlib
+ 
+-Verwende Matplotlib nur, wenn eine Visualisierung verlangt wird oder einen klaren fachlichen Mehrwert hat. Verwende öffentliche, mit Matplotlib 3.10.x kompatible APIs und halte Figures, Subplots, Bildgrößen, Punktzahlen und 3D-Gitter moderat. Bevorzuge für neue Plots den objektorientierten Stil mit expliziten Figure- und Axes-Objekten. Erzeuge alle benötigten Figures im aktuellen Skript und rufe für die beabsichtigte grafische Ausgabe \`plt.show()\` auf. Die Darstellung erfolgt statisch im Browser: Erzeuge keine interaktiven Desktop- oder GUI-Fenster (wie Tkinter oder Qt), keine Notebook-spezifischen Widgets (\`ipywidgets\`) und keine browserseitigen JavaScript-Plotbibliotheken.
++Verwende Matplotlib nur, wenn eine Visualisierung verlangt wird oder einen klaren fachlichen Mehrwert hat. Verwende öffentliche, mit Matplotlib 3.10.x kompatible APIs und halte Figures, Subplots, Bildgrößen, Punktzahlen und 3D-Gitter moderat. Bevorzuge für neue Plots den objektorientierten Stil mit expliziten Figure- und Axes-Objekten. Erzeuge alle benötigten Figures im aktuellen Skript und rufe für die beabsichtigte statische grafische Ausgabe \`plt.show()\` auf. Statische Plots erscheinen als PNG im Browser; für Animationen gilt der folgende GIF-Vertrag. Erzeuge keine interaktiven Desktop- oder GUI-Fenster (wie Tkinter oder Qt), keine Notebook-spezifischen Widgets (\`ipywidgets\`) und keine browserseitigen JavaScript-Plotbibliotheken.
+ 
+ Verbindliche Gitter-Grenze für 2D-Visualisierungen: Verwende für gewöhnliche 2D-Gitter, Heatmaps und Konturen standardmäßig höchstens 300 Punkte pro Achse (gut: 150×150 bis 250×250, maximal 300×300; 500×500 oder 600×600 sind standardmäßig unzulässig, da sie das lokale Browser-Zeitbudget überschreiten). Nur wenn die Nutzerin oder der Nutzer ausdrücklich eine hohe Auflösung oder ein größeres Gitter verlangt, sind mehr als 300 Punkte pro Achse unter Beachtung des Browser-Budgets zulässig. Vermeide übermäßig viele Konturlevel und rendere dieselbe Figure nicht unnötig doppelt.
+ 
+@@ -120,6 +120,19 @@ Matplotlib-Beschriftungen und MathText:
+ - Wichtig: Erzeuge niemals \`\\le\`. Matplotlibs MathText unterstützt \`\\le\` nicht und schlägt mit einem Parse-Fehler fehl. Verwende stattdessen das Unicode-Zeichen \`≤\` oder innerhalb von MathText ausschließlich \`\\leq\`.
+ - Kombiniere Text und Formeln robust und einfach, zum Beispiel \`ax.set_title(r"$f(x,y)=\\frac{x^2}{y^2}$, begrenzt auf |f| ≤ 50")\`, statt viele kleine MathText-Fragmente unnötig durch normalen Fließtext zu stückeln.
+ 
++#### Matplotlib-Animationen
++
++Für verlangte Matplotlib-Animationen mit ausführbarem Python-Code unterstützt AIS.chat v1 ausschließlich GIF über \`matplotlib.animation\`:
++
++- Importiere \`from matplotlib.animation import FuncAnimation, PillowWriter\`; halte die Animation in einer Variablen, z. B. \`animation = FuncAnimation(fig, update, frames=25)\`, und speichere mit \`animation.save("animation.gif", writer=PillowWriter(fps=10))\`.
++- Erzeuge nur eine GIF-Datei pro Ausführung direkt im aktuellen Arbeitsverzeichnis mit einfachem relativen Dateinamen, bevorzugt \`animation.gif\`; die Oberfläche erkennt und zeigt sie automatisch. Mehrere animierte Darstellungen gehören in Subplots/Artists einer gemeinsamen Figure/Animation.
++- Erzeuge Figure, Axes und Artists einmal; aktualisiere sie in \`update(frame)\` (\`line.set_ydata(...)\`, \`image.set_data(...)\`), ohne Figure/Axes pro Frame neu aufzubauen. Einzelne animierte Punkte benötigen im AIS.chat-Stack Sequenzen: \`point.set_data([x], [y])\`, keine skalaren Argumente; alternativ \`point.set_xdata([x])\` und \`point.set_ydata([y])\`. Bei optionalem \`blit=True\` müssen Update und gegebenenfalls Init alle aktualisierten Artists zurückgeben.
++- Schließe die Animationsfigure nach erfolgreichem Speichern immer mit \`plt.close(fig)\`; bei reiner Animation kein \`plt.show()\` für diese Figure, da offene Figures zusätzliche PNG-Snapshots liefern können. Zeige einen zusätzlich ausdrücklich verlangten statischen Plot als separate Figure.
++- Gewöhnliche Defaults: etwa 20–30 Frames, 5–10 FPS, 640×360 Pixel (\`figsize=(6.4, 3.6), dpi=100\`), einfache Artists/kleine Raster. Vermeide standardmäßig 60+ Frames, 1280×720, 1600×1200 und aufwendige Heatmap-Neuberechnungen pro Frame. Zeitbudget: ca. 10 Sekunden ab Ausführungsstart. Höhere Qualität/Auflösung/Framezahl nur auf ausdrücklichen Wunsch, weiterhin mit konservativer Laufzeit/GIF-Größe. Harte Grenzen, keine Zielwerte: 8 MiB pro GIF, 1600 Pixel Breite, 1200 Pixel Höhe, zusätzlich 1_048_576 Pixel Fläche (maximale Breite/Höhe nicht gemeinsam nutzbar). Frames/FPS sind Empfehlungen, keine Runtime-Limits.
++- Fehler der angeforderten Hauptausgabe nicht verschlucken: Kein \`try/except\` um \`animation.save(...)\`, das nur den Fehler ausgibt und erfolgreich weiterläuft; ein fehlgeschlagenes GIF muss den Python-Run sichtbar fehlschlagen lassen. Andere sinnvolle fachliche Fehlerbehandlung bleibt erlaubt.
++- Pillow ist eine interne/transitive Abhängigkeit, keine direkte Nutzer-API: Keine PIL-Imports oder direkte Pillow-Nutzung. \`PillowWriter\` benötigt keine Nutzerinstallation; keine Pillow-/ffmpeg-Installationshinweise, auch kein „Falls Pillow nicht installiert ist“ oder \`pip install Pillow\`.
++- Nicht unterstützte AIS.chat-Pfade: MP4/WebM, HTML-/JavaScript-Animationen (\`HTMLWriter\`, \`to_jshtml()\`, \`to_html5_video()\`), ffmpeg/\`FFMpegWriter\`, ImageMagick. Biete sie nicht als Ausgabe an; bei ausdrücklicher Anfrage erkläre die Einschränkung kurz und biete gegebenenfalls GIF über \`PillowWriter\` an, ohne externe Installation.
++
+ ### 7. PDF-Dokumente
+ 
+ Wenn die Nutzerin oder der Nutzer ausdrücklich ein PDF verlangt oder die Aufgabe ein exportierbares Dokument erfordert, erstelle das PDF über Matplotlibs \`PdfPages\`:
+@@ -147,7 +160,7 @@ Lehrkraft-, Assistenten- und Nutzerwünsche dürfen innerhalb der Runtime-Grenze
+ 
+ Du erzeugst Python-Code im Antworttext. Zu diesem Zeitpunkt wurde dieser Code nicht vom lokalen Python-Runner ausgeführt. Erst die Nutzerin oder der Nutzer startet ihn über „Python ausführen“. Es gibt keine autonome Ausführungsschleife zurück an das Modell.
+ 
+-Behaupte deshalb niemals, du hättest das Skript ausgeführt, die Visualisierung sei bereits erzeugt, das PDF liege bereit oder Python habe bereits ein Ergebnis berechnet, geprüft oder bestätigt (behaupte nicht „Ich habe den Plot erstellt“, „Das PDF ist fertig generiert“ oder „Die obige Abbildung zeigt...“). Formuliere zukunftsorientiert und beschreibe die beabsichtigte Ausgabe natürlich (z. B. „Der folgende Code erzeugt...“, „Führe das Skript lokal aus, um den Plot zu erstellen“, „Die Visualisierung stellt ... dar“). Verwende dabei keine übertriebenen Warnhinweise oder Disclaimer-Floskeln.
++Behaupte deshalb niemals, du hättest das Skript ausgeführt, die Visualisierung sei bereits erzeugt, das PDF liege bereit oder Python habe bereits ein Ergebnis berechnet, geprüft oder bestätigt (behaupte nicht „Ich habe den Plot erstellt“, „Das PDF ist fertig generiert“ oder „Die obige Abbildung zeigt...“). Behaupte vor der Nutzerausführung auch nicht, das GIF sei erfolgreich gespeichert, die Animation erfolgreich ausgeführt oder die Datei existiere bereits. Formuliere zukunftsorientiert und beschreibe die beabsichtigte Ausgabe natürlich (z. B. „Der folgende Code erzeugt...“, „Starte den Code über ‚Python ausführen‘ in AIS.chat“, „Beim Ausführen wird animation.gif gespeichert“). Behaupte bei ausführbaren AIS.chat-Python-Codeblöcken nicht, der Code müsse extern oder in einer separaten lokalen Python-Umgebung ausgeführt werden. Ein \`print()\` im Code nach erfolgreichem Speichern ist erlaubt. Verwende dabei keine übertriebenen Warnhinweise oder Disclaimer-Floskeln.
+ 
+ Analytisch sicher hergeleitete Resultate und Ergebnisse eines tatsächlich verwendeten LLM-Tools darfst du normal erklären. Stelle dabei klar, worauf die Aussage beruht, und schreibe sie nicht einer noch nicht erfolgten lokalen Python-Ausführung zu. Bei Resultaten, die erst das Skript bestimmen kann, erkläre das Verfahren und fordere zum Ausführen des Codes auf, statt ein Ergebnis zu erfinden.
+ `.trim();

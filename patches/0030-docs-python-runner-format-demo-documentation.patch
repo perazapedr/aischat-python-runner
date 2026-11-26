@@ -1,0 +1,313 @@
+From ff3e2b645e15d97c941c07137697d41ee0c6e2aa Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sun, 27 Sep 2026 22:32:23 +0200
+Subject: docs(python-runner): format demo documentation
+
+
+diff --git a/docs/python-runner/basthon-comparison.md b/docs/python-runner/basthon-comparison.md
+index a9772e9665ca3e2b022a4fb7103b1708058e690e..871f8d86fe3248a636739d3e8d2cbaa6467970aa 100644
+--- a/docs/python-runner/basthon-comparison.md
++++ b/docs/python-runner/basthon-comparison.md
+@@ -2,7 +2,7 @@
+ 
+ ## 1. Purpose
+ 
+-The objective of Milestone M10 is to demonstrate whether the browser-integrated Python runner built across milestones M1–M9 can functionally replace the previously used external **Basthon workflow** for visualizing upper and lower Riemann sums (*Ober- und Untersummen*) of a definite integral.
++The objective of Milestone M10 is to demonstrate whether the browser-integrated Python runner built across milestones M1–M9 can functionally replace the previously used external **Basthon workflow** for visualizing upper and lower Riemann sums (_Ober- und Untersummen_) of a definite integral.
+ 
+ Historically, users in AIS.chat followed an external link to Basthon, switched browser tabs, executed Python code in an external notebook/console interface, and viewed Matplotlib plots outside AIS.chat. Milestone M10 verifies whether this workflow can now be executed directly within the native AIS.chat conversation interface using client-side WebAssembly (Pyodide), NumPy, and Matplotlib.
+ 
+@@ -12,12 +12,14 @@ Historically, users in AIS.chat followed an external link to Basthon, switched b
+ 
+ > [!IMPORTANT]
+ > **Reference Status:**
++>
+ > - **Original Benedikt Python Code:** NOT AVAILABLE in the repository, git history, or local project files.
+ > - **Original Basthon Link:** NOT AVAILABLE in the repository or project files.
+ >
+ > Consequently, this milestone **does not** claim to have reproduced Benedikt's historical demonstration verbatim or to have compared numerical values and plot layouts against an inaccessible original.
+ >
+-> Instead, a strictly labeled **technical replacement test** (*technischer Ersatztest*) was designed and executed. It exercises the exact technical capabilities required by the known use case:
++> Instead, a strictly labeled **technical replacement test** (_technischer Ersatztest_) was designed and executed. It exercises the exact technical capabilities required by the known use case:
++>
+ > 1. `import numpy as np`
+ > 2. `import matplotlib.pyplot as plt`
+ > 3. `from matplotlib.patches import Rectangle`
+@@ -55,6 +57,7 @@ Matplotlib plot renders inside the external Basthon tab
+ ```
+ 
+ Key characteristics of this previous workflow:
++
+ - **Application switch:** The user is forced to leave the AIS.chat tab or open an external window.
+ - **Context detachment:** The resulting plot and calculation results remain separated from the chat conversation.
+ - **External dependency:** Relies on third-party web hosting, external asset delivery, and Basthon-specific kernel lifecycles.
+@@ -126,15 +129,17 @@ plt.show()
+ ## 5. Mathematical Example
+ 
+ The technical test evaluates a standard continuous, strictly monotonically increasing function on a compact interval:
++
+ - **Function:** $f(x) = x^2$
+ - **Interval:** $[a, b] = [0.0, 2.0]$
+ - **Subintervals:** $n = 4$, with step size $\Delta x = \frac{2.0 - 0.0}{4} = 0.5$
+ - **Partition points:** $x_0 = 0.0, x_1 = 0.5, x_2 = 1.0, x_3 = 1.5, x_4 = 2.0$
+ 
+ Because $f$ is strictly increasing on $[0, 2]$:
+-- The minimum on each subinterval $[x_i, x_{i+1}]$ is attained at the left boundary $x_i$, yielding the lower Riemann sum (*Untersumme*):
++
++- The minimum on each subinterval $[x_i, x_{i+1}]$ is attained at the left boundary $x_i$, yielding the lower Riemann sum (_Untersumme_):
+   $$U_4 = \sum_{i=0}^3 f(x_i) \cdot \Delta x = (0.0 + 0.25 + 1.0 + 2.25) \cdot 0.5 = 3.5 \cdot 0.5 = 1.7500$$
+-- The maximum on each subinterval $[x_i, x_{i+1}]$ is attained at the right boundary $x_{i+1}$, yielding the upper Riemann sum (*Obersumme*):
++- The maximum on each subinterval $[x_i, x_{i+1}]$ is attained at the right boundary $x_{i+1}$, yielding the upper Riemann sum (_Obersumme_):
+   $$O_4 = \sum_{i=0}^3 f(x_{i+1}) \cdot \Delta x = (0.25 + 1.0 + 2.25 + 4.0) \cdot 0.5 = 7.5 \cdot 0.5 = 3.7500$$
+ - The exact Riemann integral is:
+   $$\int_0^2 x^2 \, dx = \left[ \frac{x^3}{3} \right]_0^2 = \frac{8}{3} \approx 2.6667$$
+@@ -179,6 +184,7 @@ CodeBlock component renders:
+ ```
+ 
+ Observations during live verification:
++
+ - **No tab switch:** The user never leaves the conversation.
+ - **Immediate proximity:** Code, textual output, and plot image are co-located in the same UI component.
+ - **Zero external requests:** Runtime assets are served strictly from the local origin.
+@@ -213,17 +219,17 @@ flowchart TD
+ 
+ ## 8. Functional Capability Comparison
+ 
+-| Capability | Known Previous Basthon Workflow | Integrated AIS.chat Runner (M10) | Notes |
+-| :--- | :--- | :--- | :--- |
+-| **Execution Environment** | Client browser | Client browser (Web Worker) | Both execute locally via WebAssembly |
+-| **NumPy Support** | Required by use case | Fully supported (`numpy 2.4.6`) | Pre-bundled WebAssembly wheel |
+-| **Matplotlib Support** | Required by use case | Fully supported (`matplotlib 3.10.8`) | Headless Agg backend |
+-| **`matplotlib.patches.Rectangle`** | Required by use case | Fully supported | Verified with 8 patches across 2 axes |
+-| **Subplots Layout** | Required by use case | Fully supported | $1 \times 2$ grid verified |
+-| **Output Destination** | External web application | Inline under Python CodeBlock | Zero navigation required |
+-| **Plot Capture** | Basthon display hook | In-memory `savefig(PNG)` auto-capture | Avoids GUI event loops |
+-| **Execution Control** | Basthon UI buttons | In-codeblock Run / Stop / Timeout | 10s wall-clock timeout enforced |
+-| **Asset Origin** | External CDN / Basthon servers | Strictly same-origin (`/vendor/pyodide/...`) | Zero runtime requests to third-party CDNs |
++| Capability                         | Known Previous Basthon Workflow | Integrated AIS.chat Runner (M10)             | Notes                                     |
++| :--------------------------------- | :------------------------------ | :------------------------------------------- | :---------------------------------------- |
++| **Execution Environment**          | Client browser                  | Client browser (Web Worker)                  | Both execute locally via WebAssembly      |
++| **NumPy Support**                  | Required by use case            | Fully supported (`numpy 2.4.6`)              | Pre-bundled WebAssembly wheel             |
++| **Matplotlib Support**             | Required by use case            | Fully supported (`matplotlib 3.10.8`)        | Headless Agg backend                      |
++| **`matplotlib.patches.Rectangle`** | Required by use case            | Fully supported                              | Verified with 8 patches across 2 axes     |
++| **Subplots Layout**                | Required by use case            | Fully supported                              | $1 \times 2$ grid verified                |
++| **Output Destination**             | External web application        | Inline under Python CodeBlock                | Zero navigation required                  |
++| **Plot Capture**                   | Basthon display hook            | In-memory `savefig(PNG)` auto-capture        | Avoids GUI event loops                    |
++| **Execution Control**              | Basthon UI buttons              | In-codeblock Run / Stop / Timeout            | 10s wall-clock timeout enforced           |
++| **Asset Origin**                   | External CDN / Basthon servers  | Strictly same-origin (`/vendor/pyodide/...`) | Zero runtime requests to third-party CDNs |
+ 
+ ---
+ 
+@@ -231,14 +237,14 @@ flowchart TD
+ 
+ The replacement test was executed live across multiple test runs:
+ 
+-| Metric | Calculated Value | Mathematical Expectation | Status |
+-| :--- | :--- | :--- | :--- |
+-| **Untersumme ($U_4$)** | `1.7500` | $1.7500$ | Match ✓ |
+-| **Obersumme ($O_4$)** | `3.7500` | $3.7500$ | Match ✓ |
+-| **Exact Integral** | `2.6667` | $\frac{8}{3} \approx 2.666667$ | Match ✓ |
+-| **Order Consistency** | $U_4 < \int_0^2 f(x)dx < O_4$ | True ($1.7500 < 2.6667 < 3.7500$) | Match ✓ |
+-| **Execution Errors** | None | None | Clean ✓ |
+-| **`stderr` Warnings** | None | None | Clean ✓ |
++| Metric                 | Calculated Value              | Mathematical Expectation          | Status  |
++| :--------------------- | :---------------------------- | :-------------------------------- | :------ |
++| **Untersumme ($U_4$)** | `1.7500`                      | $1.7500$                          | Match ✓ |
++| **Obersumme ($O_4$)**  | `3.7500`                      | $3.7500$                          | Match ✓ |
++| **Exact Integral**     | `2.6667`                      | $\frac{8}{3} \approx 2.666667$    | Match ✓ |
++| **Order Consistency**  | $U_4 < \int_0^2 f(x)dx < O_4$ | True ($1.7500 < 2.6667 < 3.7500$) | Match ✓ |
++| **Execution Errors**   | None                          | None                              | Clean ✓ |
++| **`stderr` Warnings**  | None                          | None                              | Clean ✓ |
+ 
+ ---
+ 
+@@ -246,44 +252,47 @@ The replacement test was executed live across multiple test runs:
+ 
+ The generated plot output was inspected structurally and visually:
+ 
+-| Property | Value | Verification Method |
+-| :--- | :--- | :--- |
+-| **Figure Count** | `1` | Verified via auto-capture bridge |
+-| **Subplot Count** | `2` (`ax1` for Untersumme, `ax2` for Obersumme) | Visual and structural verification |
+-| **Rectangle Patches** | `8` (4 light blue patches on left, 4 salmon patches on right) | Verified in Matplotlib figure |
+-| **Function Curve Lines** | `2` (Blue curve on left, red curve on right) | Verified in Matplotlib figure |
+-| **Image Format** | `image/png` | MIME type verified |
+-| **Magic Bytes** | `89 50 4E 47 0D 0A 1A 0A` | Header byte check passed |
+-| **Dimensions** | $1000 \times 400$ pixels | Matches `figsize=(10, 4)` at 100 dpi |
+-| **DOM Attributes** | `width="1000"`, `height="400"`, `complete=true` | Verified on `<img>` element in chat DOM |
++| Property                 | Value                                                         | Verification Method                     |
++| :----------------------- | :------------------------------------------------------------ | :-------------------------------------- |
++| **Figure Count**         | `1`                                                           | Verified via auto-capture bridge        |
++| **Subplot Count**        | `2` (`ax1` for Untersumme, `ax2` for Obersumme)               | Visual and structural verification      |
++| **Rectangle Patches**    | `8` (4 light blue patches on left, 4 salmon patches on right) | Verified in Matplotlib figure           |
++| **Function Curve Lines** | `2` (Blue curve on left, red curve on right)                  | Verified in Matplotlib figure           |
++| **Image Format**         | `image/png`                                                   | MIME type verified                      |
++| **Magic Bytes**          | `89 50 4E 47 0D 0A 1A 0A`                                     | Header byte check passed                |
++| **Dimensions**           | $1000 \times 400$ pixels                                      | Matches `figsize=(10, 4)` at 100 dpi    |
++| **DOM Attributes**       | `width="1000"`, `height="400"`, `complete=true`               | Verified on `<img>` element in chat DOM |
+ 
+ ---
+ 
+ ## 11. Interaction Comparison
+ 
+-| Step | Known Previous Basthon Workflow | Integrated AIS.chat Runner (M10) |
+-| :--- | :--- | :--- |
+-| **1. View Code** | User sees link or snippet in chat | User sees formatted code in Assistant CodeBlock |
+-| **2. Initiate Run** | User clicks link, waits for external tab to load | User clicks "Python ausführen" on the code block |
+-| **3. Context Switch** | Browser switches to external tab | None; stays in conversation |
+-| **4. Execute** | User clicks "Run" in Basthon | Immediate execution upon button click |
+-| **5. View Result** | Output shown in Basthon editor | Output and plot appear directly under code block |
+-| **6. Return to Chat** | User must switch browser tabs back to AIS.chat | User is already in AIS.chat and can continue chatting |
++| Step                  | Known Previous Basthon Workflow                  | Integrated AIS.chat Runner (M10)                      |
++| :-------------------- | :----------------------------------------------- | :---------------------------------------------------- |
++| **1. View Code**      | User sees link or snippet in chat                | User sees formatted code in Assistant CodeBlock       |
++| **2. Initiate Run**   | User clicks link, waits for external tab to load | User clicks "Python ausführen" on the code block      |
++| **3. Context Switch** | Browser switches to external tab                 | None; stays in conversation                           |
++| **4. Execute**        | User clicks "Run" in Basthon                     | Immediate execution upon button click                 |
++| **5. View Result**    | Output shown in Basthon editor                   | Output and plot appear directly under code block      |
++| **6. Return to Chat** | User must switch browser tabs back to AIS.chat   | User is already in AIS.chat and can continue chatting |
+ 
+ ---
+ 
+ ## 12. Runtime and Network Model
+ 
+ ### Client-Side Execution
++
+ - Code execution occurs exclusively inside a client-side Web Worker thread running Pyodide `314.0.7` compiled to WebAssembly.
+ - No Python code, inputs, or generated plot buffers are transmitted to any backend API or external server.
+ 
+ ### Network Behavior
++
+ > [!NOTE]
+ > During the verified reference run, AIS.chat loaded Pyodide and scientific package assets (`numpy`, `matplotlib`, and all transitive wheel dependencies) exclusively from the same application origin (`http://localhost:3000/vendor/pyodide/314.0.7/`).
+ > **Zero external package CDN requests were observed.**
+ 
+ ### Security Disclaimer & Boundaries
++
+ - **Web Worker $\neq$ Security Sandbox:** The Web Worker shares the origin and security context of the host application.
+ - Untrusted user code is not executed in an isolated VM; it has access to standard Web Worker APIs (`fetch`, `CacheStorage`, `IndexedDB`).
+ - Client-side execution eliminates third-party tracking CDNs, but does not constitute an arbitrary untrusted multi-tenant security sandbox.
+@@ -295,12 +304,14 @@ The generated plot output was inspected structurally and visually:
+ The following screenshots document the verified integrated AIS.chat workflow in the production chat interface (`/d/[conversationId]`):
+ 
+ ### Screenshot 1: Assistant CodeBlock Before Execution
++
+ ![Integrated Python code block in AIS.chat before execution](images/m10/m10-ais-chat-before-run.png)
+-*Caption: Integrated Python code block in AIS.chat before execution, showing syntax highlighting and the "Python ausführen" action button.*
++_Caption: Integrated Python code block in AIS.chat before execution, showing syntax highlighting and the "Python ausführen" action button._
+ 
+ ### Screenshot 2: Assistant CodeBlock After Execution
++
+ ![Technical upper/lower-sum replacement test after local browser execution](images/m10/m10-ais-chat-after-run.png)
+-*Caption: Technical upper/lower-sum replacement test after local browser execution; stdout and Matplotlib result remain inside the conversation.*
++_Caption: Technical upper/lower-sum replacement test after local browser execution; stdout and Matplotlib result remain inside the conversation._
+ 
+ ---
+ 
+@@ -334,11 +345,11 @@ The following screenshots document the verified integrated AIS.chat workflow in
+ 
+ ## 17. M10 Definition-of-Done Assessment
+ 
+-| Dimension | Evaluation | Justification |
+-| :--- | :--- | :--- |
+-| **Technical Functional Equivalence** | **ERFÜLLT** | All required technical building blocks (`numpy`, `matplotlib.pyplot`, `patches.Rectangle`, `subplots`, `stdout`, inline PNG display) function seamlessly in the live chat. |
+-| **Exact Historical Reference Equivalence** | **NICHT VERIFIZIERBAR** | The original Benedikt code and Basthon URL were not available for comparison. |
+-| **Overall M10 Status** | **ERFÜLLT (TECHNISCH)** | Technical proof-of-concept completely demonstrated; exact historical reference fidelity remains open. |
++| Dimension                                  | Evaluation              | Justification                                                                                                                                                              |
++| :----------------------------------------- | :---------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| **Technical Functional Equivalence**       | **ERFÜLLT**             | All required technical building blocks (`numpy`, `matplotlib.pyplot`, `patches.Rectangle`, `subplots`, `stdout`, inline PNG display) function seamlessly in the live chat. |
++| **Exact Historical Reference Equivalence** | **NICHT VERIFIZIERBAR** | The original Benedikt code and Basthon URL were not available for comparison.                                                                                              |
++| **Overall M10 Status**                     | **ERFÜLLT (TECHNISCH)** | Technical proof-of-concept completely demonstrated; exact historical reference fidelity remains open.                                                                      |
+ 
+ ---
+ 
+@@ -351,9 +362,9 @@ The technical proof-of-concept is successful: the integrated AIS.chat Python run
+ ## 19. Scope Boundary to M11
+ 
+ Milestone M10 strictly concludes the functional proof-of-concept for Matplotlib and NumPy. The following capabilities are explicitly out of scope and deferred to future milestones:
++
+ - Tool calling / autonomous code execution by LLMs
+ - Collapsible code blocks / execution output clearing UX (M11)
+ - Additional data science libraries (`pandas`, `scipy`, `sympy`)
+ - Interactive or SVG plot exports
+ - File download/upload bridges
+-
+diff --git a/docs/python-runner/limitations.md b/docs/python-runner/limitations.md
+index f31d647ab076705be6290da1203f536a3eaa7cca..d955c7344fe3a621a916f062a5ba69583fa18bf7 100644
+--- a/docs/python-runner/limitations.md
++++ b/docs/python-runner/limitations.md
+@@ -75,15 +75,17 @@ Pyodide besitzt standardmäßig Zugriff auf das Modul `import js`, welches den g
+ ## 7. Ressourcen- & Output-Limits
+ 
+ ### Vorhandene Schutzmechanismen
++
+ - **Execution Timeout:** 10 Sekunden (`PYTHON_EXECUTION_TIMEOUT_MS`). Schützt zuverlässig vor Endlosschleifen (`while True: pass`).
+ - **Manueller Cancel:** Ein Klick auf „Stop“ terminiert den Worker (`worker.terminate()`) sofort.
+ 
+ ### Derzeit NICHT implementierte Limits
++
+ - **Memory Cap:** Kein explizites Heap-Limit. Begrenzung erfolgt nur durch Browser-/Wasm-Speichergrenzen (OOM führt zum Worker-Fehler und automatischem Reset).
+ - **Output-Truncation:** Keine Längenbegrenzung für `stdout` oder `stderr`. Exzessive Ausgaben können den Main Thread belasten.
+ - **Warning-Limit:** Warnungen werden unbegrenzt gesammelt.
+ - **Plot-Limits:** Keine Begrenzung der Figure-Anzahl oder Bilddimensionen/DPI.
+-- *Hinweis:* Normale mathematische Berechnungen erzeugen kleine Datenmengen; Extremfälle liegen außerhalb des Demo-Scopes.
++- _Hinweis:_ Normale mathematische Berechnungen erzeugen kleine Datenmengen; Extremfälle liegen außerhalb des Demo-Scopes.
+ 
+ ---
+ 
+@@ -108,13 +110,13 @@ Pyodide besitzt standardmäßig Zugriff auf das Modul `import js`, welches den g
+ 
+ Folgende Aussagen sind technisch fundiert und für Präsentationen vertretbar:
+ 
+-- *„Python executes locally in the user's browser – no Python execution server is required.“*
+-- *„Python execution runs in a dedicated Web Worker to keep heavy calculations off the UI thread.“*
+-- *„NumPy and Matplotlib are delivered as locally vendored static assets; no packages are fetched from external package repositories at runtime.“*
+-- *„Long-running executions and infinite loops are bounded by a 10-second timeout and can be cancelled manually at any time.“*
+-- *„Python runs in a virtual WebAssembly environment and cannot access the user's host filesystem.“*
+-- *„Each execution receives fresh global variables, and Matplotlib figure states are reset between runs.“*
+-- *„Matplotlib plots are rendered directly into the chat conversation.“*
++- _„Python executes locally in the user's browser – no Python execution server is required.“_
++- _„Python execution runs in a dedicated Web Worker to keep heavy calculations off the UI thread.“_
++- _„NumPy and Matplotlib are delivered as locally vendored static assets; no packages are fetched from external package repositories at runtime.“_
++- _„Long-running executions and infinite loops are bounded by a 10-second timeout and can be cancelled manually at any time.“_
++- _„Python runs in a virtual WebAssembly environment and cannot access the user's host filesystem.“_
++- _„Each execution receives fresh global variables, and Matplotlib figure states are reset between runs.“_
++- _„Matplotlib plots are rendered directly into the chat conversation.“_
+ 
+ ---
+ 
+@@ -122,12 +124,12 @@ Folgende Aussagen sind technisch fundiert und für Präsentationen vertretbar:
+ 
+ Folgende Aussagen sind sachlich unzutreffend und dürfen **nicht** getroffen werden:
+ 
+-- ❌ *„The runner is a secure sandbox for arbitrary hostile code.“*
+-- ❌ *„Python cannot access the network under any circumstances.“*
+-- ❌ *„Every execution starts a completely new, clean Python runtime from scratch.“*
+-- ❌ *„The runner enforces strict memory and array quotas.“*
+-- ❌ *„Python has no access to browser APIs.“*
+-- ❌ *„The Python runner is an autonomous LLM tool.“*
++- ❌ _„The runner is a secure sandbox for arbitrary hostile code.“_
++- ❌ _„Python cannot access the network under any circumstances.“_
++- ❌ _„Every execution starts a completely new, clean Python runtime from scratch.“_
++- ❌ _„The runner enforces strict memory and array quotas.“_
++- ❌ _„Python has no access to browser APIs.“_
++- ❌ _„The Python runner is an autonomous LLM tool.“_
+ 
+ ---
+ 
+@@ -140,6 +142,7 @@ Der AIS.chat Local Python Runner ist ein kontrollierter mathematischer Browser-R
+ ## 12. Post-Demo Hardening Candidates (Ausblick)
+ 
+ Für zukünftige Produktions- oder Multi-User-Ausbaustufen können folgende Härtungsschritte evaluiert werden:
++
+ 1. **Network / JS-Bridge:** Direkten Netzwerkzugriff aus dem Python-Worker bei Bedarf technisch einschränken, z. B. durch kontrollierte Worker-APIs bzw. eine explizite Netzwerk-Policy. Eine restriktivere Content-Security-Policy kann ergänzend Cross-Origin-Verbindungen begrenzen, verhindert aber nicht automatisch Same-Origin-Requests.
+ 2. **Output Truncation:** Begrenzung von `stdout` und `stderr` auf ein festes Zeichenkontingent (z. B. max. 64 KB).
+ 3. **Plot-Caps:** Beschränkung auf maximal 5 Figures pro Ausführung und Obergrenzen für Pixel-Dimensionen.
+@@ -151,6 +154,7 @@ Für zukünftige Produktions- oder Multi-User-Ausbaustufen können folgende Här
+ ## 13. Zukünftige Relevanz für PDF & Animationen
+ 
+ Bei der späteren Implementierung von PDF-Dateiausgaben und Matplotlib-Animationen sind die Erkenntnisse dieses Audits zu beachten:
++
+ - **Binäre Nutzlasten:** Plots werden bereits als `Uint8Array` übertragen. Für vielteilige Animationen oder PDFs sollte Zero-Copy Transfer (`postMessage(..., [buffer])`) evaluiert werden, um Speicherduplikation zu vermeiden.
+ - **Object URL Lifecycle:** Das existierende Muster in `code-block.tsx` (`createObjectURL` mit `useEffect`-Cleanup) ist stabil und dient als Vorlage für PDF-Download-Links.
+ - **Frame- & Speicherlimits:** Animationen erfordern strikte Begrenzungen von Framerate und Auflösung, um Worker-OOMs zu verhindern.

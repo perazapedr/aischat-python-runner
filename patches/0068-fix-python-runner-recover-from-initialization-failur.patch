@@ -1,0 +1,148 @@
+From 41dca1394117d652eb097bde9218565c8a9382d5 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 7 Oct 2026 23:16:25 +0200
+Subject: fix(python-runner): recover from initialization failure
+
+
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+index 1eadf8ee3d8e31199e30b04b65fc92f932fd0e3a..34e33d447c87f432eaae8012571e745723da2fb1 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+@@ -105,6 +105,119 @@ async function initializeClient(client: PythonWorkerClient, worker: MockWorker)
+ }
+ 
+ describe('PythonWorkerClient', () => {
++  it.each([1, 2])(
++    'retires failed initialization for %i caller(s) and recovers only on the next explicit run',
++    async (callerCount) => {
++      const firstWorker = new MockWorker();
++      const secondWorker = new MockWorker();
++      const factory = vi.fn().mockReturnValueOnce(firstWorker).mockReturnValueOnce(secondWorker);
++      const client = new PythonWorkerClient(factory);
++
++      const executions = Array.from({ length: callerCount }, () => client.executePython('first'));
++      const settledExecutions = Promise.allSettled(executions);
++      expect(firstWorker.messages).toHaveLength(1);
++      const initialization = getMessage(firstWorker, 0);
++      expect(initialization.type).toBe('initialize');
++      firstWorker.respond({
++        type: 'error',
++        id: initialization.id,
++        error: { kind: 'runtime', message: 'Failed to fetch dynamically imported module' },
++      });
++
++      expect(await settledExecutions).toEqual(
++        Array.from({ length: callerCount }, () => ({
++          status: 'rejected',
++          reason: new Error('Failed to fetch dynamically imported module'),
++        })),
++      );
++      expect(firstWorker.terminate).toHaveBeenCalledOnce();
++      expect(firstWorker.messages).toHaveLength(1);
++      expect(factory).toHaveBeenCalledOnce();
++      client.cancelCurrentExecution();
++      expect(firstWorker.terminate).toHaveBeenCalledOnce();
++
++      const recovery = client.executePython('recovered');
++      expect(factory).toHaveBeenCalledTimes(2);
++      expect(factory.mock.results[1]?.value).not.toBe(factory.mock.results[0]?.value);
++      const nextInitialization = getMessage(secondWorker, 0);
++      expect(nextInitialization.type).toBe('initialize');
++      expect(nextInitialization.id).not.toBe(initialization.id);
++
++      firstWorker.respond({ type: 'initialized', id: initialization.id });
++      firstWorker.fail('late worker error');
++      firstWorker.failMessage();
++      await flushMicrotasks();
++      expect(secondWorker.messages).toHaveLength(1);
++      expect(secondWorker.terminate).not.toHaveBeenCalled();
++
++      secondWorker.respond({ type: 'initialized', id: nextInitialization.id });
++      await flushMicrotasks();
++      const request = getMessage(secondWorker, 1);
++      expect(request).toMatchObject({ type: 'execute', code: 'recovered' });
++      secondWorker.respond({ type: 'result', id: request.id, result: SUCCESS_RESULT });
++      await expect(recovery).resolves.toEqual(SUCCESS_RESULT);
++      expect(firstWorker.terminate).toHaveBeenCalledOnce();
++      expect(secondWorker.terminate).not.toHaveBeenCalled();
++    },
++  );
++
++  it('does not reset a replacement worker when an earlier initialization rejection settles', async () => {
++    const firstWorker = new MockWorker();
++    const secondWorker = new MockWorker();
++    const factory = vi.fn().mockReturnValueOnce(firstWorker).mockReturnValueOnce(secondWorker);
++    const client = new PythonWorkerClient(factory);
++    const first = client.executePython('first');
++    const firstFailure = expect(first).rejects.toThrow('initialization worker crashed');
++
++    firstWorker.fail('initialization worker crashed');
++    const recovery = client.executePython('recovered');
++    await firstFailure;
++    expect(firstWorker.terminate).toHaveBeenCalledOnce();
++    expect(secondWorker.terminate).not.toHaveBeenCalled();
++    const recoveryInitialization = client.loadPythonRuntime();
++    expect(secondWorker.messages).toHaveLength(1);
++
++    secondWorker.respond({ type: 'initialized', id: getMessage(secondWorker, 0).id });
++    await recoveryInitialization;
++    await flushMicrotasks();
++    secondWorker.respond({
++      type: 'result',
++      id: getMessage(secondWorker, 1).id,
++      result: SUCCESS_RESULT,
++    });
++    await expect(recovery).resolves.toEqual(SUCCESS_RESULT);
++    expect(factory).toHaveBeenCalledTimes(2);
++    expect(secondWorker.messages.filter(({ type }) => type === 'initialize')).toHaveLength(1);
++  });
++
++  it.each(['python', 'runtime'] as const)(
++    'reuses the initialized worker after a structured %s execution error',
++    async (kind) => {
++      const { client, factory, worker } = createClient();
++      await initializeClient(client, worker);
++      const error =
++        kind === 'python'
++          ? { kind, type: 'ValueError', message: 'example', traceback: 'ValueError: example' }
++          : { kind, message: 'Package fetch failed' };
++      const failed = client.executePython('failing code');
++      await flushMicrotasks();
++      worker.respond({
++        type: 'result',
++        id: getMessage(worker, 1).id,
++        result: { ...SUCCESS_RESULT, status: 'error', error },
++      });
++      await expect(failed).resolves.toMatchObject({ status: 'error', error });
++
++      const recovery = client.executePython('recovered');
++      await flushMicrotasks();
++      worker.respond({ type: 'result', id: getMessage(worker, 2).id, result: SUCCESS_RESULT });
++      await expect(recovery).resolves.toEqual(SUCCESS_RESULT);
++      expect(factory).toHaveBeenCalledOnce();
++      expect(worker.terminate).not.toHaveBeenCalled();
++      expect(worker.messages.filter(({ type }) => type === 'initialize')).toHaveLength(1);
++    },
++  );
++
+   // Test 1 – Success Regression
+   it('sends an execute request with the Python source and a unique request id', async () => {
+     const { client, worker } = createClient();
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+index 126d4fe862effce5e1e913e92abab1ddd1fe37b4..2ed7fc7f01583e6bbee6f44b6ac9e885b05f46ed 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+@@ -101,8 +101,11 @@ export class PythonWorkerClient {
+       throw new Error('Python worker returned an unexpected initialization response.');
+     });
+ 
+-    return this.initializationPromise.catch((error) => {
+-      this.initializationPromise = undefined;
++    const initializationPromise = this.initializationPromise;
++    return initializationPromise.catch((error) => {
++      if (this.initializationPromise === initializationPromise) {
++        this.terminateAndResetWorker();
++      }
+       throw error;
+     });
+   }

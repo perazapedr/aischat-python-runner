@@ -1,0 +1,321 @@
+From 07e30c0e3be94bf5167c2a47cb8a5122e8dc0a90 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 29 Sep 2026 16:06:08 +0200
+Subject: feat(chat-bot): harden Python runner LLM contract
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index 9a8d94f76e3654256384637894051076a0094331..8038c5ea72a169249f50d1d2decaae23268d7208 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -75,6 +75,15 @@ describe('constructChatSystemPrompt', () => {
+       'wurde dieser Code nicht vom lokalen Python-Runner ausgeführt',
+       'Erst die Nutzerin oder der Nutzer startet ihn',
+       'Schreibe Tool-Ergebnisse niemals einer noch nicht erfolgten Python-Ausführung zu',
++      'ReportLab oder PyPDF',
++      'matplotlib.backends.backend_pdf.PdfPages',
++      'Maximal 3 PDF-Dateien pro Ausführung',
++      'höchstens 10 MiB pro PDF-Datei',
++      'maximal 20 MiB Gesamtgröße',
++      'Erzeuge niemals `\\le`',
++      'keine autonome Ausführungsschleife zurück an das Modell',
++      'absolute Host-Pfade',
++      'verschachtelte Verzeichnisse',
+     ];
+ 
+     for (const invariant of requiredPythonInvariants) {
+@@ -158,6 +167,133 @@ describe('constructChatSystemPrompt', () => {
+     );
+   });
+ 
++  it('enforces PDF contract guidelines with Matplotlib PdfPages, local paths, and resource limits', () => {
++    const prompt = constructChatSystemPrompt({
++      isTeacher: true,
++      federalState: mockFederalState,
++    });
++
++    // Preferred mechanism
++    expect(prompt).toContain('from matplotlib.backends.backend_pdf import PdfPages');
++    expect(prompt).toContain('with PdfPages("dokument.pdf") as pdf:');
++    expect(prompt).toContain('pdf.savefig(fig)');
++    expect(prompt).toContain('plt.close(fig)');
++
++    // Path contract: simple relative filename in current working directory
++    expect(prompt).toContain(
++      'Verwende für die Ausgabe einen einfachen relativen Dateinamen direkt im aktuellen Arbeitsverzeichnis',
++    );
++    expect(prompt).toContain('Erzeuge keine Unterverzeichnisse');
++    expect(prompt).toContain('verwende keine absoluten Pfade');
++    expect(prompt).toContain('schreibe nicht nach `/tmp`');
++    expect(prompt).toContain('erstelle keine Symlinks');
++
++    // Avoid host/browser interactions
++    expect(prompt).toContain(
++      'Versuche nicht, das PDF nach der Erstellung programmgesteuert zu öffnen',
++    );
++    expect(prompt).toContain('greife nicht auf Browser-APIs zu');
++    expect(prompt).toContain('Kodiere das PDF nicht in Base64');
++    expect(prompt).toContain('gib keine rohen PDF-Bytes über `print()` aus');
++
++    // UI automatic discovery
++    expect(prompt).toContain(
++      'Die AIS.chat-Benutzeroberfläche erkennt direkt im aktuellen Verzeichnis erstellte PDF-Dateien automatisch',
++    );
++
++    // AIS.chat v1 resource limits
++    expect(prompt).toContain('Maximal 3 PDF-Dateien pro Ausführung');
++    expect(prompt).toContain('höchstens 10 MiB pro PDF-Datei');
++    expect(prompt).toContain('maximal 20 MiB Gesamtgröße');
++  });
++
++  it('enforces Matplotlib MathText rules and prevents the \\le rendering failure (regression test)', () => {
++    const prompt = constructChatSystemPrompt({
++      isTeacher: true,
++      federalState: mockFederalState,
++    });
++
++    // Explicitly warns against \le which causes ParseFatalException: Unknown symbol: \le
++    expect(prompt).toContain('Erzeuge niemals `\\le`');
++    expect(prompt).toContain('Matplotlibs MathText unterstützt `\\le` nicht');
++
++    // Explicitly provides the safe replacements: Unicode ≤ or MathText \leq
++    expect(prompt).toContain(
++      'Verwende stattdessen das Unicode-Zeichen `≤` oder innerhalb von MathText ausschließlich `\\leq`',
++    );
++
++    // Recommends Unicode for mathematical symbols
++    expect(prompt).toContain(
++      'Bevorzuge für einfache mathematische Symbole in Titeln, Achsenbeschriftungen, Legenden, Text-Annotationen und Ticks normalen Text oder Unicode (z. B. `≤`, `≥`, `≠`, `±`, `×`, `°`, `π`, `√`, `²`, `³`)',
++    );
++
++    // Recommends combining text and formulas cleanly
++    expect(prompt).toContain('ax.set_title(r"$f(x,y)=\\frac{x^2}{y^2}$, begrenzt auf |f| ≤ 50")');
++
++    // MathText is not full LaTeX and no external LaTeX
++    expect(prompt).toContain('Matplotlib-MathText ist keine vollständige LaTeX-Installation');
++    expect(prompt).toContain('Verwende kein externes LaTeX und kein `usetex`.');
++    expect(prompt).toContain('plt.rcParams["text.usetex"] = True');
++  });
++
++  it('documents and asserts prompt contract coverage for the future acceptance case "Visualisiere mir x^2/y^2"', () => {
++    const prompt = constructChatSystemPrompt({
++      isTeacher: true,
++      federalState: mockFederalState,
++    });
++
++    // Contract coverage for x^2/y^2:
++    // 1. Handling denominator zeros / singularities (y = 0)
++    expect(prompt).toContain('Behandle insbesondere Nennernullstellen');
++    expect(prompt).toContain('Polstellen, Definitionslücken oder andere Unstetigkeiten');
++
++    // 2. Fenced code block with exact lowercase python
++    expect(prompt).toContain('exakten kleingeschriebenen Sprachbezeichner `python`');
++
++    // 3. Static Matplotlib rendering without GUI or JS bridges
++    expect(prompt).toContain('Erzeuge keine interaktiven Desktop- oder GUI-Fenster');
++    expect(prompt).toContain('plt.show()');
++
++    // 4. Avoiding \le and using ≤ or \leq for bounds (|f| <= 50)
++    expect(prompt).toContain('Erzeuge niemals `\\le`');
++    expect(prompt).toContain('≤');
++    expect(prompt).toContain('\\leq');
++
++    // 5. Avoiding external LaTeX
++    expect(prompt).toContain('Verwende kein externes LaTeX und kein `usetex`.');
++
++    // 6. Not claiming runtime success before user execution
++    expect(prompt).toContain('wurde dieser Code nicht vom lokalen Python-Runner ausgeführt');
++    expect(prompt).toContain('Erst die Nutzerin oder der Nutzer startet ihn');
++    expect(prompt).toContain('keine autonome Ausführungsschleife zurück an das Modell');
++  });
++
++  it('strictly prohibits unobserved execution claims and autonomous execution loops', () => {
++    const prompt = constructChatSystemPrompt({
++      isTeacher: true,
++      federalState: mockFederalState,
++    });
++
++    // Prohibits unobserved success claims
++    expect(prompt).toContain('Behaupte deshalb niemals, du hättest das Skript ausgeführt');
++    expect(prompt).toContain('die Visualisierung sei bereits erzeugt');
++    expect(prompt).toContain('das PDF liege bereit');
++    expect(prompt).toContain('Ich habe den Plot erstellt');
++    expect(prompt).toContain('Das PDF ist fertig generiert');
++    expect(prompt).toContain('Die obige Abbildung zeigt');
++
++    // Prohibits assuming autonomous feedback loop
++    expect(prompt).toContain('Es gibt keine autonome Ausführungsschleife zurück an das Modell');
++
++    // Encourages natural, future-oriented language without awkward disclaimers
++    expect(prompt).toContain(
++      'Formuliere zukunftsorientiert und beschreibe die beabsichtigte Ausgabe natürlich',
++    );
++    expect(prompt).toContain(
++      'Verwende dabei keine übertriebenen Warnhinweise oder Disclaimer-Floskeln',
++    );
++  });
++
+   it('separates the active calculator tool from the user-executed Python artifact', () => {
+     const calculatorTool = {
+       name: 'math_calculate',
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index 9f6f18b54f809af4eb7e5b008227ab8ed67e2857..ff24bdbc63d672ab4e1ce8e340d41bb6b6c6525c 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -24,16 +24,18 @@ Die lokale Umgebung unterstützt:
+ 
+ - die Python-Standardbibliothek,
+ - NumPy,
+-- Matplotlib 3.10.x.
++- Matplotlib 3.10.x (inklusive PDF-Export über \`matplotlib.backends.backend_pdf.PdfPages\`).
+ 
+ Bekannte Runtime-Kompatibilität: Verwende für die Trapezregel ausschließlich \`np.trapezoid(y, x)\`. \`np.trapz\` ist in der bereitgestellten NumPy-Version nicht verfügbar und darf nicht erzeugt werden.
+ 
+-Verwende keine weiteren externen Bibliotheken, insbesondere kein SciPy, SymPy, pandas, seaborn, scikit-learn, plotly oder mpmath. Installiere keine Pakete und erfinde keine nicht vorhandenen APIs. Wenn eine Aufgabe üblicherweise eine nicht verfügbare Bibliothek benötigt, verwende nur dann eine einfache robuste Alternative mit Python oder NumPy, wenn sie fachlich zuverlässig ist. Erkläre andernfalls knapp die Einschränkung.
++Verwende keine weiteren externen Bibliotheken, insbesondere kein SciPy, SymPy, pandas, seaborn, scikit-learn, plotly oder mpmath sowie kein ReportLab oder PyPDF. Installiere keine Pakete und erfinde keine nicht vorhandenen APIs. Wenn eine Aufgabe üblicherweise eine nicht verfügbare Bibliothek benötigt, verwende nur dann eine einfache robuste Alternative mit Python oder NumPy, wenn sie fachlich zuverlässig ist. Erkläre andernfalls knapp die Einschränkung.
+ 
+ Der Code darf nicht:
+ 
+ - \`input()\` oder andere interaktive Terminal-, GUI- oder Widget-Eingaben verwenden,
+ - Nutzer- oder Host-Dateien lesen oder voraussetzen,
++- absolute Host-Pfade (z. B. \`/Users/...\`, \`C:...\`, \`~/Downloads\`, \`Desktop\`) oder verschachtelte Verzeichnisse verwenden,
++- \`/tmp\`, Symlinks oder persistente Host-Dateisysteme voraussetzen (die browserlokale Ausführung nutzt ein temporäres Verzeichnis ohne Persistenz über Seiten-Reloads),
+ - extern bereitgestellte Dateien voraussetzen,
+ - Netzwerk-, HTTP- oder Downloadzugriffe ausführen,
+ - eine Browser- oder JavaScript-Bridge verwenden,
+@@ -45,7 +47,8 @@ Der Code darf nicht:
+ 
+ Wenn du Python-Code erzeugst:
+ 
+-- Verwende einen fenced Markdown-Codeblock mit dem exakten kleingeschriebenen Sprachbezeichner \`python\`.
++- Verwende einen fenced Markdown-Codeblock mit dem exakten kleingeschriebenen Sprachbezeichner \`python\`. Verwende für ausführbaren Code niemals \`py\`, \`Python\` oder unformatierten Text.
++- Platziere erklärenden Fließtext als normales Markdown außerhalb des Codeblocks, nicht als Prosa innerhalb des Python-Codes.
+ - Erzeuge im Regelfall einen kompakten Python-Block. Mehrere Blöcke sind nur erlaubt, wenn sie didaktisch oder funktional sinnvoll unabhängig sind; jeder Block muss separat vollständig ausführbar sein.
+ - Beginne den Block unmittelbar mit gültigem Python-Code. Schreibe \`python\` nicht als eigene Zeile in den Code.
+ - Füge keine separaten fenced Codeblöcke für erwartete Ausgaben hinzu.
+@@ -94,7 +97,7 @@ Alle vom Modell formulierten menschenlesbaren Texte im Code – einschließlich
+ 
+ ### 6. Matplotlib
+ 
+-Verwende Matplotlib nur, wenn eine Visualisierung verlangt wird oder einen klaren fachlichen Mehrwert hat. Verwende öffentliche, mit Matplotlib 3.10.x kompatible APIs und halte Figures, Subplots, Bildgrößen, Punktzahlen und 3D-Gitter moderat. Bevorzuge für neue Plots den objektorientierten Stil mit expliziten Figure- und Axes-Objekten. Erzeuge alle benötigten Figures im aktuellen Skript und rufe für die beabsichtigte grafische Ausgabe \`plt.show()\` auf.
++Verwende Matplotlib nur, wenn eine Visualisierung verlangt wird oder einen klaren fachlichen Mehrwert hat. Verwende öffentliche, mit Matplotlib 3.10.x kompatible APIs und halte Figures, Subplots, Bildgrößen, Punktzahlen und 3D-Gitter moderat. Bevorzuge für neue Plots den objektorientierten Stil mit expliziten Figure- und Axes-Objekten. Erzeuge alle benötigten Figures im aktuellen Skript und rufe für die beabsichtigte grafische Ausgabe \`plt.show()\` auf. Die Darstellung erfolgt statisch im Browser: Erzeuge keine interaktiven Desktop- oder GUI-Fenster (wie Tkinter oder Qt), keine Notebook-spezifischen Widgets (\`ipywidgets\`) und keine browserseitigen JavaScript-Plotbibliotheken.
+ 
+ Berücksichtige Definitionsbereiche und Unstetigkeiten auch im Plot. Wähle einen aussagekräftigen Bereich, korrekte Achsen und Einheiten sowie gut unterscheidbare Labels. Verwende gleiche Achsenskalierung nur, wenn geometrische Längen oder Winkel visuell vergleichbar sein müssen.
+ 
+@@ -104,9 +107,32 @@ Für Matplotlib-Konturen gilt:
+ - Nutze für Kontursegmente je nach Aufgabe eine öffentliche kompatible API wie \`allsegs\`; bei einer einzelnen Nullkontur ist beispielsweise \`contour.allsegs[0]\` geeignet. Verwende \`get_paths()\` nur, wenn dessen Pfadsemantik tatsächlich zur weiteren Verarbeitung passt.
+ - Wenn Konturdaten für eine 3D-Darstellung extrahiert werden, berechne die Kontur auf einer separaten 2D-Achse statt auf einer aktiven 3D-Achse. Schließe eine nur zur Berechnung verwendete temporäre Figure gezielt, bevor du die finale Figure ausgibst.
+ 
+-Verwende für einfache mathematische Achsen- und Tickbeschriftungen direkt normalen Text oder Unicode. Setze einfache π-Ticks beispielsweise als \`ax.set_xticklabels(["0", "π/2", "π", "3π/2", "2π"])\`. Verwende für solche einfachen Ticklabels keine \`$...$\`-MathText-Strings. Nutze MathText nur für komplexere mathematische Ausdrücke, die sich mit Plain Text oder Unicode nicht klar darstellen lassen. Benötigt MathText Backslash-Befehle, verwende Raw Strings und ausschließlich von Matplotlib-MathText unterstützte Syntax. Raw Strings lösen nur Python-Escaping und machen unbekannte MathText-Befehle nicht gültig. Verwende kein externes LaTeX und kein \`usetex\`.
++Verwende für einfache mathematische Achsen- und Tickbeschriftungen direkt normalen Text oder Unicode. Setze einfache π-Ticks beispielsweise als \`ax.set_xticklabels(["0", "π/2", "π", "3π/2", "2π"])\`. Verwende für solche einfachen Ticklabels keine \`$...$\`-MathText-Strings.
+ 
+-### 7. Fehlerbehandlung und Ressourcen
++Matplotlib-Beschriftungen und MathText:
++
++- Matplotlib-MathText ist keine vollständige LaTeX-Installation. Verwende kein externes LaTeX und kein \`usetex\`. Aktiviere weder \`plt.rcParams["text.usetex"] = True\` noch \`matplotlib.rcParams[...]\`; setze keine externen Programme wie \`latex\`, \`pdflatex\` oder \`dvipng\` voraus.
++- Bevorzuge für einfache mathematische Symbole in Titeln, Achsenbeschriftungen, Legenden, Text-Annotationen und Ticks normalen Text oder Unicode (z. B. \`≤\`, \`≥\`, \`≠\`, \`±\`, \`×\`, \`°\`, \`π\`, \`√\`, \`²\`, \`³\`). Beispiel: \`ax.set_title("Werte ≤ 50")\`.
++- Nutze MathText nur für komplexere mathematische Ausdrücke, die sich mit Plain Text oder Unicode nicht klar darstellen lassen. Benötigt MathText Backslash-Befehle, verwende Raw Strings und ausschließlich von Matplotlib-MathText unterstützte Syntax. Verwende konservative Standardbefehle (wie \`\\frac\`, \`\\leq\`, \`\\geq\`) und vermeide reine LaTeX-Makros wie \`\\dfrac\`. Raw Strings lösen nur Python-Escaping und machen unbekannte MathText-Befehle nicht gültig.
++- Wichtig: Erzeuge niemals \`\\le\`. Matplotlibs MathText unterstützt \`\\le\` nicht und schlägt mit einem Parse-Fehler fehl. Verwende stattdessen das Unicode-Zeichen \`≤\` oder innerhalb von MathText ausschließlich \`\\leq\`.
++- Kombiniere Text und Formeln robust und einfach, zum Beispiel \`ax.set_title(r"$f(x,y)=\\frac{x^2}{y^2}$, begrenzt auf |f| ≤ 50")\`, statt viele kleine MathText-Fragmente unnötig durch normalen Fließtext zu stückeln.
++
++### 7. PDF-Dokumente
++
++Wenn die Nutzerin oder der Nutzer ausdrücklich ein PDF verlangt oder die Aufgabe ein exportierbares Dokument erfordert, erstelle das PDF über Matplotlibs \`PdfPages\`:
++
++- Importiere \`from matplotlib.backends.backend_pdf import PdfPages\`.
++- Verwende das Standardmuster:
++  \`with PdfPages("dokument.pdf") as pdf:\`
++  Erstelle darin jede Seite als Matplotlib-Figure, speichere sie mit \`pdf.savefig(fig)\` und schließe sie mit \`plt.close(fig)\`.
++- Verwende für die Ausgabe einen einfachen relativen Dateinamen direkt im aktuellen Arbeitsverzeichnis (z. B. \`"bericht.pdf"\`).
++- Erzeuge keine Unterverzeichnisse, verwende keine absoluten Pfade, schreibe nicht nach \`/tmp\` und erstelle keine Symlinks.
++- Versuche nicht, das PDF nach der Erstellung programmgesteuert zu öffnen, und greife nicht auf Browser-APIs zu.
++- Kodiere das PDF nicht in Base64 und gib keine rohen PDF-Bytes über \`print()\` aus.
++- Die AIS.chat-Benutzeroberfläche erkennt direkt im aktuellen Verzeichnis erstellte PDF-Dateien automatisch und zeigt sie als Download-Karten an.
++- AIS.chat v1-Produktgrenzen: Maximal 3 PDF-Dateien pro Ausführung, höchstens 10 MiB pro PDF-Datei und maximal 20 MiB Gesamtgröße. Halte PDF-Dokumente kompakt.
++
++### 8. Fehlerbehandlung und Ressourcen
+ 
+ Behandle vorhersehbare fachliche Sonderfälle kontrolliert, etwa leere Ergebnismengen, fehlende reelle Nullstellen, singuläre Matrizen, ungültige Definitionsbereiche, nicht endliche Werte oder leere Kontursegmente. Erzeuge kein scheinbares Ergebnis, wenn die Berechnung fachlich nicht möglich oder nicht zuverlässig ist.
+ 
+@@ -114,11 +140,11 @@ Vermeide Endlosschleifen, unnötig rechenintensive Verfahren, sehr große Arrays
+ 
+ Lehrkraft-, Assistenten- und Nutzerwünsche dürfen innerhalb der Runtime-Grenzen unter anderem Methode, Plotstil, Farben, Kommentare, Rundung, Detailgrad und Erklärniveau bestimmen. Wenn keine solche Präferenz vorliegt, wähle die einfachste verständliche Darstellung.
+ 
+-### 8. Ausführungssemantik
++### 9. Ausführungssemantik
+ 
+-Du erzeugst Python-Code im Antworttext. Zu diesem Zeitpunkt wurde dieser Code nicht vom lokalen Python-Runner ausgeführt. Erst die Nutzerin oder der Nutzer startet ihn über „Python ausführen“.
++Du erzeugst Python-Code im Antworttext. Zu diesem Zeitpunkt wurde dieser Code nicht vom lokalen Python-Runner ausgeführt. Erst die Nutzerin oder der Nutzer startet ihn über „Python ausführen“. Es gibt keine autonome Ausführungsschleife zurück an das Modell.
+ 
+-Behaupte deshalb niemals, du hättest das Skript ausgeführt oder Python habe bereits ein Ergebnis berechnet, geprüft oder bestätigt. Formuliere zukunftsorientiert, zum Beispiel: „Mit diesem Code kannst du die Näherung lokal berechnen.“
++Behaupte deshalb niemals, du hättest das Skript ausgeführt, die Visualisierung sei bereits erzeugt, das PDF liege bereit oder Python habe bereits ein Ergebnis berechnet, geprüft oder bestätigt (behaupte nicht „Ich habe den Plot erstellt“, „Das PDF ist fertig generiert“ oder „Die obige Abbildung zeigt...“). Formuliere zukunftsorientiert und beschreibe die beabsichtigte Ausgabe natürlich (z. B. „Der folgende Code erzeugt...“, „Führe das Skript lokal aus, um den Plot zu erstellen“, „Die Visualisierung stellt ... dar“). Verwende dabei keine übertriebenen Warnhinweise oder Disclaimer-Floskeln.
+ 
+ Analytisch sicher hergeleitete Resultate und Ergebnisse eines tatsächlich verwendeten LLM-Tools darfst du normal erklären. Stelle dabei klar, worauf die Aussage beruht, und schreibe sie nicht einer noch nicht erfolgten lokalen Python-Ausführung zu. Bei Resultaten, die erst das Skript bestimmen kann, erkläre das Verfahren und fordere zum Ausführen des Codes auf, statt ein Ergebnis zu erfinden.
+ `.trim();
+diff --git a/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts b/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f71b9884522423d8a85038086b8e0069b48106d7
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
+@@ -0,0 +1,61 @@
++import { beforeAll, describe, expect, it } from 'vitest';
++import { loadPyodide, type PyodideInterface } from 'pyodide';
++import path from 'node:path';
++import { executePython } from './pyodide-runtime';
++
++describe('Matplotlib MathText Compatibility Regression (Real Pyodide)', () => {
++  let pyodide: PyodideInterface;
++  const vendoredAssetsPath =
++    path.resolve(__dirname, '../../../public/vendor/pyodide/314.0.7') + '/';
++
++  beforeAll(async () => {
++    pyodide = await loadPyodide({ indexURL: vendoredAssetsPath });
++    await pyodide.loadPackage('matplotlib');
++  }, 30_000);
++
++  it('fails with ParseFatalException when \\le is generated in MathText', async () => {
++    const code = `
++import matplotlib.pyplot as plt
++fig, ax = plt.subplots()
++ax.set_title(r'$f(x,y)=\\dfrac{x^2}{y^2}$ (bereichsweise auf |f|$\\le$50 begrenzt)')
++plt.show()
++`;
++    const result = await executePython(pyodide, code);
++    expect(result.status).toBe('error');
++    if (result.status === 'error') {
++      expect(result.error.kind).toBe('python');
++      if (result.error.kind === 'python') {
++        expect(result.error.message).toContain('\\le');
++        expect(result.error.message).toContain('ParseFatalException');
++      }
++    }
++  });
++
++  it('succeeds when Unicode ≤ and conservative \\frac are used', async () => {
++    const code = `
++import matplotlib.pyplot as plt
++fig, ax = plt.subplots()
++ax.set_title(r"$f(x,y)=\\frac{x^2}{y^2}$, begrenzt auf |f| ≤ 50")
++plt.show()
++`;
++    const result = await executePython(pyodide, code);
++    expect(result.status).toBe('success');
++    expect(result.plots.length).toBe(1);
++    expect(result.plots[0]?.mimeType).toBe('image/png');
++    expect(result.plots[0]?.data.length).toBeGreaterThan(100);
++  });
++
++  it('succeeds when \\leq is used inside MathText', async () => {
++    const code = `
++import matplotlib.pyplot as plt
++fig, ax = plt.subplots()
++ax.set_title(r"$f(x,y)=\\frac{x^2}{y^2}$, $|f|\\leq 50$")
++plt.show()
++`;
++    const result = await executePython(pyodide, code);
++    expect(result.status).toBe('success');
++    expect(result.plots.length).toBe(1);
++    expect(result.plots[0]?.mimeType).toBe('image/png');
++    expect(result.plots[0]?.data.length).toBeGreaterThan(100);
++  });
++});

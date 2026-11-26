@@ -1,0 +1,1379 @@
+From 7a74da4e7ff31310a24be7d45d62ae1838a05ae4 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 6 Oct 2026 14:42:26 +0200
+Subject: feat(python-runner): add text output budgets
+
+
+diff --git a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+index 1e538dff41953ab5ae266def3d1a90d52c2c674d..ca7d4c089668354bf508c17fe09e0074f38b0e10 100644
+--- a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
++++ b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+@@ -1,6 +1,6 @@
+ import { expect, type Locator, test } from '@playwright/test';
+ import { AUTH_FILES } from '../../utils/const';
+-import { selectDifferentModel, sendMessage } from '../../utils/chat';
++import { deleteChat, selectDifferentModel, sendMessage } from '../../utils/chat';
+ 
+ test.use({ storageState: AUTH_FILES.teacher });
+ test.describe.configure({ timeout: 180_000 });
+@@ -23,6 +23,46 @@ test.describe('Python runner product path', () => {
+     await expect(page.getByTestId('main-menu-item-model-dropdown')).toContainText(MOCK_LLM_MODEL);
+   });
+ 
++  test('visibly truncates production-budget stdout and runs a subsequent block successfully', async ({
++    page,
++  }, testInfo) => {
++    const markdown = `\`\`\`python
++print("BUDGET_HEAD")
++print("x" * 270000)
++print("BUDGET_TAIL")
++\`\`\`
++
++\`\`\`python
++print("AFTER_BUDGET_RECOVERED")
++\`\`\``;
++    await sendMessage(page, markdown);
++    const message = page.getByLabel('assistant message 1');
++    const first = pythonBlockContaining(message, 'BUDGET_HEAD');
++    const second = pythonBlockContaining(message, 'AFTER_BUDGET_RECOVERED');
++    await first.getByTestId('run-python-code').click();
++    await expect(first.getByTestId('python-stdout-truncated')).toContainText('wurde gekürzt', {
++      timeout: 60_000,
++    });
++    const output = first.getByTestId('python-code-output').locator('pre');
++    await expect(output).toContainText('BUDGET_HEAD');
++    await expect(output).toContainText('BUDGET_TAIL');
++    expect(
++      await output.evaluate((el) => new TextEncoder().encode(el.textContent ?? '').length),
++    ).toBeLessThanOrEqual(262144);
++    await second.getByTestId('run-python-code').click();
++    await expect(second.getByTestId('python-code-output')).toContainText('AFTER_BUDGET_RECOVERED');
++    await expect(second.getByTestId('python-stdout-truncated')).toHaveCount(0);
++    await expect(first.getByTestId('python-stdout-truncated')).toBeVisible();
++    await first.getByTestId('python-stdout-truncated').scrollIntoViewIfNeeded();
++    await page.screenshot({ path: testInfo.outputPath('text-budget-notice.png') });
++    await testInfo.attach('text-budget-notice', {
++      path: testInfo.outputPath('text-budget-notice.png'),
++      contentType: 'image/png',
++    });
++    const conversationId = new URL(page.url()).pathname.split('/').at(-1);
++    if (conversationId) await deleteChat(page, conversationId);
++  });
++
+   test('renders and independently executes multiple assistant Python blocks', async ({
+     page,
+   }, testInfo) => {
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index a168adfd06c22796f697790a6966fe8d8c8285d9..6532eb8d41bf46ebb51ea1a57216e5bf9d8d4d6d 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -53,6 +53,11 @@
+     }
+   },
+   "python-code-block": {
++    "stdout-truncated": "تم اختصار المخرجات (stdout). تم الاحتفاظ بالبداية والنهاية.",
++    "stderr-truncated": "تم اختصار المخرجات التشخيصية (stderr). تم الاحتفاظ بالبداية والنهاية.",
++    "warnings-omitted": "لم يتم عرض بعض التحذيرات الإضافية (العدد: {count}).",
++    "warnings-truncated": "تم اختصار نص التحذير.",
++    "error-diagnostic-truncated": "تم اختصار رسالة الخطأ أو تتبع الاستدعاءات. تم الاحتفاظ بالبداية والنهاية حيثما أمكن.",
+     "show-code": "إظهار الكود",
+     "hide-code": "إخفاء الكود",
+     "run": "تشغيل Python",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 6b5f847ee54cad894f5c333682a47d7199b3d863..207955a4205eb220b6af4fc2f62d06a766aba2ef 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -861,6 +861,11 @@
+     }
+   },
+   "python-code-block": {
++    "stdout-truncated": "Die Ausgabe (stdout) wurde gekürzt. Anfang und Ende bleiben erhalten.",
++    "stderr-truncated": "Die Diagnoseausgabe (stderr) wurde gekürzt. Anfang und Ende bleiben erhalten.",
++    "warnings-omitted": "{count, plural, one {# weitere Warnung wurde nicht angezeigt.} other {# weitere Warnungen wurden nicht angezeigt.}}",
++    "warnings-truncated": "Warnungstext wurde gekürzt.",
++    "error-diagnostic-truncated": "Die Fehlermeldung oder der Traceback wurde gekürzt. Anfang und Ende bleiben nach Möglichkeit erhalten.",
+     "show-code": "Code anzeigen",
+     "hide-code": "Code ausblenden",
+     "run": "Python ausführen",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index 568f7f2fa1cb1cb0e068c4bb1add1bb64992ba74..13580408814646ab6c69cc8f299c0e94c493451f 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -53,6 +53,11 @@
+     }
+   },
+   "python-code-block": {
++    "stdout-truncated": "Output (stdout) was shortened. The beginning and end are retained.",
++    "stderr-truncated": "Diagnostic output (stderr) was shortened. The beginning and end are retained.",
++    "warnings-omitted": "{count, plural, one {# additional warning was not displayed.} other {# additional warnings were not displayed.}}",
++    "warnings-truncated": "Warning text was shortened.",
++    "error-diagnostic-truncated": "The error message or traceback was shortened. The beginning and end are retained where possible.",
+     "show-code": "Show code",
+     "hide-code": "Hide code",
+     "run": "Run Python",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index fb7af82b7abf7a1d43af047023213008562e3f24..c614311f24526b998116d17ff74cc7347deea4d9 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -53,6 +53,11 @@
+     }
+   },
+   "python-code-block": {
++    "stdout-truncated": "La sortie (stdout) a été raccourcie. Le début et la fin sont conservés.",
++    "stderr-truncated": "La sortie de diagnostic (stderr) a été raccourcie. Le début et la fin sont conservés.",
++    "warnings-omitted": "{count, plural, one {# avertissement supplémentaire n’a pas été affiché.} other {# avertissements supplémentaires n’ont pas été affichés.}}",
++    "warnings-truncated": "Le texte des avertissements a été raccourci.",
++    "error-diagnostic-truncated": "Le message d’erreur ou la trace d’exécution a été raccourci. Le début et la fin sont conservés lorsque cela est possible.",
+     "show-code": "Afficher le code",
+     "hide-code": "Masquer le code",
+     "run": "Exécuter Python",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index 055cb252c6999ac210aafb7b67d098b87e660da6..b605bf7251a33dd30f38352da61e95f8620613ba 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -53,6 +53,11 @@
+     }
+   },
+   "python-code-block": {
++    "stdout-truncated": "L’output (stdout) è stato abbreviato. L’inizio e la fine sono conservati.",
++    "stderr-truncated": "L’output diagnostico (stderr) è stato abbreviato. L’inizio e la fine sono conservati.",
++    "warnings-omitted": "{count, plural, one {# ulteriore avviso non è stato visualizzato.} other {# ulteriori avvisi non sono stati visualizzati.}}",
++    "warnings-truncated": "Il testo degli avvisi è stato abbreviato.",
++    "error-diagnostic-truncated": "Il messaggio di errore o il traceback è stato abbreviato. L’inizio e la fine sono conservati quando possibile.",
+     "show-code": "Mostra codice",
+     "hide-code": "Nascondi codice",
+     "run": "Esegui Python",
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index f04ced115fc3bfb8801c0d1e6ebba961b453f2ea..e9ce19ede57f75f9148866072672f737d809e5be 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -125,6 +125,20 @@ describe('constructChatSystemPrompt', () => {
+     expect(aiCoreMessages[1]!.content).toBe('Zeige mir den Graphen von x² + 3x + 10');
+   });
+ 
++  it('describes bounded text publication without changing execution or artifact contracts', () => {
++    expect(PYTHON_RUNNER_GUIDELINES).toContain(
++      'stdout und stderr jeweils unabhängig auf 256 KiB UTF-8',
++    );
++    expect(PYTHON_RUNNER_GUIDELINES).toContain('Warnungen auf 100 Einträge und insgesamt 64 KiB');
++    expect(PYTHON_RUNNER_GUIDELINES).toContain(
++      'Fehlermeldung und Traceback zusammen auf 64 KiB UTF-8',
++    );
++    expect(PYTHON_RUNNER_GUIDELINES).toContain(
++      'Die Textkürzung beendet die Python-Ausführung nicht',
++    );
++    expect(PYTHON_RUNNER_GUIDELINES).toContain('keine Python-Speichergrenzen');
++  });
++
+   it('restricts unnecessary Python usage for trivial tasks', () => {
+     const prompt = constructChatSystemPrompt({
+       isTeacher: true,
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index 01fffb1a2b548c5a098de1a6db85835b94ae34c6..1d3545a61129bdded727da8962c28518b6d54719 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -157,6 +157,8 @@ Wenn die Nutzerin oder der Nutzer ausdrücklich ein PDF verlangt oder die Aufgab
+ 
+ Behandle vorhersehbare fachliche Sonderfälle kontrolliert, etwa leere Ergebnismengen, fehlende reelle Nullstellen, singuläre Matrizen, ungültige Definitionsbereiche, nicht endliche Werte oder leere Kontursegmente. Erzeuge kein scheinbares Ergebnis, wenn die Berechnung fachlich nicht möglich oder nicht zuverlässig ist.
+ 
++Halte Textausgaben kompakt und gib bei großen Tabellen oder Iterationen aussagekräftige Zusammenfassungen aus. Der Runner begrenzt die angezeigte Ausgabe pro Ausführung: stdout und stderr jeweils unabhängig auf 256 KiB UTF-8, Warnungen auf 100 Einträge und insgesamt 64 KiB Text einschließlich ihrer Metadaten sowie Fehlermeldung und Traceback zusammen auf 64 KiB UTF-8. Bei gekürztem Text bleiben Anfang und Ende nach Möglichkeit erhalten; Kürzungen und ausgelassene Warnungen werden angezeigt. Die Textkürzung beendet die Python-Ausführung nicht. Diese Anzeigegrenzen sind keine Python-Speichergrenzen.
++
+ Die browserlokale Ausführung besitzt ein begrenztes Zeitbudget (Timeout): Wähle moderate Problem- und Gittergrößen. Vermeide unnötig dichte Gitter, riesige Arrays, übermäßige Iterationszahlen oder rechenintensive Ausschmückungen, wenn eine kompaktere Berechnung denselben fachlichen und visuellen Erkenntnisgewinn liefert. Bevorzuge eine robuste, nachvollziehbare Näherung gegenüber unnötiger Präzision oder algorithmischer Komplexität.
+ 
+ Lehrkraft-, Assistenten- und Nutzerwünsche dürfen innerhalb der Runtime-Grenzen unter anderem Methode, Plotstil, Farben, Kommentare, Rundung, Detailgrad und Erklärniveau bestimmen. Wenn keine solche Präferenz vorliegt, wähle die einfachste verständliche Darstellung.
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index 911de6ee2ffb8d5011cf2c01ce3dbca0e052da58..e8ae2a0fe9ba76dc2e0f62f43faaa0ec4c810cfe 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -16,6 +16,7 @@ import * as pdfDownloadModule from './code-block-pdf-download';
+ vi.mock('next-intl', () => ({
+   useTranslations: () => {
+     const t = (key: string, params?: Record<string, unknown>) => {
++      if (key === 'warnings-omitted') return `warnings-omitted:${params?.count}`;
+       if (key === 'download-pdf-aria' && params?.filename) {
+         return `${params.filename} herunterladen`;
+       }
+@@ -208,6 +209,111 @@ describe('CodeBlock output UI integration', () => {
+     await act(async () => disclosureButton().click());
+   }
+ 
++  it.each(['stdout', 'stderr'] as const)(
++    'shows only the %s truncation notice for independent overflow',
++    async (stream) => {
++      await renderAndRun({
++        status: 'success',
++        stdout: 'out',
++        stderr: 'err',
++        warnings: [],
++        plots: [],
++        [`${stream}Truncated`]: true,
++      });
++      expect(container.querySelector(`[data-testid="python-${stream}-truncated"]`)).not.toBeNull();
++      const other = stream === 'stdout' ? 'stderr' : 'stdout';
++      expect(container.querySelector(`[data-testid="python-${other}-truncated"]`)).toBeNull();
++    },
++  );
++
++  it('shows distinct budget notices, preserves them through toggles, and clears them on rerun', async () => {
++    await renderAndRun({
++      status: 'error',
++      stdout: 'HEAD\n…\nTAIL',
++      stderr: 'DIAGNOSTIC_HEAD\n…\nDIAGNOSTIC_TAIL',
++      stdoutTruncated: true,
++      stderrTruncated: true,
++      warnings: [{ category: 'RuntimeWarning', message: 'bounded warning', lineNumber: 1 }],
++      warningsOmitted: 7,
++      warningsTruncated: true,
++      plots: [],
++      error: {
++        kind: 'python',
++        type: 'ValueError',
++        message: 'original message',
++        traceback: 'original traceback',
++        diagnosticTruncated: true,
++      },
++    });
++    const noticeIds = [
++      'python-stdout-truncated',
++      'python-stderr-truncated',
++      'python-warnings-omitted',
++      'python-warnings-truncated',
++      'python-error-truncated',
++    ];
++    for (const id of noticeIds)
++      expect(container.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
++    expect(container.querySelector('[data-testid="python-stdout-truncated"]')?.textContent).toBe(
++      'stdout-truncated',
++    );
++    expect(container.querySelector('[data-testid="python-stderr-truncated"]')?.textContent).toBe(
++      'stderr-truncated',
++    );
++    expect(container.querySelector('[data-testid="python-warnings-omitted"]')?.textContent).toBe(
++      'warnings-omitted:7',
++    );
++    expect(container.querySelector('[data-testid="python-code-error"]')?.textContent).toContain(
++      'ValueError: original message',
++    );
++    await act(async () => disclosureButton().click());
++    await act(async () => disclosureButton().click());
++    for (const id of noticeIds)
++      expect(container.querySelector(`[data-testid="${id}"]`)).not.toBeNull();
++    mockExecutePython.mockResolvedValueOnce({
++      status: 'success',
++      stdout: 'RECOVERED',
++      stderr: '',
++      warnings: [],
++      plots: [],
++    });
++    await clickRun();
++    await flushAnimationFrame();
++    for (const id of noticeIds) expect(container.querySelector(`[data-testid="${id}"]`)).toBeNull();
++    expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++      'RECOVERED',
++    );
++  });
++
++  it('does not infer truncation from ellipses in ordinary output', async () => {
++    await renderAndRun({
++      status: 'success',
++      stdout: 'head\n…\ntail',
++      stderr: 'diagnostic',
++      warnings: [{ category: 'UserWarning', message: 'ordinary' }],
++      plots: [],
++    });
++    expect(container.querySelector('[data-testid="python-stdout-truncated"]')).toBeNull();
++    expect(container.querySelector('[data-testid="python-stderr-truncated"]')).toBeNull();
++    expect(container.querySelector('[data-testid="python-warnings-omitted"]')).toBeNull();
++    expect(container.querySelector('[data-testid="python-warnings-truncated"]')).toBeNull();
++  });
++
++  it('shows omitted warnings even when none are retained', async () => {
++    await renderAndRun({
++      status: 'success',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      warningsOmitted: 2,
++      plots: [],
++    });
++    expect(container.querySelector('[data-testid="python-warnings-omitted"]')?.textContent).toBe(
++      'warnings-omitted:2',
++    );
++    expect(container.querySelector('[data-testid="python-code-output"]')).toBeNull();
++  });
++
+   it('starts collapsed and toggles the mounted source with accessible state and persistent focus', async () => {
+     const code = 'print("hello")';
+     await act(async () =>
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 5c5102adf90bf8c50e81b89b1b212523255a382f..2fd6b4630090809c460fa1958df48f9a58b71940 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -260,35 +260,64 @@ export default function CodeBlock({
+         <div className="border-x border-b bg-muted p-3" data-testid="python-code-output">
+           <div className="mb-2 font-medium">{t('output')}</div>
+           <pre className="overflow-auto whitespace-pre-wrap font-mono">{result.stdout}</pre>
++          {result.stdoutTruncated && (
++            <p
++              className="mt-2 text-sm text-muted-foreground"
++              role="status"
++              data-testid="python-stdout-truncated"
++            >
++              {t('stdout-truncated')}
++            </p>
++          )}
+         </div>
+       )}
+-      {isPythonExecutable && result?.warnings && result.warnings.length > 0 && (
+-        <div
+-          className="border-warning/40 bg-warning/10 border-x border-b p-3 text-foreground"
+-          data-testid="python-code-warnings"
+-        >
+-          <div className="mb-2 flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-200">
+-            <WarningIcon
+-              className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
+-              aria-hidden="true"
+-            />
+-            <span>{t('warnings')}</span>
+-          </div>
+-          <div className="flex flex-col gap-2">
+-            {result.warnings.map((warning, index) => (
+-              <div key={index} className="font-mono text-xs">
+-                <span className="font-semibold text-amber-800 dark:text-amber-300">
+-                  {warning.category}
+-                </span>
+-                {warning.lineNumber !== undefined && (
+-                  <span className="text-muted-foreground"> (line {warning.lineNumber})</span>
+-                )}
+-                : <span>{warning.message}</span>
+-              </div>
+-            ))}
++      {isPythonExecutable &&
++        result &&
++        (result.warnings.length > 0 || result.warningsOmitted || result.warningsTruncated) && (
++          <div
++            className="border-warning/40 bg-warning/10 border-x border-b p-3 text-foreground"
++            data-testid="python-code-warnings"
++          >
++            <div className="mb-2 flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-200">
++              <WarningIcon
++                className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
++                aria-hidden="true"
++              />
++              <span>{t('warnings')}</span>
++            </div>
++            {result.warningsOmitted !== undefined && (
++              <p
++                className="mb-2 text-sm text-muted-foreground"
++                role="status"
++                data-testid="python-warnings-omitted"
++              >
++                {t('warnings-omitted', { count: result.warningsOmitted })}
++              </p>
++            )}
++            {result.warningsTruncated && (
++              <p
++                className="mb-2 text-sm text-muted-foreground"
++                role="status"
++                data-testid="python-warnings-truncated"
++              >
++                {t('warnings-truncated')}
++              </p>
++            )}
++            <div className="flex flex-col gap-2">
++              {result.warnings.map((warning, index) => (
++                <div key={index} className="font-mono text-xs">
++                  <span className="font-semibold text-amber-800 dark:text-amber-300">
++                    {warning.category}
++                  </span>
++                  {warning.lineNumber !== undefined && (
++                    <span className="text-muted-foreground"> (line {warning.lineNumber})</span>
++                  )}
++                  : <span>{warning.message}</span>
++                </div>
++              ))}
++            </div>
+           </div>
+-        </div>
+-      )}
++        )}
+       {isPythonExecutable && result?.stderr && (
+         <div
+           className="border-x border-b bg-muted/60 p-3 text-foreground"
+@@ -296,6 +325,15 @@ export default function CodeBlock({
+         >
+           <div className="mb-2 font-medium text-muted-foreground">{t('stderr')}</div>
+           <pre className="overflow-auto whitespace-pre-wrap font-mono">{result.stderr}</pre>
++          {result.stderrTruncated && (
++            <p
++              className="mt-2 text-sm text-muted-foreground"
++              role="status"
++              data-testid="python-stderr-truncated"
++            >
++              {t('stderr-truncated')}
++            </p>
++          )}
+         </div>
+       )}
+       {isPythonExecutable && plotUrls.length > 0 && (
+@@ -401,6 +439,8 @@ export default function CodeBlock({
+         !result.stdout &&
+         !result.stderr &&
+         (!result.warnings || result.warnings.length === 0) &&
++        !result.warningsOmitted &&
++        !result.warningsTruncated &&
+         (!result.plots || result.plots.length === 0) &&
+         (!result.animations || result.animations.length === 0) &&
+         (!result.pdfs || result.pdfs.length === 0) && (
+@@ -424,6 +464,11 @@ export default function CodeBlock({
+               <pre className="max-h-96 overflow-auto whitespace-pre-wrap font-mono">
+                 {result.error.traceback}
+               </pre>
++              {result.error.diagnosticTruncated && (
++                <p className="mt-2 text-sm" role="status" data-testid="python-error-truncated">
++                  {t('error-diagnostic-truncated')}
++                </p>
++              )}
+             </>
+           ) : result.error.kind === 'cancelled' ? (
+             <div className="font-medium">{t('cancelled')}</div>
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 05e30803455f28b1414385ed85738c8adcc1423c..6eb04c6b9985dfb4fa870f3eca713d1868a3a207 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -76,7 +76,14 @@ function createRuntime(
+   const pendingPlots = options.mockPlots ? [...options.mockPlots] : [];
+   const currentPlots: Uint8Array[] = [];
+   const pendingWarnings = options.mockWarnings ? [...options.mockWarnings] : [];
+-  const currentWarnings: PythonWarning[] = [];
++  let recordWarning:
++    | ((
++        category: string | null,
++        message: string | null,
++        filename: string | null,
++        lineNumber: number | null,
++      ) => boolean)
++    | undefined;
+   const mockFilesMap = new Map<string, Uint8Array>();
+   const mockFileSizesMap = new Map<string, number>();
+   const mockSymlinksMap = new Map<string, string>();
+@@ -176,28 +183,24 @@ function createRuntime(
+   };
+ 
+   const emitWarning = (warning: PythonWarning) => {
+-    currentWarnings.push(warning);
++    recordWarning?.(
++      warning.category,
++      warning.message,
++      warning.filename ?? null,
++      warning.lineNumber ?? null,
++    );
+   };
+ 
+   const mockWarningBridge = {
+-    start_capture: vi.fn(() => {
+-      currentWarnings.splice(0, currentWarnings.length, ...pendingWarnings);
++    start_capture: vi.fn((callback: typeof recordWarning) => {
++      recordWarning = callback;
++      pendingWarnings.forEach(emitWarning);
+     }),
+     stop_capture: vi.fn(() => {
+-      if (options.stopCaptureError) {
+-        throw options.stopCaptureError;
+-      }
+-      return {
+-        toJs: () =>
+-          currentWarnings.map((w) => ({
+-            category: w.category,
+-            message: w.message,
+-            filename: w.filename,
+-            lineno: (w as any).lineno ?? w.lineNumber,
+-          })),
+-        destroy: vi.fn(),
+-      };
++      recordWarning = undefined;
++      if (options.stopCaptureError) throw options.stopCaptureError;
+     }),
++    destroy: vi.fn(),
+   };
+ 
+   const mockBridge = {
+@@ -283,7 +286,7 @@ function createRuntime(
+       }
+       if (typeof code === 'string' && code.includes('_ais_warning_bridge')) {
+         if (code.includes('start_capture')) {
+-          mockWarningBridge.start_capture();
++          mockWarningBridge.start_capture(undefined);
+           return undefined;
+         }
+         if (code.includes('stop_capture')) {
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index 7fed7d1ba2d3d74e19fe947b2389acf1e0902bd8..591ea8cde0b516b00f8b15a8f7b9da43c3bf6e29 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -11,6 +11,14 @@ import {
+   type PythonWarning,
+ } from './python-runtime-types';
+ 
++import {
++  BoundedStreamCapture,
++  boundUtf8Fields,
++  MAX_WARNINGS,
++  MAX_WARNING_BYTES,
++  MAX_ERROR_DIAGNOSTIC_BYTES,
++} from './python-output-budget';
++
+ let runtimePromise: Promise<PyodideInterface> | undefined;
+ let executionQueue = Promise.resolve();
+ let isMatplotlibConfigured = false;
+@@ -81,30 +89,31 @@ def _setup_ais_warning_bridge():
+         bridge = types.ModuleType("_ais_warning_bridge")
+         sys.modules["_ais_warning_bridge"] = bridge
+         bridge.active_context = None
+-        bridge.log = None
+ 
+-    def _start_warning_capture():
+-        bridge.active_context = warnings.catch_warnings(record=True)
+-        bridge.log = bridge.active_context.__enter__()
++    def _start_warning_capture(record_warning):
++        bridge.active_context = warnings.catch_warnings()
++        bridge.active_context.__enter__()
++        bridge.record_warning = record_warning
++        bridge.accepting = True
++
++        def _capture_warning(message, category, filename, lineno, file=None, line=None):
++            if bridge.record_warning is None:
++                return
++            if bridge.accepting:
++                bridge.accepting = bridge.record_warning(category.__name__, str(message), filename, lineno)
++            else:
++                bridge.record_warning(None, None, None, None)
++
++        warnings.showwarning = _capture_warning
+ 
+     def _stop_warning_capture():
+-        captured = []
+         try:
+-            if bridge.log is not None:
+-                for item in bridge.log:
+-                    captured.append({
+-                        "category": item.category.__name__,
+-                        "message": str(item.message),
+-                        "filename": item.filename,
+-                        "lineno": item.lineno,
+-                    })
+-        finally:
+             if bridge.active_context is not None:
+-                ctx = bridge.active_context
+-                bridge.active_context = None
+-                bridge.log = None
+-                ctx.__exit__(None, None, None)
+-        return captured
++                bridge.active_context.__exit__(None, None, None)
++        finally:
++            bridge.active_context = None
++            bridge.record_warning = None
++            bridge.accepting = False
+ 
+     bridge.start_capture = _start_warning_capture
+     bridge.stop_capture = _stop_warning_capture
+@@ -320,11 +329,16 @@ function getPythonExceptionMessage(runtime: PyodideInterface, fallback: string):
+ 
+ function normalizeExecutionError(runtime: PyodideInterface, error: unknown): PythonExecutionError {
+   if (error instanceof runtime.ffi.PythonError) {
++    const diagnostic = boundUtf8Fields(
++      [getPythonExceptionMessage(runtime, error.message), error.message],
++      MAX_ERROR_DIAGNOSTIC_BYTES,
++    );
+     return {
+       kind: 'python',
+       type: error.type,
+-      message: getPythonExceptionMessage(runtime, error.message),
+-      traceback: error.message,
++      message: diagnostic.values[0]!,
++      traceback: diagnostic.values[1]!,
++      ...(diagnostic.truncated ? { diagnosticTruncated: true as const } : {}),
+     };
+   }
+ 
+@@ -603,11 +617,42 @@ export async function executePython(
+   options?: ExecutePythonOptions,
+ ): Promise<PythonExecutionResult> {
+   const execution = executionQueue.then(async () => {
+-    const stdout: string[] = [];
+-    const stderr: string[] = [];
+-    const stdoutDecoder = new TextDecoder();
+-    const stderrDecoder = new TextDecoder();
+-    let warnings: PythonWarning[] = [];
++    const stdout = new BoundedStreamCapture();
++    const stderr = new BoundedStreamCapture();
++    const warnings: PythonWarning[] = [];
++    let warningBytes = 0;
++    let warningsOmitted = 0;
++    let warningsTruncated = false;
++    const recordWarning = (
++      category: string | null,
++      message: string | null,
++      filename: string | null,
++      lineNumber: number | null,
++    ): boolean => {
++      const lineBytes = lineNumber === null ? 0 : String(lineNumber).length;
++      const remaining = MAX_WARNING_BYTES - warningBytes;
++      if (category === null || warnings.length >= MAX_WARNINGS || remaining <= lineBytes) {
++        warningsOmitted++;
++        return false;
++      }
++      // Account for all string fields and decimal line metadata, excluding fixed object keys.
++      const bounded = boundUtf8Fields(
++        [category, message ?? '', filename ?? ''],
++        remaining - lineBytes,
++      );
++      const [boundedCategory, boundedMessage, boundedFilename] = bounded.values;
++      warnings.push({
++        category: boundedCategory!,
++        message: boundedMessage!,
++        ...(filename !== null ? { filename: boundedFilename! } : {}),
++        ...(lineNumber !== null ? { lineNumber } : {}),
++      });
++      warningBytes += new TextEncoder().encode(bounded.values.join('')).length + lineBytes;
++      warningsTruncated ||= bounded.truncated;
++      return (
++        !bounded.truncated && warnings.length < MAX_WARNINGS && warningBytes < MAX_WARNING_BYTES
++      );
++    };
+     let plots: PythonPlot[] = [];
+     let pdfs: PythonPdf[] = [];
+     let animations: PythonAnimation[] = [];
+@@ -640,19 +685,24 @@ export async function executePython(
+ 
+       runtime.setStdout({
+         write: (bytes) => {
+-          stdout.push(stdoutDecoder.decode(bytes, { stream: true }));
+-          return bytes.length;
++          return stdout.write(bytes);
+         },
+       });
+       runtime.setStderr({
+         write: (bytes) => {
+-          stderr.push(stderrDecoder.decode(bytes, { stream: true }));
+-          return bytes.length;
++          return stderr.write(bytes);
+         },
+       });
+ 
+-      runtime.runPython('__import__("sys").modules["_ais_warning_bridge"].start_capture()');
+-      isWarningCaptureActive = true;
++      const warningBridge = runtime.runPython(
++        '__import__("sys").modules["_ais_warning_bridge"]',
++      ) as PyProxy;
++      try {
++        warningBridge.start_capture(recordWarning);
++        isWarningCaptureActive = true;
++      } finally {
++        warningBridge.destroy();
++      }
+ 
+       executionGlobals = runtime.toPy({
+         __name__: '__main__',
+@@ -704,31 +754,10 @@ export async function executePython(
+       }
+ 
+       if (isWarningCaptureActive) {
+-        let warningsPy: PyProxy | undefined;
+         try {
+-          warningsPy = runtime.runPython(
+-            '__import__("sys").modules["_ais_warning_bridge"].stop_capture()',
+-          ) as PyProxy | undefined;
+-          if (warningsPy && typeof warningsPy.toJs === 'function') {
+-            const rawWarnings = warningsPy.toJs() as Array<{
+-              category: string;
+-              message: string;
+-              filename?: string;
+-              lineno?: number;
+-            }>;
+-            warnings = rawWarnings.map((item) => ({
+-              category: item.category,
+-              message: item.message,
+-              filename: item.filename,
+-              lineNumber: item.lineno,
+-            }));
+-          }
++          runtime.runPython('__import__("sys").modules["_ais_warning_bridge"].stop_capture()');
+         } catch (error) {
+           recordExecutionError(error);
+-        } finally {
+-          if (warningsPy && typeof warningsPy.destroy === 'function') {
+-            warningsPy.destroy();
+-          }
+         }
+       }
+ 
+@@ -769,12 +798,21 @@ export async function executePython(
+     }
+ 
+     // Keep the existing line-output presentation: omit only the final newline.
+-    const stdoutText = (stdout.join('') + stdoutDecoder.decode()).replace(/\n$/, '');
+-    const stderrText = (stderr.join('') + stderrDecoder.decode()).replace(/\n$/, '');
++    const stdoutOutput = stdout.finish();
++    const stderrOutput = stderr.finish();
++    const stdoutText = stdoutOutput.text.replace(/\n$/, '');
++    const stderrText = stderrOutput.text.replace(/\n$/, '');
++    const outputMetadata = {
++      ...(stdoutOutput.truncated ? { stdoutTruncated: true as const } : {}),
++      ...(stderrOutput.truncated ? { stderrTruncated: true as const } : {}),
++      ...(warningsOmitted > 0 ? { warningsOmitted } : {}),
++      ...(warningsTruncated ? { warningsTruncated: true as const } : {}),
++    };
+ 
+     if (executionError !== undefined) {
+       return {
+         status: 'error' as const,
++        ...outputMetadata,
+         stdout: stdoutText,
+         stderr: stderrText,
+         warnings,
+@@ -786,6 +824,7 @@ export async function executePython(
+ 
+     return {
+       status: 'success' as const,
++      ...outputMetadata,
+       stdout: stdoutText,
+       stderr: stderrText,
+       warnings,
+diff --git a/apps/chat-bot/src/services/python-runtime/python-output-budget-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/python-output-budget-runtime.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..12bee80dc9f3dfeddf51254064dab859e20a4c4e
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/python-output-budget-runtime.test.ts
+@@ -0,0 +1,289 @@
++import path from 'node:path';
++import { loadPyodide, type PyodideInterface } from 'pyodide';
++import { beforeAll, describe, expect, it } from 'vitest';
++import { executePython } from './pyodide-runtime';
++import {
++  MAX_STREAM_OUTPUT_BYTES,
++  MAX_WARNING_BYTES,
++  MAX_WARNINGS,
++  MAX_ERROR_DIAGNOSTIC_BYTES,
++} from './python-output-budget';
++import type { PythonExecutionResult } from './python-runtime-types';
++
++const bytes = (text: string) => new TextEncoder().encode(text).length;
++const warningBytes = (result: PythonExecutionResult) =>
++  result.warnings.reduce(
++    (sum, w) =>
++      sum + bytes(w.category + w.message + (w.filename ?? '')) + String(w.lineNumber ?? '').length,
++    0,
++  );
++
++describe('text publication budgets (real vendored Pyodide)', { timeout: 20_000 }, () => {
++  let runtime: PyodideInterface;
++  beforeAll(async () => {
++    runtime = await loadPyodide({
++      indexURL: path.resolve(__dirname, '../../../public/vendor/pyodide/314.0.7') + '/',
++    });
++  }, 30_000);
++
++  it.each(['stdout', 'stderr'] as const)(
++    'preserves ordinary, exact-boundary and overflowing %s',
++    async (stream) => {
++      for (const size of [
++        MAX_STREAM_OUTPUT_BYTES - 1,
++        MAX_STREAM_OUTPUT_BYTES,
++        MAX_STREAM_OUTPUT_BYTES + 1,
++      ]) {
++        const result = await executePython(
++          runtime,
++          `import sys\nn = sys.${stream}.write('H' + 'x'*${size - 2} + 'T')\nassert n == ${size}`,
++        );
++        expect(result.status).toBe('success');
++        expect(result[stream].startsWith('H')).toBe(true);
++        expect(result[stream].endsWith('T')).toBe(true);
++        expect(bytes(result[stream])).toBeLessThanOrEqual(MAX_STREAM_OUTPUT_BYTES);
++        expect(result[`${stream}Truncated`]).toBe(
++          size > MAX_STREAM_OUTPUT_BYTES ? true : undefined,
++        );
++      }
++      const next = await executePython(runtime, `import sys\nprint('NEXT',file=sys.${stream})`);
++      expect(next[stream]).toBe('NEXT');
++      expect(next[`${stream}Truncated`]).toBeUndefined();
++    },
++  );
++
++  it.each(['stdout', 'stderr'] as const)(
++    'exhausting %s does not consume the other stream budget',
++    async (stream) => {
++      const other = stream === 'stdout' ? 'stderr' : 'stdout';
++      const result = await executePython(
++        runtime,
++        `import sys\nsys.${stream}.write('x'*${MAX_STREAM_OUTPUT_BYTES + 20})\nsys.${other}.write('y'*${MAX_STREAM_OUTPUT_BYTES})`,
++      );
++      expect(result.status).toBe('success');
++      expect(result[`${stream}Truncated`]).toBe(true);
++      expect(result[`${other}Truncated`]).toBeUndefined();
++      expect(bytes(result[other])).toBe(MAX_STREAM_OUTPUT_BYTES);
++    },
++  );
++
++  it('bounds both channels in one run and continues execution after overflow and explicit flush', async () => {
++    const result = await executePython(
++      runtime,
++      `import sys\nfor stream in (sys.stdout,sys.stderr):\n    stream.write('HEAD'+'x'*${MAX_STREAM_OUTPUT_BYTES})\n    stream.flush()\n    stream.write('FINAL')`,
++    );
++    expect(result).toMatchObject({
++      status: 'success',
++      stdoutTruncated: true,
++      stderrTruncated: true,
++    });
++    for (const stream of ['stdout', 'stderr'] as const) {
++      expect(result[stream]).toMatch(/^HEAD[\s\S]*FINAL$/);
++      expect(bytes(result[stream])).toBeLessThanOrEqual(MAX_STREAM_OUTPUT_BYTES);
++    }
++    const next = await executePython(runtime, "print('one');print();print('two',end='')");
++    expect(next.stdout).toBe('one\n\ntwo');
++    expect(next.stderr).toBe('');
++    expect(next.stdoutTruncated).toBeUndefined();
++  });
++
++  it.each([1, 2] as const)(
++    'preserves split UTF-8 writes on file descriptor %i before and after overflow',
++    async (fd) => {
++      const stream = fd === 1 ? 'stdout' : 'stderr';
++      const result = await executePython(
++        runtime,
++        `import os\nos.write(${fd},b'HEAD\\n\\n')\nos.write(${fd},'😀'.encode()*70000)\nfor part in (b'\\xf0',b'\\x9f',b'\\x98',b'\\x80'):\n    os.write(${fd},part)\nos.write(${fd},b'TAIL')`,
++      );
++      expect(result[stream]).toMatch(/^HEAD\n\n[\s\S]*😀TAIL$/);
++      expect(result[stream]).not.toContain('\uFFFD');
++      expect(result[`${stream}Truncated`]).toBe(true);
++      expect(bytes(result[stream])).toBeLessThanOrEqual(MAX_STREAM_OUTPUT_BYTES);
++    },
++  );
++
++  it('preserves Python default warning suppression and simplefilter always', async () => {
++    const ordinary = await executePython(
++      runtime,
++      "import warnings\nfor _ in range(5): warnings.warn('same')",
++    );
++    expect(ordinary.warnings).toHaveLength(1);
++    expect(ordinary.warningsOmitted).toBeUndefined();
++    const always = await executePython(
++      runtime,
++      "import warnings\nwarnings.simplefilter('always')\nfor _ in range(5): warnings.warn('same')",
++    );
++    expect(always.warnings).toHaveLength(5);
++    expect(always.warnings.map((w) => w.message)).toEqual(Array(5).fill('same'));
++    expect(always.warnings[0]).toMatchObject({
++      category: 'UserWarning',
++      filename: '<exec>',
++      lineNumber: 3,
++    });
++  });
++
++  it('honors ignored and error warning filters and restores filtering after the run', async () => {
++    const ignored = await executePython(
++      runtime,
++      "import warnings\nwarnings.simplefilter('ignore')\nwarnings.warn('ignored')",
++    );
++    expect(ignored.warnings).toEqual([]);
++    const failed = await executePython(
++      runtime,
++      "import warnings\nwarnings.simplefilter('error')\nwarnings.warn('warning as error')",
++    );
++    expect(failed).toMatchObject({
++      status: 'error',
++      warnings: [],
++      error: { kind: 'python', type: 'UserWarning', message: 'warning as error' },
++    });
++    const next = await executePython(
++      runtime,
++      "import warnings\nwarnings.warn('normal after error')",
++    );
++    expect(next.status).toBe('success');
++    expect(next.warnings).toHaveLength(1);
++  });
++
++  it('does not retain Python warning objects while warnings are still being emitted', async () => {
++    const result = await executePython(
++      runtime,
++      `import warnings
++warnings.simplefilter('always')
++class TrackedWarning(UserWarning):
++    alive = 0
++    def __init__(self, message):
++        super().__init__(message)
++        TrackedWarning.alive += 1
++    def __del__(self):
++        TrackedWarning.alive -= 1
++for i in range(150):
++    warnings.warn(TrackedWarning(str(i)))
++print(TrackedWarning.alive)`,
++    );
++    expect(result.status).toBe('success');
++    expect(result.stdout).toBe('0');
++    expect(result.warnings).toHaveLength(100);
++    expect(result.warningsOmitted).toBe(50);
++  });
++
++  it.each([100, 101, 150])(
++    'retains at most 100 of %i warnings, in order, without failing',
++    async (count) => {
++      const result = await executePython(
++        runtime,
++        `import warnings\nwarnings.simplefilter('always')\nfor i in range(${count}): warnings.warn(str(i),RuntimeWarning)`,
++      );
++      expect(result.status).toBe('success');
++      expect(result.warnings).toHaveLength(MAX_WARNINGS);
++      expect(result.warnings[0]?.message).toBe('0');
++      expect(result.warnings[99]?.message).toBe('99');
++      expect(result.warningsOmitted).toBe(count > 100 ? count - 100 : undefined);
++      expect(warningBytes(result)).toBeLessThanOrEqual(MAX_WARNING_BYTES);
++    },
++  );
++
++  it('accepts exactly 64 KiB of warning text and metadata and omits the next warning', async () => {
++    const messageSize = MAX_WARNING_BYTES - bytes('RuntimeWarning' + 't.py') - 1;
++    const result = await executePython(
++      runtime,
++      `import warnings\nwarnings.simplefilter('always')\nwarnings.warn_explicit('x'*${messageSize},RuntimeWarning,'t.py',1)\nwarnings.warn('next')`,
++    );
++    expect(result.status).toBe('success');
++    expect(result.warnings).toHaveLength(1);
++    expect(warningBytes(result)).toBe(MAX_WARNING_BYTES);
++    expect(result.warningsTruncated).toBeUndefined();
++    expect(result.warningsOmitted).toBe(1);
++  });
++
++  it('bounds aggregate bytes, truncates the last retained warning, and counts further omissions', async () => {
++    const result = await executePython(
++      runtime,
++      "import warnings\nwarnings.simplefilter('always')\nfor i in range(20): warnings.warn(f'{i}:HEAD'+('ä'*4000)+'TAIL',RuntimeWarning)",
++    );
++    expect(result.status).toBe('success');
++    expect(result.warnings.length).toBeLessThan(20);
++    expect(result.warningsTruncated).toBe(true);
++    expect(result.warningsOmitted).toBe(20 - result.warnings.length);
++    expect(warningBytes(result)).toBeLessThanOrEqual(MAX_WARNING_BYTES);
++    expect(result.warnings.at(-1)?.message).toMatch(/HEAD[\s\S]*TAIL$/);
++  });
++
++  it('bounds one long warning including long filename metadata and recovers in the next run', async () => {
++    const result = await executePython(
++      runtime,
++      "import warnings\nwarnings.warn_explicit('HEAD'+'😀'*20000+'TAIL',RuntimeWarning,'file'+'ä'*40000+'.py',12345)\nwarnings.warn('omitted')",
++    );
++    expect(result.status).toBe('success');
++    expect(result.warnings).toHaveLength(1);
++    expect(result.warningsTruncated).toBe(true);
++    expect(result.warningsOmitted).toBe(1);
++    expect(result.warnings[0]?.message).toMatch(/^HEAD[\s\S]*TAIL$/);
++    expect(result.warnings[0]?.filename).toMatch(/^file[\s\S]*\.py$/);
++    expect(result.warnings[0]?.lineNumber).toBe(12345);
++    expect(warningBytes(result)).toBeLessThanOrEqual(MAX_WARNING_BYTES);
++    expect(result.warnings[0]?.message).not.toContain('\uFFFD');
++    const next = await executePython(
++      runtime,
++      "import warnings\nwarnings.warn('normal')\nprint('NEXT')",
++    );
++    expect(next.warnings.map((w) => w.message)).toEqual(['normal']);
++    expect(next.warningsOmitted).toBeUndefined();
++    expect(next.warningsTruncated).toBeUndefined();
++  });
++
++  it('preserves a normal Python error without truncation metadata', async () => {
++    const result = await executePython(runtime, "raise ValueError('ordinary')");
++    expect(result.status).toBe('error');
++    if (result.status !== 'error' || result.error.kind !== 'python')
++      throw new Error('Expected Python error');
++    expect(result.error.type).toBe('ValueError');
++    expect(result.error.message).toBe('ordinary');
++    expect(result.error.traceback).toContain('ValueError: ordinary');
++    expect(result.error.diagnosticTruncated).toBeUndefined();
++  });
++
++  it('keeps a truncated primary error when automatic plot capture raises a secondary error', async () => {
++    const result = await executePython(
++      runtime,
++      `import matplotlib.pyplot as plt
++fig,ax=plt.subplots(figsize=(2,2))
++ax.set_title(r"$x \\le 1$")
++raise RuntimeError('PRIMARY_HEAD'+'x'*70000+'PRIMARY_TAIL')`,
++    );
++    if (result.status !== 'error' || result.error.kind !== 'python')
++      throw new Error('Expected Python error');
++    expect(result.error.type).toBe('RuntimeError');
++    expect(result.error.diagnosticTruncated).toBe(true);
++    expect(result.error.message).toMatch(/^PRIMARY_HEAD[\s\S]*PRIMARY_TAIL$/);
++    expect(result.error.traceback).toContain('RuntimeError:');
++    expect(result.error.traceback).not.toContain('ParseFatalException');
++    expect(result.error.traceback).toContain('PRIMARY_TAIL');
++    expect(bytes(result.error.message + result.error.traceback)).toBeLessThanOrEqual(
++      MAX_ERROR_DIAGNOSTIC_BYTES,
++    );
++  });
++
++  it('bounds the combined long error message and traceback without changing exception identity', async () => {
++    const result = await executePython(
++      runtime,
++      "print('before');raise RuntimeError('ERROR_HEAD'+'😀'*20000+'ERROR_TAIL')",
++    );
++    expect(result).toMatchObject({ status: 'error', stdout: 'before', stderr: '' });
++    if (result.status !== 'error' || result.error.kind !== 'python')
++      throw new Error('Expected Python error');
++    expect(result.error.type).toBe('RuntimeError');
++    expect(result.error.diagnosticTruncated).toBe(true);
++    expect(result.error.message).toMatch(/^ERROR_HEAD[\s\S]*ERROR_TAIL$/);
++    expect(result.error.traceback).toMatch(/^Traceback[\s\S]*ERROR_TAIL\n$/);
++    expect(result.error.traceback).toContain('RuntimeError:');
++    expect(bytes(result.error.message + result.error.traceback)).toBeLessThanOrEqual(
++      MAX_ERROR_DIAGNOSTIC_BYTES,
++    );
++    expect(result.error.message + result.error.traceback).not.toContain('\uFFFD');
++    const clone = structuredClone(result);
++    expect(clone).toEqual(result);
++    const next = await executePython(runtime, "print('RECOVERED')");
++    expect(next).toMatchObject({ status: 'success', stdout: 'RECOVERED', warnings: [] });
++  });
++});
+diff --git a/apps/chat-bot/src/services/python-runtime/python-output-budget.test.ts b/apps/chat-bot/src/services/python-runtime/python-output-budget.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b8b1d047a9767272d949dc30d5a9197b9bc38c2
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/python-output-budget.test.ts
+@@ -0,0 +1,135 @@
++import { describe, expect, it } from 'vitest';
++import {
++  BoundedStreamCapture,
++  boundUtf8Fields,
++  MAX_STREAM_OUTPUT_BYTES,
++  MAX_ERROR_DIAGNOSTIC_BYTES,
++} from './python-output-budget';
++
++const encoder = new TextEncoder();
++const byteLength = (text: string) => encoder.encode(text).length;
++
++describe('bounded UTF-8 capture', () => {
++  it.each([0, 12, MAX_STREAM_OUTPUT_BYTES - 1, MAX_STREAM_OUTPUT_BYTES])(
++    'leaves %i bytes unchanged',
++    (size) => {
++      const capture = new BoundedStreamCapture();
++      const text = 'x'.repeat(size);
++      expect(capture.write(encoder.encode(text))).toBe(size);
++      expect(capture.finish()).toEqual({ text, truncated: false });
++    },
++  );
++
++  it('retains head and tail, including the five-byte separator inside the budget', () => {
++    const capture = new BoundedStreamCapture();
++    const text = 'BEGIN\n' + 'x'.repeat(MAX_STREAM_OUTPUT_BYTES) + '\nEND';
++    expect(capture.write(encoder.encode(text))).toBe(byteLength(text));
++    const output = capture.finish();
++    expect(output.truncated).toBe(true);
++    expect(output.text.startsWith('BEGIN\n')).toBe(true);
++    expect(output.text.endsWith('\nEND')).toBe(true);
++    expect(output.text).toContain('\n…\n');
++    expect(byteLength(output.text)).toBe(MAX_STREAM_OUTPUT_BYTES);
++  });
++
++  it('keeps fixed backing buffers through many small writes and wrapped tail updates', () => {
++    const capture = new BoundedStreamCapture();
++    const chunk = encoder.encode('0123456789'.repeat(1000));
++    for (let i = 0; i < 100; i++) capture.write(chunk);
++    capture.write(encoder.encode('FINAL'));
++    const output = capture.finish();
++    expect(output.text.startsWith('0123456789')).toBe(true);
++    expect(output.text.endsWith('FINAL')).toBe(true);
++    expect(byteLength(output.text)).toBeLessThanOrEqual(MAX_STREAM_OUTPUT_BYTES);
++    // Inspect retained storage rather than only the final publication size.
++    const storage = capture as unknown as { head: Uint8Array; tail: Uint8Array };
++    expect(storage.head.byteLength + storage.tail.byteLength).toBe(MAX_STREAM_OUTPUT_BYTES);
++  });
++
++  it('preserves every split of multibyte characters, blank lines and an unfinished write', () => {
++    const text = 'one\n\nä中😀\nTAIL';
++    const bytes = encoder.encode(text);
++    for (let split = 1; split < bytes.length; split++) {
++      const capture = new BoundedStreamCapture();
++      capture.write(bytes.subarray(0, split));
++      capture.write(bytes.subarray(split));
++      expect(capture.finish()).toEqual({ text, truncated: false });
++    }
++  });
++
++  it.each(['ä', '中', '😀'])(
++    'keeps %s whole when both retention cuts fall within a code point',
++    (character) => {
++      const capture = new BoundedStreamCapture();
++      const text = 'BEGIN' + character.repeat(MAX_STREAM_OUTPUT_BYTES) + 'END';
++      const bytes = encoder.encode(text);
++      for (let start = 0; start < bytes.length; start += 8191) {
++        capture.write(bytes.subarray(start, start + 8191));
++      }
++      const result = capture.finish();
++      expect(result.truncated).toBe(true);
++      expect(result.text).not.toContain('\uFFFD');
++      expect(result.text.startsWith('BEGIN')).toBe(true);
++      expect(result.text.endsWith('END')).toBe(true);
++      expect(byteLength(result.text)).toBeLessThanOrEqual(MAX_STREAM_OUTPUT_BYTES);
++    },
++  );
++
++  it('flushes incomplete invalid input to valid Unicode within the budget', () => {
++    const capture = new BoundedStreamCapture();
++    capture.write(new Uint8Array([0x61, 0xf0, 0x9f]));
++    expect(capture.finish()).toEqual({ text: 'a\uFFFD', truncated: false });
++  });
++});
++
++describe('diagnostic field envelopes', () => {
++  it('preserves short diagnostics exactly', () => {
++    expect(boundUtf8Fields(['value', 'traceback'], MAX_ERROR_DIAGNOSTIC_BYTES)).toEqual({
++      values: ['value', 'traceback'],
++      truncated: false,
++    });
++  });
++
++  it('preserves a short message and bounds only the long traceback at the combined boundary', () => {
++    const message = 'ValueError: original';
++    const trace =
++      'TRACE_HEAD' +
++      'x'.repeat(
++        MAX_ERROR_DIAGNOSTIC_BYTES - byteLength(message) - byteLength('TRACE_HEADTRACE_TAIL!'),
++      ) +
++      'TRACE_TAIL!';
++    expect(byteLength(message + trace)).toBe(MAX_ERROR_DIAGNOSTIC_BYTES);
++    expect(boundUtf8Fields([message, trace], MAX_ERROR_DIAGNOSTIC_BYTES)).toEqual({
++      values: [message, trace],
++      truncated: false,
++    });
++    const overflow = boundUtf8Fields([message, trace + 'x'], MAX_ERROR_DIAGNOSTIC_BYTES);
++    expect(overflow.truncated).toBe(true);
++    expect(overflow.values[0]).toBe(message);
++    expect(overflow.values[1]).toMatch(/^TRACE_HEAD[\s\S]*TRACE_TAIL!x$/);
++    expect(byteLength(overflow.values.join(''))).toBe(MAX_ERROR_DIAGNOSTIC_BYTES);
++  });
++
++  it('shares the envelope symmetrically between two long diagnostics', () => {
++    const fields = [
++      'MSG_START' + 'ä'.repeat(40_000) + 'MSG_END',
++      'TRACE_START' + '😀'.repeat(30_000) + 'TRACE_END',
++    ];
++    const result = boundUtf8Fields(fields, MAX_ERROR_DIAGNOSTIC_BYTES);
++    expect(result.truncated).toBe(true);
++    expect(result.values[0]).toMatch(/^MSG_START[\s\S]*MSG_END$/);
++    expect(result.values[1]).toMatch(/^TRACE_START[\s\S]*TRACE_END$/);
++    expect(result.values.join('')).not.toContain('\uFFFD');
++    expect(byteLength(result.values.join(''))).toBeLessThanOrEqual(MAX_ERROR_DIAGNOSTIC_BYTES);
++  });
++
++  it('gives unused space from short metadata to a long field without a separate per-item cap', () => {
++    const result = boundUtf8Fields(
++      ['RuntimeWarning', 'small.py', 'HEAD' + 'w'.repeat(80_000) + 'TAIL'],
++      65_530,
++    );
++    expect(result.values.slice(0, 2)).toEqual(['RuntimeWarning', 'small.py']);
++    expect(result.values[2]).toMatch(/^HEAD[\s\S]*TAIL$/);
++    expect(byteLength(result.values.join(''))).toBe(65_530);
++  });
++});
+diff --git a/apps/chat-bot/src/services/python-runtime/python-output-budget.ts b/apps/chat-bot/src/services/python-runtime/python-output-budget.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..84247231ff310295a54e34a25355ce634ad0f1ec
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/python-output-budget.ts
+@@ -0,0 +1,123 @@
++export const MAX_STREAM_OUTPUT_BYTES = 256 * 1024;
++export const MAX_WARNINGS = 100;
++export const MAX_WARNING_BYTES = 64 * 1024;
++export const MAX_ERROR_DIAGNOSTIC_BYTES = 64 * 1024;
++
++const encoder = new TextEncoder();
++const OMITTED_TEXT_SEPARATOR = '\n…\n';
++const separatorBytes = encoder.encode(OMITTED_TEXT_SEPARATOR).length;
++
++function prefix(bytes: Uint8Array, limit: number): Uint8Array {
++  let end = Math.min(limit, bytes.length);
++  let start = end - 1;
++  while (start >= 0 && (bytes[start]! & 0xc0) === 0x80) start--;
++  if (start >= 0) {
++    const lead = bytes[start]!;
++    const length = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
++    if (start + length > end) end = start;
++  }
++  return bytes.subarray(0, end);
++}
++
++function suffix(bytes: Uint8Array, limit: number): Uint8Array {
++  let start = Math.max(0, bytes.length - limit);
++  while (start < bytes.length && (bytes[start]! & 0xc0) === 0x80) start++;
++  return bytes.subarray(start);
++}
++
++function headAndTail(head: Uint8Array, tail: Uint8Array, budget: number): string {
++  const decoder = new TextDecoder();
++  if (budget < separatorBytes) return decoder.decode(suffix(tail, budget));
++  // The five UTF-8 bytes of the separator are inside the published envelope.
++  const headBudget = Math.floor((budget - separatorBytes) / 2);
++  return (
++    decoder.decode(prefix(head, headBudget)) +
++    OMITTED_TEXT_SEPARATOR +
++    decoder.decode(suffix(tail, budget - separatorBytes - headBudget))
++  );
++}
++
++/**
++ * Retains 128 KiB of normalized UTF-8 at each end, regardless of write volume.
++ * Overflow publication reserves five separator bytes inside the 256 KiB envelope:
++ * 131069 head bytes and 131070 tail bytes, rounded down to complete code points.
++ * The runtime removes one final newline after this accounting, as before.
++ */
++export class BoundedStreamCapture {
++  private readonly decoder = new TextDecoder();
++  private readonly head: Uint8Array;
++  private readonly tail: Uint8Array;
++  private headLength = 0;
++  private tailLength = 0;
++  private tailPosition = 0;
++  private totalBytes = 0;
++
++  private readonly budget = MAX_STREAM_OUTPUT_BYTES;
++
++  constructor() {
++    this.head = new Uint8Array(Math.floor(this.budget / 2));
++    this.tail = new Uint8Array(this.budget - this.head.length);
++  }
++
++  write(bytes: Uint8Array): number {
++    this.append(this.decoder.decode(bytes, { stream: true }));
++    return bytes.length;
++  }
++
++  private append(text: string): void {
++    const bytes = encoder.encode(text);
++    this.totalBytes = Math.min(this.budget + 1, this.totalBytes + bytes.length);
++    const headCount = Math.min(bytes.length, this.head.length - this.headLength);
++    this.head.set(bytes.subarray(0, headCount), this.headLength);
++    this.headLength += headCount;
++    const rest = bytes.subarray(headCount);
++    if (rest.length >= this.tail.length) {
++      this.tail.set(rest.subarray(rest.length - this.tail.length));
++      this.tailPosition = 0;
++      this.tailLength = this.tail.length;
++    } else {
++      const firstCount = Math.min(rest.length, this.tail.length - this.tailPosition);
++      this.tail.set(rest.subarray(0, firstCount), this.tailPosition);
++      this.tail.set(rest.subarray(firstCount), 0);
++      this.tailPosition = (this.tailPosition + rest.length) % this.tail.length;
++      this.tailLength = Math.min(this.tail.length, this.tailLength + rest.length);
++    }
++  }
++
++  finish(): { text: string; truncated: boolean } {
++    this.append(this.decoder.decode());
++    const tail = new Uint8Array(this.tailLength);
++    const start = this.tailLength === this.tail.length ? this.tailPosition : 0;
++    const firstCount = Math.min(this.tailLength, this.tail.length - start);
++    tail.set(this.tail.subarray(start, start + firstCount));
++    tail.set(this.tail.subarray(0, this.tailLength - firstCount), firstCount);
++    const head = this.head.subarray(0, this.headLength);
++    const truncated = this.totalBytes > this.budget;
++    if (truncated) return { text: headAndTail(head, tail, this.budget), truncated };
++    const bytes = new Uint8Array(this.headLength + this.tailLength);
++    bytes.set(head);
++    bytes.set(tail, this.headLength);
++    return { text: new TextDecoder().decode(bytes), truncated };
++  }
++}
++
++/** Shares a UTF-8 envelope fairly, giving unused space from short fields to long ones. */
++export function boundUtf8Fields(values: string[], budget: number) {
++  const bytes = values.map((value) => encoder.encode(value));
++  const order = bytes.map((value, index) => ({ index, size: value.length }));
++  order.sort((a, b) => a.size - b.size);
++  let remaining = budget;
++  let truncated = false;
++  const bounded = [...values];
++  for (const [position, { index, size }] of order.entries()) {
++    const allowance = Math.min(size, Math.floor(remaining / (order.length - position)));
++    if (allowance < size) {
++      bounded[index] = headAndTail(bytes[index]!, bytes[index]!, allowance);
++      truncated = true;
++    } else {
++      bounded[index] = new TextDecoder().decode(bytes[index]);
++    }
++    remaining -= allowance;
++  }
++  return { values: bounded, truncated };
++}
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+index 4625188de3916a3bf9543f4cfdbf49cb0e01504a..07057dc9b01a938a66bbeb2c0c6857eb2709dd0f 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+@@ -5,9 +5,31 @@ import {
+   createPythonTimeoutError,
+   PYTHON_EXECUTION_TIMEOUT_MS,
+   type PythonExecutionError,
++  type PythonExecutionResult,
+ } from './python-runtime-types';
+ 
+ describe('python-runtime-types', () => {
++  it('keeps budget metadata structured-clone compatible on error results', () => {
++    const result: PythonExecutionResult = {
++      status: 'error',
++      stdout: 'head\n…\ntail',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      stdoutTruncated: true,
++      stderrTruncated: true,
++      warningsOmitted: 3,
++      warningsTruncated: true,
++      error: {
++        kind: 'python',
++        type: 'ValueError',
++        message: 'original',
++        traceback: 'bounded',
++        diagnosticTruncated: true,
++      },
++    };
++    expect(structuredClone(result)).toEqual(result);
++  });
+   it('defines the default execution timeout as 10 seconds', () => {
+     expect(PYTHON_EXECUTION_TIMEOUT_MS).toBe(10_000);
+   });
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+index f9f213a19a0cddb6c3f44fccab59c50cda67549b..613380a9952d79002dfd1845d01d3fb8346f7940 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+@@ -6,6 +6,7 @@ export type PythonExecutionError =
+       type: string;
+       message: string;
+       traceback: string;
++      diagnosticTruncated?: true;
+     }
+   | {
+       kind: 'runtime';
+@@ -45,7 +46,12 @@ export type PythonAnimation = {
+   height?: number;
+ };
+ 
+-export type PythonExecutionResult =
++export type PythonExecutionResult = {
++  stdoutTruncated?: true;
++  stderrTruncated?: true;
++  warningsOmitted?: number;
++  warningsTruncated?: true;
++} & (
+   | {
+       status: 'success';
+       stdout: string;
+@@ -63,7 +69,8 @@ export type PythonExecutionResult =
+       plots: PythonPlot[];
+       pdfs?: PythonPdf[];
+       error: PythonExecutionError;
+-    };
++    }
++);
+ 
+ export type PythonWorkerRequest =
+   | {

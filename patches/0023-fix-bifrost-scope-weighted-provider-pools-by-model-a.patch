@@ -1,0 +1,712 @@
+From 3c4e5e631b2f704d928a32f9000e7f7ddea50d62 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 23 Sep 2026 16:17:34 +0200
+Subject: fix(bifrost): scope weighted provider pools by model alias
+
+
+diff --git a/packages/ai-core/src/chat/providers/bifrost.test.ts b/packages/ai-core/src/chat/providers/bifrost.test.ts
+index 0cea8adee6d64a9e473c16b374784c833d00a65c..b0c3992b80f1ee3ad0aca116dc33a2780e272010 100644
+--- a/packages/ai-core/src/chat/providers/bifrost.test.ts
++++ b/packages/ai-core/src/chat/providers/bifrost.test.ts
+@@ -245,6 +245,42 @@ describe('Bifrost chat provider', () => {
+ 
+     expect(getBifrostModelName(model)).toBe('openai/gpt-5-mini');
+   });
++
++  it('routes through the model-specific alias without pinning a provider key', async () => {
++    responsesCreateMock.mockResolvedValue({
++      output: [{ type: 'message', content: [{ type: 'output_text', text: 'Alias' }] }],
++      usage: { input_tokens: 1, output_tokens: 2, total_tokens: 3 },
++    });
++    const model = {
++      ...createBifrostModel('openai'),
++      bifrostModelAlias: 'ais-chat-model-model-bifrost',
++      upstreamProvider: 'openai',
++    };
++
++    const generateText = constructBifrostTextGenerationFn(model);
++    await generateText({ messages: [{ role: 'user', content: 'Hello' }], model: model.name });
++
++    expect(openAiConstructorMock).toHaveBeenCalledWith({
++      apiKey: 'bifrost-api-key',
++      baseURL: 'http://localhost:8089/openai/v1',
++      defaultHeaders: { 'x-bf-vk': 'bifrost-api-key' },
++    });
++    expect(responsesCreateMock).toHaveBeenCalledWith(
++      expect.objectContaining({ model: 'openai/ais-chat-model-model-bifrost' }),
++      expect.anything(),
++    );
++  });
++
++  it('uses a different model-specific alias for another Bifrost model', () => {
++    const model = {
++      ...createBifrostModel('azure'),
++      id: 'other-model',
++      bifrostModelAlias: 'ais-chat-model-other-model',
++      upstreamProvider: 'azure',
++    };
++
++    expect(getBifrostModelName(model)).toBe('azure/ais-chat-model-other-model');
++  });
+ });
+ 
+ describe('formatBifrostModelName', () => {
+diff --git a/packages/ai-core/src/chat/providers/bifrost.ts b/packages/ai-core/src/chat/providers/bifrost.ts
+index 55452a8dee5f08c0f13d58f57ece9b7772b2e4a6..1f31c85cb2fab081ae0fc26a3d82e02480653049 100644
+--- a/packages/ai-core/src/chat/providers/bifrost.ts
++++ b/packages/ai-core/src/chat/providers/bifrost.ts
+@@ -12,6 +12,9 @@ import { toOpenAIResponsesInput } from '../utils';
+ import { streamOpenAICompatibleAgenticResponse } from './openai-compatible';
+ import { env } from '../../env';
+ import { dbGetModelIdByProviderAndUpstreamName } from '@ais-chat/api-database';
++import { getBifrostModelName } from '../../models/bifrost';
++
++export { formatBifrostModelName, getBifrostModelName } from '../../models/bifrost';
+ 
+ type BifrostExtraFields = {
+   provider?: string;
+@@ -42,54 +45,6 @@ function createBifrostClient(model: AiModel): { client: OpenAI; modelName: strin
+   };
+ }
+ 
+-const RECOGNIZED_BIFROST_PREFIXES = ['openai/', 'azure/', 'ionos/', 'vertex/'] as const;
+-
+-export function formatBifrostModelName({
+-  modelName,
+-  upstreamProvider,
+-}: {
+-  modelName: string;
+-  upstreamProvider?: string;
+-}): string {
+-  for (const prefix of RECOGNIZED_BIFROST_PREFIXES) {
+-    if (modelName.startsWith(prefix)) {
+-      return modelName;
+-    }
+-  }
+-
+-  const cleanModelName = modelName.replace(/^anthropic\//, '');
+-
+-  if (!upstreamProvider) {
+-    return cleanModelName;
+-  }
+-
+-  const normalizedProvider = upstreamProvider === 'google' ? 'vertex' : upstreamProvider;
+-
+-  if (
+-    normalizedProvider === 'openai' ||
+-    normalizedProvider === 'azure' ||
+-    normalizedProvider === 'ionos' ||
+-    normalizedProvider === 'vertex'
+-  ) {
+-    return `${normalizedProvider}/${cleanModelName}`;
+-  }
+-
+-  return cleanModelName;
+-}
+-
+-export function getBifrostModelName(model: AiModel): string {
+-  const upstreamProvider =
+-    model.upstreamProvider ??
+-    (model.setting && 'provider' in model.setting && model.setting.provider !== 'bifrost'
+-      ? model.setting.provider
+-      : undefined);
+-
+-  return formatBifrostModelName({
+-    modelName: model.name,
+-    upstreamProvider,
+-  });
+-}
+-
+ async function getUsedModelId(
+   extraFields: unknown,
+   models: AiModel[],
+diff --git a/packages/ai-core/src/chat/types.ts b/packages/ai-core/src/chat/types.ts
+index 95dad7aaa596b77c1d9c5aedbdd0d7ae979e06aa..90aaf5b708449e38b9dc42793cce17429ba3cb22 100644
+--- a/packages/ai-core/src/chat/types.ts
++++ b/packages/ai-core/src/chat/types.ts
+@@ -117,5 +117,6 @@ export type AgenticStreamFn = (args: TextGenerationArgs) => AsyncGenerator<Strea
+ 
+ // TODO: Just an alias for now, since the llmModel table needs renaming (it has image and embedding models too)
+ export type AiModel = LlmModel & {
++  bifrostModelAlias?: string;
+   upstreamProvider?: string;
+ };
+diff --git a/packages/ai-core/src/embeddings/providers/bifrost.test.ts b/packages/ai-core/src/embeddings/providers/bifrost.test.ts
+index 637f1f9f627e078d15a57968c22d8dc9f36f18c6..9330a88ba636476dc6bda910aee133fcf6855c50 100644
+--- a/packages/ai-core/src/embeddings/providers/bifrost.test.ts
++++ b/packages/ai-core/src/embeddings/providers/bifrost.test.ts
+@@ -89,4 +89,26 @@ describe('constructBifrostEmbeddingGenerationFn', () => {
+       expect.objectContaining({ model: 'anthropic/claude-embedding-model' }),
+     );
+   });
++
++  it('uses the model-specific alias for Bifrost embedding requests', async () => {
++    createMock.mockResolvedValue({
++      data: [{ embedding: [0.1, 0.2, 0.3] }],
++      usage: { prompt_tokens: 4, total_tokens: 5 },
++    });
++    const model = {
++      id: 'model-bifrost-embedding',
++      name: 'embedding-model',
++      provider: 'bifrost',
++      bifrostModelAlias: 'ais-chat-model-model-bifrost-embedding',
++      upstreamProvider: 'openai',
++      setting: { provider: 'bifrost' },
++    } as AiModel;
++
++    const generateEmbeddings = constructBifrostEmbeddingGenerationFn(model);
++    await generateEmbeddings({ texts: ['hello'], model: model.name });
++
++    expect(createMock).toHaveBeenCalledWith(
++      expect.objectContaining({ model: 'openai/ais-chat-model-model-bifrost-embedding' }),
++    );
++  });
+ });
+diff --git a/packages/ai-core/src/embeddings/providers/bifrost.ts b/packages/ai-core/src/embeddings/providers/bifrost.ts
+index 786d195b21a36a4b99f824ad1fb40c19a6647040..544a24b328ed4a9dd13fb57835948765ca9705e6 100644
+--- a/packages/ai-core/src/embeddings/providers/bifrost.ts
++++ b/packages/ai-core/src/embeddings/providers/bifrost.ts
+@@ -3,6 +3,7 @@ import OpenAI from 'openai';
+ import type { AiModel, EmbeddingGenerationFn } from '../types';
+ import { ProviderConfigurationError } from '../../errors';
+ import { env } from '../../env';
++import { getBifrostModelName } from '../../models/bifrost';
+ 
+ function createBifrostClient(model: AiModel): {
+   client: OpenAI;
+@@ -24,7 +25,7 @@ function createBifrostClient(model: AiModel): {
+         ...(env.bifrostApiKey ? { defaultHeaders: { 'x-bf-vk': env.bifrostApiKey } } : {}),
+       }),
+     ),
+-    modelName: model.name,
++    modelName: model.bifrostModelAlias ? getBifrostModelName(model) : model.name,
+   };
+ }
+ 
+diff --git a/packages/ai-core/src/embeddings/types.ts b/packages/ai-core/src/embeddings/types.ts
+index e2f8f434082a6294bf66c7565acf1d4d0f41352c..21fbfb7e1d13fafd93536024558aafa08350fe19 100644
+--- a/packages/ai-core/src/embeddings/types.ts
++++ b/packages/ai-core/src/embeddings/types.ts
+@@ -16,4 +16,7 @@ export type EmbeddingGenerationFn = (args: {
+ }) => Promise<EmbeddingResponse>;
+ 
+ // TODO: Rename this when the llmModel table is renamed (it has image and embedding models too)
+-export type AiModel = LlmModel;
++export type AiModel = LlmModel & {
++  bifrostModelAlias?: string;
++  upstreamProvider?: string;
++};
+diff --git a/packages/ai-core/src/images/providers/bifrost.test.ts b/packages/ai-core/src/images/providers/bifrost.test.ts
+index 4fb911dca4a90d0a27cbe479a7b2d5affd1e668d..4e95ca6570fc71cb73cbdc6bc5d41ce5ef0a9053 100644
+--- a/packages/ai-core/src/images/providers/bifrost.test.ts
++++ b/packages/ai-core/src/images/providers/bifrost.test.ts
+@@ -156,6 +156,28 @@ describe('constructBifrostImageGenerationFn', () => {
+     );
+   });
+ 
++  it('uses the model-specific alias for Bifrost image requests', async () => {
++    generateMock.mockResolvedValue({
++      data: [{ b64_json: 'base64-bifrost-image' }],
++      output_format: 'png',
++    });
++    const model = {
++      id: 'model-bifrost-image',
++      name: 'image-model',
++      provider: 'bifrost',
++      bifrostModelAlias: 'ais-chat-model-model-bifrost-image',
++      upstreamProvider: 'azure',
++      setting: { provider: 'bifrost' },
++    } as AiModel;
++
++    const generateImage = constructBifrostImageGenerationFn(model);
++    await generateImage({ prompt: 'a cat', model: model.name });
++
++    expect(generateMock).toHaveBeenCalledWith(
++      expect.objectContaining({ model: 'azure/ais-chat-model-model-bifrost-image' }),
++    );
++  });
++
+   it('throws when Bifrost returns no image data after mapping', async () => {
+     generateMock.mockResolvedValue({
+       data: [{ b64_json: undefined }],
+diff --git a/packages/ai-core/src/images/providers/bifrost.ts b/packages/ai-core/src/images/providers/bifrost.ts
+index f0234acfc50b045a54309824923a8d8aff215442..5d2a8a7a3882ecabbb84f706a0877a8946e8c380 100644
+--- a/packages/ai-core/src/images/providers/bifrost.ts
++++ b/packages/ai-core/src/images/providers/bifrost.ts
+@@ -3,6 +3,7 @@ import OpenAI, { toFile } from 'openai';
+ import type { AiModel, ImageGenerationFn, ImageResponse } from '../types';
+ import { AiGenerationError, ProviderConfigurationError } from '../../errors';
+ import { env } from '../../env';
++import { getBifrostModelName } from '../../models/bifrost';
+ 
+ function createBifrostClient(model: AiModel): {
+   client: OpenAI;
+@@ -24,7 +25,7 @@ function createBifrostClient(model: AiModel): {
+         ...(env.bifrostApiKey ? { defaultHeaders: { 'x-bf-vk': env.bifrostApiKey } } : {}),
+       }),
+     ),
+-    modelName: model.name,
++    modelName: model.bifrostModelAlias ? getBifrostModelName(model) : model.name,
+   };
+ }
+ 
+diff --git a/packages/ai-core/src/images/types.ts b/packages/ai-core/src/images/types.ts
+index bf7a00d0b54bf554d8b36e4603cbdb9b57914be2..da4360ec9f36b108d321eb924d31752c2641df63 100644
+--- a/packages/ai-core/src/images/types.ts
++++ b/packages/ai-core/src/images/types.ts
+@@ -33,4 +33,7 @@ export type ImageGenerationFn = (args: {
+ }) => Promise<ImageResponse>;
+ 
+ // TODO: Just an alias for now, since the llmModel table needs renaming (it has image and embedding models too)
+-export type AiModel = LlmModel;
++export type AiModel = LlmModel & {
++  bifrostModelAlias?: string;
++  upstreamProvider?: string;
++};
+diff --git a/packages/ai-core/src/models/bifrost.ts b/packages/ai-core/src/models/bifrost.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ee62522a140b6514a675a38239d2f8b2ba9d7b5
+--- /dev/null
++++ b/packages/ai-core/src/models/bifrost.ts
+@@ -0,0 +1,52 @@
++type BifrostRoutableModel = {
++  name: string;
++  bifrostModelAlias?: string;
++  upstreamProvider?: string;
++  setting?: { provider?: string };
++};
++
++const RECOGNIZED_BIFROST_PREFIXES = ['openai/', 'azure/', 'ionos/', 'vertex/'] as const;
++
++export function formatBifrostModelName({
++  modelName,
++  upstreamProvider,
++}: {
++  modelName: string;
++  upstreamProvider?: string;
++}): string {
++  for (const prefix of RECOGNIZED_BIFROST_PREFIXES) {
++    if (modelName.startsWith(prefix)) {
++      return modelName;
++    }
++  }
++
++  const cleanModelName = modelName.replace(/^anthropic\//, '');
++
++  if (!upstreamProvider) {
++    return cleanModelName;
++  }
++
++  const normalizedProvider = upstreamProvider === 'google' ? 'vertex' : upstreamProvider;
++
++  if (
++    normalizedProvider === 'openai' ||
++    normalizedProvider === 'azure' ||
++    normalizedProvider === 'ionos' ||
++    normalizedProvider === 'vertex'
++  ) {
++    return `${normalizedProvider}/${cleanModelName}`;
++  }
++
++  return cleanModelName;
++}
++
++export function getBifrostModelName(model: BifrostRoutableModel): string {
++  const upstreamProvider =
++    model.upstreamProvider ??
++    (model.setting && model.setting.provider !== 'bifrost' ? model.setting.provider : undefined);
++
++  return formatBifrostModelName({
++    modelName: model.bifrostModelAlias ?? model.name,
++    upstreamProvider,
++  });
++}
+diff --git a/packages/ai-core/src/models/index.test.ts b/packages/ai-core/src/models/index.test.ts
+index 5b679da4cf84b867a573bdefd03bdfdb9e01d64d..20d3f41f013b1208bf220aa128f736c2f17e8696 100644
+--- a/packages/ai-core/src/models/index.test.ts
++++ b/packages/ai-core/src/models/index.test.ts
+@@ -1,6 +1,11 @@
+ import { describe, it, expect, vi, beforeEach } from 'vitest';
+ import { getImageModelById, getTextModelById } from './index';
+-import { dbGetModelById, dbGetModelUpstreamProvider } from '@ais-chat/api-database';
++import {
++  dbGetDirectModelConfiguration,
++  dbGetModelById,
++  dbGetModelUpstreamProvider,
++} from '@ais-chat/api-database';
++import { getBifrostModelAlias } from '@ais-chat/api-database/llm-model';
+ 
+ // Mock the api-database functions
+ vi.mock('@ais-chat/api-database', () => ({
+@@ -11,6 +16,7 @@ vi.mock('@ais-chat/api-database', () => ({
+ 
+ const mockDbGetModelById = vi.mocked(dbGetModelById);
+ const mockDbGetModelUpstreamProvider = vi.mocked(dbGetModelUpstreamProvider);
++const mockDbGetDirectModelConfiguration = vi.mocked(dbGetDirectModelConfiguration);
+ 
+ describe('getImageModelById', () => {
+   beforeEach(() => {
+@@ -21,7 +27,8 @@ describe('getImageModelById', () => {
+     const mockModel = {
+       id: 'model-123',
+       name: 'test-model',
+-      provider: 'ionos',
++      provider: 'bifrost',
++      useBifrost: true,
+       priceMetadata: {
+         type: 'image',
+         pricePerImageInCent: 50,
+@@ -32,7 +39,10 @@ describe('getImageModelById', () => {
+ 
+     const result = await getImageModelById('model-123');
+ 
+-    expect(result).toEqual(mockModel);
++    expect(result).toEqual({
++      ...mockModel,
++      bifrostModelAlias: getBifrostModelAlias(mockModel.id),
++    });
+     expect(mockDbGetModelById).toHaveBeenCalledWith('model-123');
+   });
+ 
+@@ -71,6 +81,7 @@ describe('getTextModelById', () => {
+ 
+     expect(result).toEqual({
+       ...mockModel,
++      bifrostModelAlias: getBifrostModelAlias(mockModel.id),
+       upstreamProvider: 'openai',
+     });
+     expect(mockDbGetModelUpstreamProvider).toHaveBeenCalledWith('model-456');
+@@ -94,7 +105,40 @@ describe('getTextModelById', () => {
+ 
+     const result = await getTextModelById('model-456');
+ 
+-    expect(result).toEqual(mockModel);
++    expect(result).toEqual({
++      ...mockModel,
++      bifrostModelAlias: getBifrostModelAlias(mockModel.id),
++    });
+     expect(mockDbGetModelUpstreamProvider).toHaveBeenCalledWith('model-456');
+   });
++
++  it('keeps direct mock models off Bifrost aliases', async () => {
++    const storedModel = {
++      id: 'model-mock',
++      name: 'mock-echo-1',
++      provider: 'openai',
++      useBifrost: false,
++      priceMetadata: {
++        type: 'text',
++        promptTokenPrice: 0,
++        completionTokenPrice: 0,
++      },
++    };
++    const directModel = {
++      ...storedModel,
++      setting: {
++        provider: 'openai',
++        apiKey: 'mock-key',
++        baseUrl: 'http://localhost:6556/v1',
++      },
++    };
++    mockDbGetModelById.mockResolvedValue(storedModel as never);
++    mockDbGetDirectModelConfiguration.mockResolvedValue(directModel as never);
++
++    const result = await getTextModelById(storedModel.id);
++
++    expect(result).toEqual(directModel);
++    expect(result).not.toHaveProperty('bifrostModelAlias');
++    expect(mockDbGetModelUpstreamProvider).not.toHaveBeenCalled();
++  });
+ });
+diff --git a/packages/ai-core/src/models/index.ts b/packages/ai-core/src/models/index.ts
+index 8e19bd69131027a74a6cd3ed13ef802ca734ec52..2053de3736fb441179194f41f5b5f7596ba66be0 100644
+--- a/packages/ai-core/src/models/index.ts
++++ b/packages/ai-core/src/models/index.ts
+@@ -9,6 +9,7 @@ import { AiModel } from '../images/types';
+ import type { AiModel as TextAiModel } from '../chat/types';
+ import type { AiModel as EmbeddingAiModel } from '../embeddings/types';
+ import type { AiModel as SafetyAiModel } from '../safety/types';
++import { getBifrostModelAlias } from '@ais-chat/api-database/llm-model';
+ 
+ export async function getImageModelById(modelId: string): Promise<AiModel> {
+   const model = await dbGetModelById(modelId);
+@@ -109,10 +110,14 @@ export async function getImageModelByName(modelName: string, apiKeyId: string):
+ 
+ async function resolveRoutingModel<TModel extends { id: string; useBifrost: boolean }>(
+   model: TModel,
+-): Promise<TModel & { upstreamProvider?: string }> {
++): Promise<TModel & { bifrostModelAlias?: string; upstreamProvider?: string }> {
+   if (model.useBifrost !== false) {
+     const upstreamProvider = await dbGetModelUpstreamProvider(model.id);
+-    return upstreamProvider ? { ...model, upstreamProvider } : model;
++    return {
++      ...model,
++      bifrostModelAlias: getBifrostModelAlias(model.id),
++      ...(upstreamProvider ? { upstreamProvider } : {}),
++    };
+   }
+   const directModel = await dbGetDirectModelConfiguration(model.id);
+   if (!directModel) {
+diff --git a/packages/api-database/src/bifrost-provider-sync/provider-config-builder/index.test.ts b/packages/api-database/src/bifrost-provider-sync/provider-config-builder/index.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d29ce307b5b5551985acd794675f410bfb5a6681
+--- /dev/null
++++ b/packages/api-database/src/bifrost-provider-sync/provider-config-builder/index.test.ts
+@@ -0,0 +1,213 @@
++import { describe, expect, it } from 'vitest';
++import type { LlmProviderKeyWithModels } from '../../functions';
++import { getBifrostModelAlias } from '../../llm-model';
++import { buildBifrostProviderConfigs } from '.';
++
++const organizationId = '00000000-0000-0000-0000-000000000000';
++
++function createOpenAiProviderKey({
++  id,
++  name,
++  baseUrl,
++  modelId,
++  modelName,
++  useBifrost,
++  weight = 1,
++}: {
++  id: string;
++  name: string;
++  baseUrl: string;
++  modelId?: string;
++  modelName: string;
++  useBifrost: boolean;
++  weight?: number;
++}): LlmProviderKeyWithModels {
++  return {
++    id,
++    name,
++    provider: 'openai',
++    settings: { provider: 'openai', apiKey: `${name}-key`, baseUrl },
++    weight,
++    isEnabled: true,
++    organizationId,
++    createdAt: new Date('2026-01-01T00:00:00Z'),
++    models: [
++      {
++        model: {
++          id: modelId ?? `${id.slice(0, -1)}${id.endsWith('1') ? '2' : '1'}`,
++          name: modelName,
++          displayName: modelName,
++          description: '',
++          provider: useBifrost ? 'bifrost' : 'openai',
++          setting: useBifrost
++            ? { provider: 'bifrost' }
++            : { provider: 'openai', apiKey: `${name}-key`, baseUrl },
++          useBifrost,
++          priceMetadata: { type: 'text', promptTokenPrice: 0, completionTokenPrice: 0 },
++          organizationId,
++          createdAt: new Date('2026-01-01T00:00:00Z'),
++          supportedImageFormats: [],
++          imageGenerationConfig: null,
++          additionalParameters: {},
++          isNew: false,
++          isDeleted: false,
++          safetyFilterEnabled: true,
++        },
++        upstreamModelName: modelName,
++      },
++    ],
++  };
++}
++
++describe('buildBifrostProviderConfigs', () => {
++  it('does not let a direct mock model override the Bifrost OpenAI endpoint', () => {
++    const realModelId = '10000000-0000-0000-0000-000000000001';
++    const directMockKey = createOpenAiProviderKey({
++      id: '00000000-0000-0000-0000-000000000001',
++      name: 'mock-openai',
++      baseUrl: 'http://localhost:6556/v1',
++      modelName: 'mock-echo-1',
++      useBifrost: false,
++    });
++    const bifrostOpenAiKey = createOpenAiProviderKey({
++      id: '00000000-0000-0000-0000-000000000002',
++      name: 'real-openai',
++      baseUrl: 'https://api.openai.com/v1',
++      modelId: realModelId,
++      modelName: 'gpt-5-mini',
++      useBifrost: true,
++    });
++
++    expect(buildBifrostProviderConfigs([directMockKey, bifrostOpenAiKey])).toEqual([
++      {
++        provider: 'openai',
++        keys: [
++          expect.objectContaining({
++            name: 'real-openai',
++            models: [getBifrostModelAlias(realModelId)],
++            aliases: {
++              [getBifrostModelAlias(realModelId)]: 'gpt-5-mini',
++            },
++          }),
++        ],
++      },
++    ]);
++  });
++
++  it('keeps weighted keys inside separate model-specific pools', () => {
++    const gptModelId = '10000000-0000-0000-0000-000000000001';
++    const otherModelId = '20000000-0000-0000-0000-000000000002';
++    const gptAlias = getBifrostModelAlias(gptModelId);
++    const otherAlias = getBifrostModelAlias(otherModelId);
++    const providerKeys = [
++      createOpenAiProviderKey({
++        id: '00000000-0000-0000-0000-000000000001',
++        name: 'gpt-pool-a',
++        baseUrl: 'https://api.openai.com/v1',
++        modelId: gptModelId,
++        modelName: 'gpt-5-mini',
++        useBifrost: true,
++        weight: 1,
++      }),
++      createOpenAiProviderKey({
++        id: '00000000-0000-0000-0000-000000000002',
++        name: 'gpt-pool-b',
++        baseUrl: 'https://api.openai.com/v1',
++        modelId: gptModelId,
++        modelName: 'gpt-5-mini',
++        useBifrost: true,
++        weight: 3,
++      }),
++      createOpenAiProviderKey({
++        id: '00000000-0000-0000-0000-000000000003',
++        name: 'other-model-key',
++        baseUrl: 'https://api.openai.com/v1',
++        modelId: otherModelId,
++        modelName: 'gpt-4.1-mini',
++        useBifrost: true,
++        weight: 2,
++      }),
++    ];
++
++    const [config] = buildBifrostProviderConfigs(providerKeys);
++
++    expect(config?.keys).toEqual([
++      expect.objectContaining({ name: 'gpt-pool-a', models: [gptAlias], weight: 1 }),
++      expect.objectContaining({ name: 'gpt-pool-b', models: [gptAlias], weight: 3 }),
++      expect.objectContaining({ name: 'other-model-key', models: [otherAlias], weight: 2 }),
++    ]);
++    expect(config?.keys.filter(({ models }) => models.includes(gptAlias))).toHaveLength(2);
++    expect(config?.keys.filter(({ models }) => models.includes(otherAlias))).toHaveLength(1);
++    expect(config?.keys.flatMap(({ models }) => models)).not.toContain('gpt-5-mini');
++  });
++
++  it('maps one provider key to multiple model-specific aliases', () => {
++    const modelAId = '10000000-0000-0000-0000-000000000001';
++    const modelBId = '20000000-0000-0000-0000-000000000002';
++    const providerKey = createOpenAiProviderKey({
++      id: '00000000-0000-0000-0000-000000000001',
++      name: 'shared-model-key',
++      baseUrl: 'https://api.openai.com/v1',
++      modelId: modelAId,
++      modelName: 'gpt-5-mini',
++      useBifrost: true,
++      weight: 4,
++    });
++    const firstMapping = providerKey.models[0]!;
++    providerKey.models.push({
++      model: {
++        ...firstMapping.model,
++        id: modelBId,
++        name: 'gpt-4.1-mini',
++        displayName: 'gpt-4.1-mini',
++      },
++      upstreamModelName: 'gpt-4.1-mini',
++    });
++
++    const [config] = buildBifrostProviderConfigs([providerKey]);
++
++    expect(config?.keys).toEqual([
++      expect.objectContaining({
++        name: 'shared-model-key',
++        models: [getBifrostModelAlias(modelAId), getBifrostModelAlias(modelBId)],
++        aliases: {
++          [getBifrostModelAlias(modelAId)]: 'gpt-5-mini',
++          [getBifrostModelAlias(modelBId)]: 'gpt-4.1-mini',
++        },
++        weight: 4,
++      }),
++    ]);
++  });
++
++  it('excludes a key whose only current model mapping was removed from the desired pool', () => {
++    const currentModelId = '10000000-0000-0000-0000-000000000001';
++    const staleKey = createOpenAiProviderKey({
++      id: '00000000-0000-0000-0000-000000000001',
++      name: 'stale-admin-key',
++      baseUrl: 'https://api.openai.com/v1',
++      modelId: currentModelId,
++      modelName: 'gpt-5-mini',
++      useBifrost: true,
++      weight: 9,
++    });
++    staleKey.models = [];
++    const currentKey = createOpenAiProviderKey({
++      id: '00000000-0000-0000-0000-000000000002',
++      name: 'current-key',
++      baseUrl: 'https://api.openai.com/v1',
++      modelId: currentModelId,
++      modelName: 'gpt-5-mini',
++      useBifrost: true,
++      weight: 1,
++    });
++
++    const [config] = buildBifrostProviderConfigs([staleKey, currentKey]);
++
++    expect(config?.keys).toEqual([
++      expect.objectContaining({
++        name: 'current-key',
++        models: [getBifrostModelAlias(currentModelId)],
++      }),
++    ]);
++  });
++});
+diff --git a/packages/api-database/src/bifrost-provider-sync/provider-config-builder/providers.ts b/packages/api-database/src/bifrost-provider-sync/provider-config-builder/providers.ts
+index a1bacefc590d520fdd066909c9ccdcabd9dbb067..716ca5e883b530d45443ca5871a6f0af86436952 100644
+--- a/packages/api-database/src/bifrost-provider-sync/provider-config-builder/providers.ts
++++ b/packages/api-database/src/bifrost-provider-sync/provider-config-builder/providers.ts
+@@ -1,5 +1,9 @@
+ import type { LlmProviderKeyWithModels } from '../../functions';
+-import { DEFAULT_IONOS_BASE_URL, DEFAULT_OPENAI_BASE_URL } from '../../llm-model';
++import {
++  DEFAULT_IONOS_BASE_URL,
++  DEFAULT_OPENAI_BASE_URL,
++  getBifrostModelAlias,
++} from '../../llm-model';
+ import type { BifrostKey, BifrostProvider, BifrostProviderConfig } from '../types';
+ import { getOrigin } from './utils';
+ 
+@@ -11,7 +15,7 @@ function buildKey(
+ ): BifrostKey {
+   const activeMappings = providerKey.models.filter(({ model }) => !model.isDeleted);
+   const modelMappings = activeMappings.flatMap(({ model, upstreamModelName }) => {
+-    const bifrostModelName = getBifrostModelName(model.name);
++    const bifrostModelName = getBifrostModelAlias(model.id);
+     const bifrostUpstreamModelName = getBifrostModelName(upstreamModelName);
+     return [[bifrostModelName, bifrostUpstreamModelName]] as const;
+   });
+diff --git a/packages/api-database/src/llm-model/utils.ts b/packages/api-database/src/llm-model/utils.ts
+index 1f6acb6b6894bf356e44aa059a355a4a61cb00d1..02afa6aa5e754dec8ed7402e03061b169cead9d3 100644
+--- a/packages/api-database/src/llm-model/utils.ts
++++ b/packages/api-database/src/llm-model/utils.ts
+@@ -1,5 +1,15 @@
+ import { PRICE_AND_CENT_MULTIPLIER } from './const';
+ 
++export const BIFROST_MODEL_ALIAS_PREFIX = 'ais-chat-model-';
++
++export function getBifrostModelAlias(modelId: string): string {
++  return `${BIFROST_MODEL_ALIAS_PREFIX}${modelId}`;
++}
++
++export function isBifrostModelAlias(modelName: string): boolean {
++  return modelName.startsWith(BIFROST_MODEL_ALIAS_PREFIX);
++}
++
+ export function calculatePriceInCentByTextModelAndUsage({
+   completionTokens,
+   promptTokens,

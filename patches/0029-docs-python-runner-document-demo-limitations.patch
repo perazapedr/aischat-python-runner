@@ -1,0 +1,168 @@
+From eaaba358a94297017d847e3f866d47e6f68124a6 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sun, 27 Sep 2026 22:09:32 +0200
+Subject: docs(python-runner): document demo limitations
+
+
+diff --git a/docs/python-runner/limitations.md b/docs/python-runner/limitations.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..f31d647ab076705be6290da1203f536a3eaa7cca
+--- /dev/null
++++ b/docs/python-runner/limitations.md
+@@ -0,0 +1,156 @@
++# AIS.chat Local Python Runner – Security & Runtime Limitations
++
++Diese Dokumentation fasst den verbindlichen technischen Rahmen, die Sicherheitsgrenzen und die bekannten Limitationen des lokalen Python-Runners in AIS.chat (Stand Milestone M14C) zusammen.
++
++---
++
++## 1. Architektur & Runtime-Stack
++
++- **Ausführung:** Vollständig lokal im Browser des Nutzers. Es existiert kein Python-Ausführungsserver im Backend.
++- **Web Worker:** Die Ausführung läuft in einem dedizierten Web Worker (`python-worker.mjs`), um rechenintensive Aufgaben vom React-UI-Thread zu entkoppeln.
++- **Keine autonome Sandbox:** Der Web Worker trennt Threads, stellt jedoch **keine manipulationssichere Arbitrary-Code-Sandbox** dar.
++- **Kein autonomes LLM-Tool:** Python wird nicht automatisch vom Sprachmodell als Tool aufgerufen. Die Ausführung erfolgt ausschließlich durch explizite Nutzerinteraktion („Python ausführen“-Button an Assistant-Codeblöcken).
++- **Runtime-Versionen (lokal vendored):**
++  - Pyodide: `314.0.7`
++  - Python: `3.14.2`
++  - NumPy: `2.4.6`
++  - Matplotlib: `3.10.8`
++
++---
++
++## 2. Ausführungssemantik & Zustandsisolation
++
++- **Execution Globals:** Jeder Lauf erhält ein frisches `globals`-Dictionary (`toPy({ __name__: '__main__' })`). Variablen aus vorherigen Läufen sind in nachfolgenden Läufen nicht definiert.
++- **Warm Worker Lifecycle:** Der Worker und die Pyodide-Instanz bleiben zwischen regulären Läufen warm, um wiederholte Initialisierungszeiten zu vermeiden.
++- **State-Persistenz im warmen Worker:**
++  - `sys.modules` und importierte Module (inklusive eventuellem Modul-Monkeypatching) bleiben innerhalb desselben Workers erhalten.
++  - Das virtuelle Dateisystem (MEMFS) behält geschriebene Dateien zwischen Läufen im selben Worker bei.
++- **Matplotlib State:** Figures und Plot-Puffer werden vor und nach jedem Lauf explizit über `plt.close("all")` und Bridge-Resets bereinigt; Plots leaken nicht zwischen Läufen.
++- **Worker-Reset bei Abbruch:** Bei Timeout oder manuellem Cancel wird der Worker terminiert (`worker.terminate()`). Beim nächsten Lauf wird eine vollständig frische Runtime ohne vorherige MEMFS- oder Modulzustände erzeugt.
++
++---
++
++## 3. Browser- & JavaScript-Bridge
++
++Pyodide besitzt standardmäßig Zugriff auf das Modul `import js`, welches den globalen Scope des Workers (`DedicatedWorkerGlobalScope`) spiegelt:
++
++- **Nicht verfügbar (Worker-Grenze):**
++  - Kein Zugriff auf den DOM oder HTML-Elemente (`document` ist nicht definiert).
++  - Kein Zugriff auf `window`.
++  - Kein Zugriff auf `window.localStorage` oder `window.sessionStorage`.
++- **Technisch verfügbar (Worker-APIs):**
++  - Worker-APIs wie `fetch`, `IndexedDB`, `Cache API` und `Web Crypto` sind prinzipiell über `import js` erreichbar.
++
++> **Wichtig:** Python hat keinen direkten Zugriff auf DOM, Window oder LocalStorage, kann aber technisch Worker-Web-APIs verwenden.
++
++---
++
++## 4. Netzwerkzugriff
++
++- Python-Code kann über `import js; js.fetch(...)` oder `pyodide.http` Netzwerkrequests auslösen.
++- **Same-Origin:** Requests an dieselbe Origin (z. B. `/api/...`) unterliegen keinen CORS-Beschränkungen und übertragen standardmäßig bestehende Session-Cookies des Browsers.
++- **Cross-Origin:** Externe Anfragen unterliegen den normalen CORS-Regeln des Browsers.
++- **Sockets:** Standard-Python-Sockets (`socket.socket`) funktionieren im Browser-Wasm nicht.
++- **Status:** Für den kontrollierten Demonstrator ist dieses Verhalten eine **Accepted Demo Limitation**. Für spätere Multi-User- oder Public-Deployments ist ein Post-Demo-Hardening vorgesehen.
++
++---
++
++## 5. Dateisystem (MEMFS vs. Host)
++
++- **Kein Host-Dateisystem:** Python hat keinerlei Zugriff auf das reale Dateisystem des Rechners (`/Users/...`, `/etc/...`).
++- **Virtuelles MEMFS:** Python kann im virtuellen Pyodide-In-Memory-Dateisystem (z. B. `/tmp`) Dateien anlegen und lesen.
++- **Lebensdauer:** MEMFS-Dateien können innerhalb eines warmen Workers fortbestehen, werden jedoch bei einem Worker-Neustart (nach Timeout, Cancel oder Seiten-Reload) vollständig gelöscht.
++
++---
++
++## 6. Pakete & Installation
++
++- **Unterstützter Umfang:** Python-Standardbibliothek, NumPy und Matplotlib.
++- **Lokale Auslieferung:** NumPy, Matplotlib und deren Abhängigkeiten werden als statische, vendorte Wheels aus dem App-Asset-Verzeichnis geladen.
++- **`micropip`:** Ist im lokalen Vendor-Paket nicht enthalten; `import micropip` führt zu einem `ModuleNotFoundError`.
++- **Paket-Nachladen:** Beliebige Paketinstallationen aus dem Internet sind im aktuellen Scope weder vorgesehen noch unterstützt.
++
++---
++
++## 7. Ressourcen- & Output-Limits
++
++### Vorhandene Schutzmechanismen
++- **Execution Timeout:** 10 Sekunden (`PYTHON_EXECUTION_TIMEOUT_MS`). Schützt zuverlässig vor Endlosschleifen (`while True: pass`).
++- **Manueller Cancel:** Ein Klick auf „Stop“ terminiert den Worker (`worker.terminate()`) sofort.
++
++### Derzeit NICHT implementierte Limits
++- **Memory Cap:** Kein explizites Heap-Limit. Begrenzung erfolgt nur durch Browser-/Wasm-Speichergrenzen (OOM führt zum Worker-Fehler und automatischem Reset).
++- **Output-Truncation:** Keine Längenbegrenzung für `stdout` oder `stderr`. Exzessive Ausgaben können den Main Thread belasten.
++- **Warning-Limit:** Warnungen werden unbegrenzt gesammelt.
++- **Plot-Limits:** Keine Begrenzung der Figure-Anzahl oder Bilddimensionen/DPI.
++- *Hinweis:* Normale mathematische Berechnungen erzeugen kleine Datenmengen; Extremfälle liegen außerhalb des Demo-Scopes.
++
++---
++
++## 8. Unterstützte Ausgabe-Kanäle
++
++- **Aktuell unterstützt:**
++  - `stdout` (Textausgabe)
++  - `stderr` (Fehlerausgabe getrennt von Warnungen)
++  - Strukturierte Python-Warnungen (z. B. `UserWarning`, `RuntimeWarning`)
++  - Strukturierte Exceptions mit Traceback
++  - Statische PNG-Plots via Matplotlib
++- **Noch nicht unterstützt (geplante Erweiterungen):**
++  - PDF-Generierung / PDF-Download
++  - Interaktive oder animierte Plots (z. B. Matplotlib-Animationen)
++  - Audio- / Video-Ausgabe
++  - Allgemeine Datei-Uploads oder Downloads
++  - Notebook-artige Zellenpersistenz
++
++---
++
++## 9. Safe Demo Claims
++
++Folgende Aussagen sind technisch fundiert und für Präsentationen vertretbar:
++
++- *„Python executes locally in the user's browser – no Python execution server is required.“*
++- *„Python execution runs in a dedicated Web Worker to keep heavy calculations off the UI thread.“*
++- *„NumPy and Matplotlib are delivered as locally vendored static assets; no packages are fetched from external package repositories at runtime.“*
++- *„Long-running executions and infinite loops are bounded by a 10-second timeout and can be cancelled manually at any time.“*
++- *„Python runs in a virtual WebAssembly environment and cannot access the user's host filesystem.“*
++- *„Each execution receives fresh global variables, and Matplotlib figure states are reset between runs.“*
++- *„Matplotlib plots are rendered directly into the chat conversation.“*
++
++---
++
++## 10. Claims To Avoid
++
++Folgende Aussagen sind sachlich unzutreffend und dürfen **nicht** getroffen werden:
++
++- ❌ *„The runner is a secure sandbox for arbitrary hostile code.“*
++- ❌ *„Python cannot access the network under any circumstances.“*
++- ❌ *„Every execution starts a completely new, clean Python runtime from scratch.“*
++- ❌ *„The runner enforces strict memory and array quotas.“*
++- ❌ *„Python has no access to browser APIs.“*
++- ❌ *„The Python runner is an autonomous LLM tool.“*
++
++---
++
++## 11. Sicherheits-Positionierung
++
++Der AIS.chat Local Python Runner ist ein kontrollierter mathematischer Browser-Runner für Bildungs- und Demonstrationszwecke. Er ist dafür ausgelegt, didaktische Berechnungen und Visualisierungen zuverlässig und reaktionsschnell ohne Server-Infrastruktur auszuführen. Er ist **nicht** als Mandanten-getrennte Sicherheits-Sandbox für beliebigen, nicht vertrauenswürdigen Fremdcode konzipiert.
++
++---
++
++## 12. Post-Demo Hardening Candidates (Ausblick)
++
++Für zukünftige Produktions- oder Multi-User-Ausbaustufen können folgende Härtungsschritte evaluiert werden:
++1. **Network / JS-Bridge:** Direkten Netzwerkzugriff aus dem Python-Worker bei Bedarf technisch einschränken, z. B. durch kontrollierte Worker-APIs bzw. eine explizite Netzwerk-Policy. Eine restriktivere Content-Security-Policy kann ergänzend Cross-Origin-Verbindungen begrenzen, verhindert aber nicht automatisch Same-Origin-Requests.
++2. **Output Truncation:** Begrenzung von `stdout` und `stderr` auf ein festes Zeichenkontingent (z. B. max. 64 KB).
++3. **Plot-Caps:** Beschränkung auf maximal 5 Figures pro Ausführung und Obergrenzen für Pixel-Dimensionen.
++4. **Memory Guard:** Evaluierung konfigurierbarer WebAssembly-Heap-Limits.
++5. **MEMFS-Cleanup:** Automatisches Bereinigen virtueller Dateien zwischen Läufen.
++
++---
++
++## 13. Zukünftige Relevanz für PDF & Animationen
++
++Bei der späteren Implementierung von PDF-Dateiausgaben und Matplotlib-Animationen sind die Erkenntnisse dieses Audits zu beachten:
++- **Binäre Nutzlasten:** Plots werden bereits als `Uint8Array` übertragen. Für vielteilige Animationen oder PDFs sollte Zero-Copy Transfer (`postMessage(..., [buffer])`) evaluiert werden, um Speicherduplikation zu vermeiden.
++- **Object URL Lifecycle:** Das existierende Muster in `code-block.tsx` (`createObjectURL` mit `useEffect`-Cleanup) ist stabil und dient als Vorlage für PDF-Download-Links.
++- **Frame- & Speicherlimits:** Animationen erfordern strikte Begrenzungen von Framerate und Auflösung, um Worker-OOMs zu verhindern.

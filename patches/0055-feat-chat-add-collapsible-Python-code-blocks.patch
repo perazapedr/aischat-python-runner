@@ -1,0 +1,781 @@
+From ea429e8a1cee27ae9c98ffa6b0281a788c219b80 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 6 Oct 2026 00:42:58 +0200
+Subject: feat(chat): add collapsible Python code blocks
+
+
+diff --git a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+index 755c15808b80f5531a3489d695196783701da61f..1e538dff41953ab5ae266def3d1a90d52c2c674d 100644
+--- a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
++++ b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+@@ -23,7 +23,10 @@ test.describe('Python runner product path', () => {
+     await expect(page.getByTestId('main-menu-item-model-dropdown')).toContainText(MOCK_LLM_MODEL);
+   });
+ 
+-  test('renders and independently executes multiple assistant Python blocks', async ({ page }) => {
++  test('renders and independently executes multiple assistant Python blocks', async ({
++    page,
++  }, testInfo) => {
++    const longSourceLine = `long_text = "${'x'.repeat(500)}"`;
+     const markdown = `Führe diese beiden unabhängigen Beispiele aus.
+ 
+ \`\`\`python
+@@ -31,6 +34,7 @@ print("FIRST_BLOCK_RESULT")
+ \`\`\`
+ 
+ \`\`\`python
++${longSourceLine}
+ print("SECOND_BLOCK_RESULT")
+ \`\`\``;
+ 
+@@ -40,23 +44,87 @@ print("SECOND_BLOCK_RESULT")
+     const assistantMessage = page.getByLabel('assistant message 1');
+ 
+     await expect(userMessage.getByTestId('run-python-code')).toHaveCount(0);
++    await expect(
++      userMessage.getByRole('button', { name: /^Code (anzeigen|ausblenden)$/ }),
++    ).toHaveCount(0);
++    await expect(userMessage.locator('pre > code')).toHaveCount(2);
++    await expect(userMessage.locator('pre > code').first()).toBeVisible();
+     await expect(assistantMessage.getByTestId('run-python-code')).toHaveCount(2);
+ 
+     const firstBlock = pythonBlockContaining(assistantMessage, 'FIRST_BLOCK_RESULT');
+     const secondBlock = pythonBlockContaining(assistantMessage, 'SECOND_BLOCK_RESULT');
++    const firstToggle = firstBlock.getByRole('button', { name: 'Code anzeigen', exact: true });
++    const firstSource = firstBlock.locator('pre:has(code)');
++    await expect(firstToggle).toHaveAttribute('aria-expanded', 'false');
++    await expect(firstSource).toHaveCount(1);
++    await expect(firstSource).toBeHidden();
++    await expect(firstBlock.getByTestId('run-python-code-bottom')).toHaveCount(0);
++    await firstBlock.getByTestId('copy-to-clipboard').click();
++    await expect
++      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
++      .toBe('print("FIRST_BLOCK_RESULT")');
+ 
+     await firstBlock.getByTestId('run-python-code').click();
+     await expect(firstBlock.getByTestId('python-code-output')).toContainText('FIRST_BLOCK_RESULT', {
+       timeout: 60_000,
+     });
+     await expect(secondBlock.getByTestId('python-code-output')).toHaveCount(0);
+-
+-    await secondBlock.getByTestId('run-python-code').click();
++    await expect(firstSource).toBeHidden();
++    await expect(firstToggle).toHaveAttribute('aria-expanded', 'false');
++
++    const secondToggle = secondBlock.getByRole('button', { name: /^Code (anzeigen|ausblenden)$/ });
++    const secondSource = secondBlock.locator('pre:has(code)');
++    await secondToggle.focus();
++    await page.keyboard.press('Enter');
++    await expect(secondToggle).toHaveAttribute('aria-expanded', 'true');
++    await expect(secondToggle).toHaveText('Code ausblenden');
++    await expect(secondToggle).toBeFocused();
++    await expect(secondSource).toBeVisible();
++    const sourceRegionId = await secondToggle.getAttribute('aria-controls');
++    await expect(secondSource.locator('..')).toHaveAttribute('id', sourceRegionId!);
++    await expect(firstSource).toBeHidden();
++    await secondBlock.getByTestId('run-python-code-bottom').click();
+     await expect(secondBlock.getByTestId('python-code-output')).toContainText(
+       'SECOND_BLOCK_RESULT',
+       { timeout: 60_000 },
+     );
+     await expect(firstBlock.getByTestId('python-code-output')).toContainText('FIRST_BLOCK_RESULT');
++    await secondToggle.focus();
++    await page.keyboard.press('Space');
++    await expect(secondToggle).toHaveAttribute('aria-expanded', 'false');
++    await expect(secondToggle).toHaveText('Code anzeigen');
++    await expect(secondToggle).toBeFocused();
++    await expect(secondSource).toHaveCount(1);
++    await expect(secondSource).toBeHidden();
++    await expect(secondBlock.getByTestId('run-python-code-bottom')).toHaveCount(0);
++    await expect(secondBlock.getByTestId('python-code-output')).toBeVisible();
++    await testInfo.attach('python-source-collapsed', {
++      body: await secondBlock.screenshot(),
++      contentType: 'image/png',
++    });
++
++    await page.setViewportSize({ width: 375, height: 812 });
++    await secondToggle.click();
++    await expect(secondSource).toBeVisible();
++    await expect(secondBlock.getByTestId('copy-to-clipboard')).toBeVisible();
++    await expect(secondBlock.getByTestId('run-python-code')).toBeVisible();
++    await expect(secondBlock.getByTestId('run-python-code-bottom')).toBeVisible();
++    await expect(secondBlock.getByTestId('python-code-output')).toBeVisible();
++    expect(
++      await secondSource.evaluate((source) => ({
++        overflowX: getComputedStyle(source).overflowX,
++        scrolls: source.scrollWidth > source.clientWidth,
++      })),
++    ).toEqual({ overflowX: 'auto', scrolls: true });
++    expect(
++      await page.evaluate(
++        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
++      ),
++    ).toBe(true);
++    await testInfo.attach('python-source-expanded-mobile', {
++      body: await secondBlock.screenshot(),
++      contentType: 'image/png',
++    });
+   });
+ 
+   test('executes vendored Python, NumPy, and Matplotlib with separated output channels', async ({
+@@ -212,6 +280,13 @@ print("RECOVERED_AFTER_CANCEL")
+     await infiniteRun.getByTestId('run-python-code').click();
+     const stopButton = infiniteRun.getByTestId('stop-python-code');
+     await expect(stopButton).toContainText('Wird ausgeführt …', { timeout: 60_000 });
++    await expect(infiniteRun.locator('pre:has(code)')).toBeHidden();
++    await expect(infiniteRun.getByTestId('stop-python-code-bottom')).toHaveCount(0);
++    await infiniteRun.getByRole('button', { name: 'Code anzeigen', exact: true }).click();
++    await expect(infiniteRun.locator('pre:has(code)')).toBeVisible();
++    await expect(infiniteRun.getByTestId('stop-python-code-bottom')).toBeVisible();
++    await infiniteRun.getByRole('button', { name: 'Code ausblenden', exact: true }).click();
++    await expect(infiniteRun.getByTestId('stop-python-code-bottom')).toHaveCount(0);
+     await stopButton.click();
+     await expect(infiniteRun.getByTestId('python-code-error')).toContainText(
+       'Die Python-Ausführung wurde gestoppt.',
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index 8a81b577134fe83a65943e6c5b0d8ed9b13b1c9e..a168adfd06c22796f697790a6966fe8d8c8285d9 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -53,6 +53,8 @@
+     }
+   },
+   "python-code-block": {
++    "show-code": "إظهار الكود",
++    "hide-code": "إخفاء الكود",
+     "run": "تشغيل Python",
+     "stop": "إيقاف التنفيذ",
+     "loading": "جارٍ بدء تشغيل Python…",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 8dac86fc2b014922f0900fcea0a35811d4e5f684..6b5f847ee54cad894f5c333682a47d7199b3d863 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -861,6 +861,8 @@
+     }
+   },
+   "python-code-block": {
++    "show-code": "Code anzeigen",
++    "hide-code": "Code ausblenden",
+     "run": "Python ausführen",
+     "stop": "Ausführung stoppen",
+     "loading": "Python wird gestartet …",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index 38979be85a21982309d96749938c0dada02ce38c..568f7f2fa1cb1cb0e068c4bb1add1bb64992ba74 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -53,6 +53,8 @@
+     }
+   },
+   "python-code-block": {
++    "show-code": "Show code",
++    "hide-code": "Hide code",
+     "run": "Run Python",
+     "stop": "Stop execution",
+     "loading": "Starting Python…",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index eb404ffb05bebfc79468a490d0d70a7d87a2efa3..fb7af82b7abf7a1d43af047023213008562e3f24 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -53,6 +53,8 @@
+     }
+   },
+   "python-code-block": {
++    "show-code": "Afficher le code",
++    "hide-code": "Masquer le code",
+     "run": "Exécuter Python",
+     "stop": "Arrêter l’exécution",
+     "loading": "Démarrage de Python…",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index a7b818dee5dbaad9bd6b328de5cf21a8bc2a919b..055cb252c6999ac210aafb7b67d098b87e660da6 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -53,6 +53,8 @@
+     }
+   },
+   "python-code-block": {
++    "show-code": "Mostra codice",
++    "hide-code": "Nascondi codice",
+     "run": "Esegui Python",
+     "stop": "Interrompi esecuzione",
+     "loading": "Avvio di Python…",
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index ee69faa29c9ffa3c3bc1da9b66e3df5551bb3395..911de6ee2ffb8d5011cf2c01ce3dbca0e052da58 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -25,6 +25,9 @@ vi.mock('next-intl', () => ({
+       const dict: Record<string, string> = {
+         run: 'Python ausführen',
+         stop: 'Ausführung stoppen',
++        'show-code': 'Code anzeigen',
++        'hide-code': 'Code ausblenden',
++        'copy-clipboard': 'Copy',
+         loading: 'Python wird gestartet …',
+         'loading-packages': 'Pakete werden geladen …',
+         running: 'Wird ausgeführt …',
+@@ -59,9 +62,9 @@ vi.mock('react-syntax-highlighter/dist/cjs/styles/prism', () => ({
+   nightOwl: {},
+ }));
+ 
+-// Mock CopyToClipboardButton to avoid needing ToastProvider in unit tests
+-vi.mock('../common/clipboard-button', () => ({
+-  default: () => <button type="button">Copy</button>,
++// Keep the real Copy action while avoiding a ToastProvider in unit tests.
++vi.mock('../common/toast', () => ({
++  useToast: () => ({ success: vi.fn(), error: vi.fn() }),
+ }));
+ 
+ // Mock python-worker-client
+@@ -70,6 +73,7 @@ const mockLoadPythonRuntime = vi.fn().mockResolvedValue(undefined);
+ const mockCancelCurrentExecution = vi.fn();
+ const mockCreateObjectURL = vi.fn<(blob: Blob) => string>();
+ const mockRevokeObjectURL = vi.fn<(url: string) => void>();
++const mockWriteText = vi.fn().mockResolvedValue(undefined);
+ 
+ vi.mock('@/services/python-runtime/python-worker-client', () => ({
+   loadPythonRuntime: () => mockLoadPythonRuntime(),
+@@ -93,6 +97,8 @@ describe('CodeBlock output UI integration', () => {
+     mockExecutePython.mockReset();
+     mockLoadPythonRuntime.mockClear();
+     mockCancelCurrentExecution.mockClear();
++    mockWriteText.mockClear();
++    vi.stubGlobal('navigator', { clipboard: { writeText: mockWriteText } });
+     mockCreateObjectURL.mockReset();
+     mockCreateObjectURL.mockImplementation(
+       () => `blob:output-${mockCreateObjectURL.mock.calls.length}`,
+@@ -111,6 +117,7 @@ describe('CodeBlock output UI integration', () => {
+     );
+     container.remove();
+     vi.restoreAllMocks();
++    vi.unstubAllGlobals();
+   });
+ 
+   async function unmount() {
+@@ -183,6 +190,161 @@ describe('CodeBlock output UI integration', () => {
+     expect(container.querySelectorAll(`[data-testid="${bottomId}"]`)).toHaveLength(1);
+   }
+ 
++  function disclosureButton() {
++    const button = container.querySelector<HTMLButtonElement>('button[aria-controls]');
++    expect(button).not.toBeNull();
++    return button!;
++  }
++
++  function sourceRegion() {
++    const id = disclosureButton().getAttribute('aria-controls');
++    const region = document.getElementById(id!);
++    expect(region).not.toBeNull();
++    expect(container.contains(region)).toBe(true);
++    return region!;
++  }
++
++  async function toggleSource() {
++    await act(async () => disclosureButton().click());
++  }
++
++  it('starts collapsed and toggles the mounted source with accessible state and persistent focus', async () => {
++    const code = 'print("hello")';
++    await act(async () =>
++      root.render(<CodeBlock code={code} language="python" enablePythonExecution />),
++    );
++    const toggle = disclosureButton();
++    const region = sourceRegion();
++    const source = region.querySelector('pre');
++    expect(toggle.type).toBe('button');
++    expect(toggle.textContent).toBe('Code anzeigen');
++    expect(toggle.getAttribute('aria-expanded')).toBe('false');
++    expect(region.hidden).toBe(true);
++    expect(source?.textContent).toBe(code);
++    expect(container.querySelector('[data-testid="run-python-code"]')).not.toBeNull();
++    expect(container.querySelector('[data-testid="run-python-code-bottom"]')).toBeNull();
++
++    toggle.focus();
++    await toggleSource();
++    expect(disclosureButton()).toBe(toggle);
++    expect(toggle.textContent).toBe('Code ausblenden');
++    expect(toggle.getAttribute('aria-expanded')).toBe('true');
++    expect(region.hidden).toBe(false);
++    expect(document.activeElement).toBe(toggle);
++    expectActionIds(buttonsByName('Python ausführen'), 'run');
++
++    await toggleSource();
++    expect(sourceRegion()).toBe(region);
++    expect(region.querySelector('pre')).toBe(source);
++    expect(region.hidden).toBe(true);
++    expect(toggle.textContent).toBe('Code anzeigen');
++    expect(toggle.getAttribute('aria-expanded')).toBe('false');
++    expect(document.activeElement).toBe(toggle);
++    expect(container.querySelector('[data-testid="run-python-code"]')).not.toBeNull();
++    expect(container.querySelector('[data-testid="run-python-code-bottom"]')).toBeNull();
++    expect(mockLoadPythonRuntime).not.toHaveBeenCalled();
++    expect(mockExecutePython).not.toHaveBeenCalled();
++    expect(mockCancelCurrentExecution).not.toHaveBeenCalled();
++  });
++
++  it('copies the complete source while collapsed', async () => {
++    const code = 'import math\nprint(math.sqrt(4))';
++    await act(async () =>
++      root.render(<CodeBlock code={code} language="python" enablePythonExecution />),
++    );
++    const copy = container.querySelector<HTMLButtonElement>('[data-testid="copy-to-clipboard"]');
++    expect(copy).not.toBeNull();
++    expect(copy!.closest('[hidden]')).toBeNull();
++    await act(async () => copy!.click());
++    expect(mockWriteText).toHaveBeenCalledExactlyOnceWith(code);
++    expect(sourceRegion().hidden).toBe(true);
++    expect(mockExecutePython).not.toHaveBeenCalled();
++  });
++
++  it('runs once while collapsed and preserves visible output through toggles and rerun', async () => {
++    await renderAndRun({ status: 'success', stdout: 'FIRST', stderr: '', warnings: [], plots: [] });
++    expect(mockLoadPythonRuntime).toHaveBeenCalledTimes(1);
++    expect(mockExecutePython).toHaveBeenCalledTimes(1);
++    expect(sourceRegion().hidden).toBe(true);
++    const output = container.querySelector('[data-testid="python-code-output"]');
++    expect(output?.textContent).toContain('FIRST');
++    expect(output?.closest('[hidden]')).toBeNull();
++
++    await toggleSource();
++    await toggleSource();
++    expect(container.querySelector('[data-testid="python-code-output"]')).toBe(output);
++    expect(mockExecutePython).toHaveBeenCalledTimes(1);
++    expect(mockCancelCurrentExecution).not.toHaveBeenCalled();
++
++    mockExecutePython.mockResolvedValueOnce({
++      status: 'success',
++      stdout: 'SECOND',
++      stderr: '',
++      warnings: [],
++      plots: [],
++    });
++    await clickRun();
++    expect(mockExecutePython).toHaveBeenCalledTimes(2);
++    expect(sourceRegion().hidden).toBe(true);
++    expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++      'SECOND',
++    );
++    expect(
++      container.querySelector('[data-testid="python-code-output"]')?.textContent,
++    ).not.toContain('FIRST');
++  });
++
++  it('keeps independent source regions and expansion state for multiple Markdown Python blocks', async () => {
++    const markdown = '```python\nprint(1)\n```\n\n```python\nprint(2)\n```';
++    await act(async () =>
++      root.render(<MarkdownDisplay enablePythonExecution>{markdown}</MarkdownDisplay>),
++    );
++    const toggles = Array.from(
++      container.querySelectorAll<HTMLButtonElement>('button[aria-controls]'),
++    );
++    expect(toggles).toHaveLength(2);
++    const regions = toggles.map((toggle) =>
++      document.getElementById(toggle.getAttribute('aria-controls')!)!,
++    );
++    expect(regions[0]!.id).not.toBe(regions[1]!.id);
++    expect(regions.map((region) => region.hidden)).toEqual([true, true]);
++    await act(async () => toggles[0]!.click());
++    expect(regions.map((region) => region.hidden)).toEqual([false, true]);
++    expect(container.querySelectorAll('[data-testid="run-python-code"]')).toHaveLength(2);
++    expect(container.querySelectorAll('[data-testid="run-python-code-bottom"]')).toHaveLength(1);
++    expect(mockExecutePython).not.toHaveBeenCalled();
++  });
++
++  it('keeps streaming source visible until the existing renderer switch mounts an initially collapsed block', async () => {
++    await act(async () => root.render(<MarkdownDisplay>{'```python\nprint('}</MarkdownDisplay>));
++    expect(container.querySelector('button[aria-controls]')).toBeNull();
++    expect(container.querySelector('[hidden]')).toBeNull();
++    expect(buttonsByName('Python ausführen')).toHaveLength(0);
++
++    const completed = '```python\nprint(1)\n```';
++    await act(async () => root.render(<MarkdownDisplay>{completed}</MarkdownDisplay>));
++    expect(container.querySelector('button[aria-controls]')).toBeNull();
++    await act(async () =>
++      root.render(<MarkdownDisplay enablePythonExecution>{completed}</MarkdownDisplay>),
++    );
++    expect(sourceRegion().hidden).toBe(true);
++    await toggleSource();
++    const region = sourceRegion();
++    await act(async () =>
++      root.render(<MarkdownDisplay enablePythonExecution>{completed}</MarkdownDisplay>),
++    );
++    expect(sourceRegion()).toBe(region);
++    expect(region.hidden).toBe(false);
++
++    await act(async () => root.render(<MarkdownDisplay>{completed}</MarkdownDisplay>));
++    await act(async () =>
++      root.render(<MarkdownDisplay enablePythonExecution>{completed}</MarkdownDisplay>),
++    );
++    expect(sourceRegion()).not.toBe(region);
++    expect(sourceRegion().hidden).toBe(true);
++    expect(mockExecutePython).not.toHaveBeenCalled();
++  });
++
+   it.each(['top', 'bottom'])(
+     'executes once from the %s action and replaces output on rerun',
+     async (position) => {
+@@ -199,6 +361,8 @@ describe('CodeBlock output UI integration', () => {
+         root.render(<CodeBlock code={code} language="python" enablePythonExecution />),
+       );
+ 
++      await toggleSource();
++
+       const buttons = buttonsByName('Python ausführen');
+       expect(buttons).toHaveLength(2);
+       expectActionIds(buttons, 'run');
+@@ -207,7 +371,7 @@ describe('CodeBlock output UI integration', () => {
+         expect(button.disabled).toBe(false);
+         expect(button.textContent).toBe('Python ausführen');
+       }
+-      expect(container.querySelector('pre')?.nextElementSibling).toBe(buttons[1]!.parentElement);
++      expect(sourceRegion().nextElementSibling).toBe(buttons[1]!.parentElement);
+       expect(mockLoadPythonRuntime).not.toHaveBeenCalled();
+       expect(mockExecutePython).not.toHaveBeenCalled();
+ 
+@@ -241,66 +405,111 @@ describe('CodeBlock output UI integration', () => {
+     },
+   );
+ 
+-  it('shares every busy phase and prevents concurrent execution across both actions', async () => {
+-    let finishLoading!: () => void;
+-    let finishRun!: (result: PythonExecutionResult) => void;
+-    mockLoadPythonRuntime.mockImplementationOnce(
+-      () =>
+-        new Promise<void>((resolve) => {
+-          finishLoading = resolve;
+-        }),
+-    );
+-    mockExecutePython.mockImplementationOnce(
+-      () =>
+-        new Promise<PythonExecutionResult>((resolve) => {
+-          finishRun = resolve;
+-        }),
+-    );
+-    await act(async () =>
+-      root.render(<CodeBlock code="print(1)" language="python" enablePythonExecution />),
+-    );
+-    const [top, bottom] = buttonsByName('Python ausführen');
++  it.each(['top', 'bottom'])(
++    'shares every busy phase across toggles and stops from %s without concurrent execution',
++    async (placement) => {
++      let finishLoading!: () => void;
++      let finishRun!: (result: PythonExecutionResult) => void;
++      mockLoadPythonRuntime.mockImplementationOnce(
++        () =>
++          new Promise<void>((resolve) => {
++            finishLoading = resolve;
++          }),
++      );
++      mockExecutePython.mockImplementationOnce(
++        () =>
++          new Promise<PythonExecutionResult>((resolve) => {
++            finishRun = resolve;
++          }),
++      );
++      await act(async () =>
++        root.render(<CodeBlock code="print(1)" language="python" enablePythonExecution />),
++      );
++      await toggleSource();
++      const [top, bottom] = buttonsByName('Python ausführen');
+ 
+-    await act(async () => {
+-      bottom!.click();
+-      top!.click();
+-      bottom!.click();
+-    });
+-    expect(mockLoadPythonRuntime).toHaveBeenCalledTimes(1);
+-    expect(mockExecutePython).not.toHaveBeenCalled();
++      await act(async () => {
++        bottom!.click();
++        top!.click();
++        bottom!.click();
++      });
++      expect(mockLoadPythonRuntime).toHaveBeenCalledTimes(1);
++      expect(mockExecutePython).not.toHaveBeenCalled();
+ 
+-    function expectBusy(text: string) {
+-      expect(buttonsByName('Python ausführen')).toHaveLength(0);
+-      const stopButtons = buttonsByName('Ausführung stoppen');
+-      expect(stopButtons).toHaveLength(2);
+-      expectActionIds(stopButtons, 'stop');
+-      for (const button of stopButtons) {
+-        expect(button.textContent).toBe(text);
+-        expect(button.disabled).toBe(false);
++      function expectBusy(text: string) {
++        expect(buttonsByName('Python ausführen')).toHaveLength(0);
++        const stopButtons = buttonsByName('Ausführung stoppen');
++        expect(stopButtons).toHaveLength(2);
++        expectActionIds(stopButtons, 'stop');
++        for (const button of stopButtons) {
++          expect(button.textContent).toBe(text);
++          expect(button.disabled).toBe(false);
++        }
+       }
+-    }
+-    expectBusy('Python wird gestartet …');
+-    await act(async () => finishLoading());
+-    expect(mockExecutePython).toHaveBeenCalledTimes(1);
+-    const options = mockExecutePython.mock.calls[0]![1] as {
+-      onPhaseChange: (phase: string) => void;
+-    };
+-    await act(async () => options.onPhaseChange('loading-packages'));
+-    expectBusy('Pakete werden geladen …');
+-    await act(async () => options.onPhaseChange('executing'));
+-    expectBusy('Wird ausgeführt …');
+-    await act(async () => buttonsByName('Ausführung stoppen')[1]!.click());
+-    expect(mockCancelCurrentExecution).toHaveBeenCalledTimes(1);
+-    expect(mockExecutePython).toHaveBeenCalledTimes(1);
+-
+-    await act(async () =>
+-      finishRun({ status: 'success', stdout: '1', stderr: '', warnings: [], plots: [] }),
+-    );
+-    expect(buttonsByName('Python ausführen')).toHaveLength(2);
+-    expectActionIds(buttonsByName('Python ausführen'), 'run');
+-    expect(buttonsByName('Ausführung stoppen')).toHaveLength(0);
+-    expect(container.querySelectorAll('[data-testid="python-code-output"]')).toHaveLength(1);
+-  });
++      async function expectBusyAcrossToggles(text: string) {
++        const executions = mockExecutePython.mock.calls.length;
++        expectBusy(text);
++        await toggleSource();
++        expect(sourceRegion().hidden).toBe(true);
++        const stopButtons = buttonsByName('Ausführung stoppen');
++        expect(stopButtons).toHaveLength(1);
++        expect(stopButtons[0]!.dataset.testid).toBe('stop-python-code');
++        expect(stopButtons[0]!.textContent).toBe(text);
++        expect(container.querySelector('[data-testid="stop-python-code-bottom"]')).toBeNull();
++        expect(buttonsByName('Python ausführen')).toHaveLength(0);
++        await toggleSource();
++        expectBusy(text);
++        expect(mockLoadPythonRuntime).toHaveBeenCalledTimes(1);
++        expect(mockExecutePython).toHaveBeenCalledTimes(executions);
++        expect(mockCancelCurrentExecution).not.toHaveBeenCalled();
++      }
++      await expectBusyAcrossToggles('Python wird gestartet …');
++      await act(async () => finishLoading());
++      expect(mockExecutePython).toHaveBeenCalledTimes(1);
++      const options = mockExecutePython.mock.calls[0]![1] as {
++        onPhaseChange: (phase: string) => void;
++      };
++      await act(async () => options.onPhaseChange('loading-packages'));
++      await expectBusyAcrossToggles('Pakete werden geladen …');
++      await act(async () => options.onPhaseChange('executing'));
++      await expectBusyAcrossToggles('Wird ausgeführt …');
++      if (placement === 'top') {
++        await toggleSource();
++      }
++      await act(async () =>
++        buttonsByName('Ausführung stoppen')[placement === 'top' ? 0 : 1]!.click(),
++      );
++      expect(mockCancelCurrentExecution).toHaveBeenCalledTimes(1);
++      expect(mockExecutePython).toHaveBeenCalledTimes(1);
++
++      await toggleSource();
++      await toggleSource();
++      expect(mockCancelCurrentExecution).toHaveBeenCalledTimes(1);
++      expect(mockExecutePython).toHaveBeenCalledTimes(1);
++      expect(buttonsByName('Ausführung stoppen')[0]!.textContent).toBe('Wird ausgeführt …');
++      await act(async () =>
++        finishRun({
++          status: 'error',
++          stdout: '',
++          stderr: '',
++          warnings: [],
++          plots: [],
++          error: createPythonCancelledError(),
++        }),
++      );
++      if (placement === 'top') {
++        expect(sourceRegion().hidden).toBe(true);
++        expect(buttonsByName('Python ausführen')).toHaveLength(1);
++        await toggleSource();
++      }
++      expect(buttonsByName('Python ausführen')).toHaveLength(2);
++      expectActionIds(buttonsByName('Python ausführen'), 'run');
++      expect(buttonsByName('Ausführung stoppen')).toHaveLength(0);
++      expect(container.querySelector('[data-testid="python-code-error"]')?.textContent).toContain(
++        'Die Python-Ausführung wurde gestoppt.',
++      );
++    },
++  );
+ 
+   it.each([
+     { language: 'javascript', code: 'print(1)', enablePythonExecution: true },
+@@ -317,7 +526,11 @@ describe('CodeBlock output UI integration', () => {
+     await act(async () => root.render(<CodeBlock {...props} />));
+     expect(buttonsByName('Python ausführen')).toHaveLength(0);
+     expect(buttonsByName('Ausführung stoppen')).toHaveLength(0);
+-    expect(container.querySelector('pre')?.nextElementSibling).toBeNull();
++    expect(container.querySelector('button[aria-controls]')).toBeNull();
++    const source = container.querySelector('pre');
++    expect(source?.textContent).toBe(props.code);
++    expect(source?.closest('[hidden]')).toBeNull();
++    expect(source?.parentElement?.nextElementSibling).toBeNull();
+     expect(mockExecutePython).not.toHaveBeenCalled();
+   });
+ 
+@@ -404,6 +617,31 @@ describe('CodeBlock output UI integration', () => {
+     ]);
+     expect(mockRevokeObjectURL).not.toHaveBeenCalled();
+ 
++    const outputIds = [
++      'python-code-output',
++      'python-code-stderr',
++      'python-code-warnings',
++      'python-plot-0',
++      'python-animation-0',
++      'python-code-pdfs',
++      'download-pdf-button-0',
++    ];
++    const outputNodes = outputIds.map((id) => container.querySelector(`[data-testid="${id}"]`));
++    await toggleSource();
++    await toggleSource();
++    await flushAnimationFrame();
++    for (const [index, id] of outputIds.entries()) {
++      expect(container.querySelector(`[data-testid="${id}"]`)).toBe(outputNodes[index]);
++      expect(outputNodes[index]?.closest('[hidden]')).toBeNull();
++    }
++    expect(sourceRegion().hidden).toBe(true);
++    expect(plot?.getAttribute('src')).toBe('blob:output-1');
++    expect(animationImage()?.getAttribute('src')).toBe('blob:output-2');
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(2);
++    expect(mockRevokeObjectURL).not.toHaveBeenCalled();
++    expect(mockExecutePython).toHaveBeenCalledTimes(1);
++    expect(mockCancelCurrentExecution).not.toHaveBeenCalled();
++
+     await unmount();
+     expect(mockRevokeObjectURL).toHaveBeenCalledTimes(2);
+     expect(mockRevokeObjectURL).toHaveBeenCalledWith('blob:output-1');
+@@ -412,6 +650,8 @@ describe('CodeBlock output UI integration', () => {
+ 
+   it('keeps the same GIF URL on a parent rerender', async () => {
+     await renderAndRun(gifResult());
++    await toggleSource();
++    const region = sourceRegion();
+     const image = animationImage();
+     await act(async () => {
+       root.render(
+@@ -424,6 +664,8 @@ describe('CodeBlock output UI integration', () => {
+       );
+     });
+     await flushAnimationFrame();
++    expect(sourceRegion()).toBe(region);
++    expect(region.hidden).toBe(false);
+     expect(animationImage()).toBe(image);
+     expect(animationImage()?.getAttribute('src')).toBe('blob:output-1');
+     expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
+@@ -473,6 +715,17 @@ describe('CodeBlock output UI integration', () => {
+     expect(container.querySelector('[data-testid="python-code-error"]')).not.toBeNull();
+     expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
+     expect(mockRevokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:output-1');
++    const errorNode = container.querySelector('[data-testid="python-code-error"]');
++    const errorText = errorNode?.textContent;
++    await toggleSource();
++    await toggleSource();
++    expect(container.querySelector('[data-testid="python-code-error"]')).toBe(errorNode);
++    expect(errorNode?.textContent).toBe(errorText);
++    expect(errorNode?.closest('[hidden]')).toBeNull();
++    expect(sourceRegion().hidden).toBe(true);
++    expect(mockExecutePython).toHaveBeenCalledTimes(2);
++    expect(mockCancelCurrentExecution).not.toHaveBeenCalled();
++    expect(mockRevokeObjectURL).toHaveBeenCalledTimes(1);
+   });
+ 
+   it('cleans up a GIF when the next success result has no animation', async () => {
+@@ -519,6 +772,9 @@ describe('CodeBlock output UI integration', () => {
+       );
+     });
+ 
++    await toggleSource();
++    expect(sourceRegion().hidden).toBe(false);
++
+     const markdown = container.firstElementChild as HTMLElement;
+     const source = Array.from(markdown.querySelectorAll('pre')).find(
+       (element) => element.style.overflowX === 'auto',
+@@ -533,7 +789,7 @@ describe('CodeBlock output UI integration', () => {
+     for (const runButton of runButtons) {
+       expect(source?.contains(runButton)).toBe(false);
+     }
+-    expect(source?.nextElementSibling).toBe(runButtons[1]!.parentElement);
++    expect(sourceRegion().nextElementSibling).toBe(runButtons[1]!.parentElement);
+   });
+ 
+   it('Requirement A: renders no PDF download UI when result.pdfs is empty', async () => {
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 7b8de51ba6274b005a75e68455b984e4fc2b2106..5c5102adf90bf8c50e81b89b1b212523255a382f 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -4,7 +4,7 @@ import { DownloadSimpleIcon, FilePdfIcon, PlayIcon, WarningIcon } from '@phospho
+ import { Button } from '@ui/components/button';
+ import { Spinner } from '@ui/components/spinner';
+ import { useTranslations } from 'next-intl';
+-import React, { useEffect, useRef, useState } from 'react';
++import React, { useEffect, useId, useRef, useState } from 'react';
+ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+ import { nightOwl } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+ import StopIcon from '@/components/icons/stop';
+@@ -39,6 +39,8 @@ export default function CodeBlock({
+   ...props
+ }: CodeBlockProps) {
+   const t = useTranslations('python-code-block');
++  const [isExpanded, setIsExpanded] = useState(false);
++  const sourceRegionId = useId();
+   const [status, setStatus] = useState<ExecutionStatus>('idle');
+   const [result, setResult] = useState<PythonExecutionResult>();
+   const [plotUrls, setPlotUrls] = useState<string[]>([]);
+@@ -214,28 +216,42 @@ export default function CodeBlock({
+ 
+   return (
+     <div className="flex flex-col py-2 text-sm max-w-full">
+-      <div className="flex items-center justify-center bg-gray-300 py-2 px-2">
++      <div className="flex flex-wrap items-center justify-center bg-gray-300 py-2 px-2">
+         <span>{language}</span>
+         <div className="grow" />
+-        <div className="flex items-center gap-1">
++        <div className="flex max-w-full flex-wrap items-center justify-end gap-1">
+           <CopyToClipboardButton text={code} />
++          {isPythonExecutable && (
++            <Button
++              type="button"
++              variant="ghost"
++              size="sm"
++              aria-expanded={isExpanded}
++              aria-controls={sourceRegionId}
++              onClick={() => setIsExpanded((expanded) => !expanded)}
++            >
++              {t(isExpanded ? 'hide-code' : 'show-code')}
++            </Button>
++          )}
+           {renderPythonAction('top')}
+         </div>
+       </div>
+-      <SyntaxHighlighter
+-        // @ts-expect-error wrong typing
+-        style={nightOwl}
+-        language={language}
+-        PreTag="pre"
+-        {...props}
+-        customStyle={{
+-          overflowX: 'auto',
+-          margin: '0rem',
+-        }}
+-      >
+-        {code}
+-      </SyntaxHighlighter>
+-      {isPythonExecutable && (
++      <div id={sourceRegionId} hidden={isPythonExecutable && !isExpanded}>
++        <SyntaxHighlighter
++          // @ts-expect-error wrong typing
++          style={nightOwl}
++          language={language}
++          PreTag="pre"
++          {...props}
++          customStyle={{
++            overflowX: 'auto',
++            margin: '0rem',
++          }}
++        >
++          {code}
++        </SyntaxHighlighter>
++      </div>
++      {isPythonExecutable && isExpanded && (
+         <div className="flex justify-end border-x border-b bg-muted py-2 px-2">
+           {renderPythonAction('bottom')}
+         </div>

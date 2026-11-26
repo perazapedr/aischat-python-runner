@@ -1,0 +1,122 @@
+From 7327dc0dad15074ec5cabd1a465b908642af5201 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 23 Sep 2026 00:34:46 +0200
+Subject: fix(chat-bot): harden Python plot warning compatibility
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index 299c5e0cea36fd21fce497ebe5f6bdb5f85add4b..307e3ab469e70148601128571567cd54e67afad3 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -68,6 +68,11 @@ describe('constructChatSystemPrompt', () => {
+     expect(prompt).toContain('Verbotene Formulierungen vor der Ausführung');
+     expect(prompt).toContain('Konvention bei der Standardabweichung (ddof)');
+     expect(prompt).toContain('Stichproben-Standardabweichung (n-1)');
++    expect(prompt).toContain(
++      'Verwende in gewöhnlichen Python-Strings keine LaTeX-/MathText-Befehle mit Backslashes.',
++    );
++    expect(prompt).toContain('einfachen Text oder Unicode, zum Beispiel "2·b" statt "2\\,b"');
++    expect(prompt).toContain('Raw-String wie r"$\\frac{1}{2}$"');
+     expect(prompt).toContain(
+       'nicht vorhandene API oder Bibliothek (wie SymPy oder SciPy) zu verwenden',
+     );
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index 598de1cb5f3e8dd3eb9342e70d56c9945a2d9d27..12fa030f8f0b7349914c4a0d87d83d5653bbe9d8 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -726,6 +726,10 @@ Verwende für mathematische Zeichen nach Möglichkeit Unicode, zum Beispiel:
+ 
+ π ≤ ≥ √ ² ³ ∞ ≈
+ 
++Verwende in gewöhnlichen Python-Strings keine LaTeX-/MathText-Befehle mit Backslashes. Bevorzuge für normale erklärende Beschriftungen und Annotationen einfachen Text oder Unicode, zum Beispiel "2·b" statt "2\\,b".
++
++Wenn ein echter Matplotlib-MathText-Ausdruck Backslash-Befehle benötigt, verwende einen Raw-String wie r"$\\frac{1}{2}$", damit Python die Backslashes nicht als ungültige Escape-Sequenzen interpretiert.
++
+ Vermeide problematische oder unnötige LaTeX-/MathText-Konstruktionen.
+ 
+ Vermeide insbesondere:
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index b825db34ea2e3028e116bdaac3248dc1ac0420cb..618f7bdbfc20988e26b51ba9f161a360dda16177 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -547,6 +547,25 @@ describe('executePython', () => {
+       );
+     });
+ 
++    it('narrowly filters the known internal Matplotlib float-parameter warnings', async () => {
++      const runtime = createRuntime();
++
++      await executePython(runtime, 'import matplotlib.pyplot as plt\nprint("plot")');
++
++      const setupCode = vi
++        .mocked(runtime.runPython)
++        .mock.calls.map(([code]) => code)
++        .find((code) => typeof code === 'string' && code.includes('_setup_ais_plot_bridge'));
++
++      expect(setupCode).toContain(
++        'message=r"The (?:x|y|width|height) parameter as float was deprecated in Matplotlib 3\\.10"',
++      );
++      expect(setupCode).toContain('category=matplotlib.MatplotlibDeprecationWarning');
++      expect(setupCode).not.toContain(
++        'warnings.filterwarnings("ignore", category=matplotlib.MatplotlibDeprecationWarning)',
++      );
++    });
++
+     it('does not load matplotlib for normal Python', async () => {
+       const runtime = createRuntime();
+       const result = await executePython(runtime, 'print("hello")');
+@@ -969,6 +988,39 @@ describe('executePython', () => {
+       });
+     });
+ 
++    it('captures unrelated Matplotlib deprecation warnings', async () => {
++      const warning: PythonWarning = {
++        category: 'MatplotlibDeprecationWarning',
++        message: 'UNRELATED_MATPLOTLIB_WARNING',
++        filename: '<stdin>',
++        lineNumber: 4,
++      };
++      const runtime = createRuntime(({ emitWarning }) => emitWarning(warning));
++
++      const result = await executePython(
++        runtime,
++        'import warnings\nfrom matplotlib import MatplotlibDeprecationWarning\nwarnings.warn("UNRELATED_MATPLOTLIB_WARNING", MatplotlibDeprecationWarning)',
++      );
++
++      expect(result.status).toBe('success');
++      expect(result.warnings).toEqual([warning]);
++    });
++
++    it('captures SyntaxWarning without filtering it', async () => {
++      const warning: PythonWarning = {
++        category: 'SyntaxWarning',
++        message: '"\\," is an invalid escape sequence',
++        filename: '<exec>',
++        lineNumber: 1,
++      };
++      const runtime = createRuntime(({ emitWarning }) => emitWarning(warning));
++
++      const result = await executePython(runtime, 'text = "2\\,b"');
++
++      expect(result.status).toBe('success');
++      expect(result.warnings).toEqual([warning]);
++    });
++
+     it('captures NumPy RuntimeWarning cleanly with status success and empty stderr', async () => {
+       const numpyWarning: PythonWarning = {
+         category: 'RuntimeWarning',
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index 9acf7c82b994b90d5ed26ec8419120b800222725..71bfb2df3cdf68e397f834dcd55f9696120fa369 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -130,7 +130,9 @@ def _setup_ais_plot_bridge():
+ 
+     import matplotlib
+     matplotlib.use("Agg")
+-    warnings.filterwarnings("ignore", message=r"The [xy] parameter as float was deprecated in Matplotlib 3\.10", category=matplotlib.MatplotlibDeprecationWarning)
++    # Pyodide's Matplotlib bindings misclassify these internal integer arguments as floats.
++    # Revisit this compatibility filter when upgrading Matplotlib or Pyodide.
++    warnings.filterwarnings("ignore", message=r"The (?:x|y|width|height) parameter as float was deprecated in Matplotlib 3\\.10", category=matplotlib.MatplotlibDeprecationWarning)
+     import matplotlib.pyplot as plt
+     import matplotlib._pylab_helpers as pylab_helpers
+     from matplotlib.backend_bases import FigureManagerBase

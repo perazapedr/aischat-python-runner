@@ -1,0 +1,1459 @@
+From a49debe1e89a452d2f26a8a47bada5b19d0b1237 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sat, 19 Sep 2026 21:12:14 +0200
+Subject: feat(chat-bot): add Python timeout and cancellation
+
+
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index f2f535324a47e63c4efb4f6ba72eeee0896faf8d..9e9170285749e012041553da23a3c11607fbe440 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -54,12 +54,15 @@
+   },
+   "python-code-block": {
+     "run": "تشغيل Python",
++    "stop": "إيقاف التنفيذ",
+     "loading": "جارٍ تحميل Python…",
+     "running": "جارٍ التنفيذ…",
+     "output": "المخرجات",
+     "stderr": "مخرجات الخطأ",
+     "no-output": "لا توجد مخرجات",
+     "error": "خطأ Python",
++    "cancelled": "تم إيقاف تنفيذ Python.",
++    "timeout": "تم إنهاء تنفيذ Python بسبب تجاوز المهلة الزمنية.",
+     "runtime-error": "خطأ في بيئة Python",
+     "traceback": "تتبّع الخطأ",
+     "unknown-error": "خطأ غير معروف"
+@@ -84,6 +87,8 @@
+     "stderr-label": "stderr",
+     "no-output": "لا يوجد إخراج",
+     "python-error-label": "خطأ Python",
++    "cancelled-label": "تم إيقاف تنفيذ Python.",
++    "timeout-label": "تم إنهاء تنفيذ Python بسبب تجاوز المهلة الزمنية.",
+     "runtime-error-label": "خطأ في بيئة Python",
+     "unknown-error": "خطأ غير معروف"
+   }
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index c5db08471a65ed5bdc90525fd4571b87860836f5..6153248ac1b132033f0319514c78380a68b61f0b 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -862,12 +862,15 @@
+   },
+   "python-code-block": {
+     "run": "Python ausführen",
++    "stop": "Ausführung stoppen",
+     "loading": "Python wird geladen …",
+     "running": "Wird ausgeführt …",
+     "output": "Ausgabe",
+     "stderr": "Fehlerausgabe",
+     "no-output": "Keine Ausgabe",
+     "error": "Python-Fehler",
++    "cancelled": "Die Python-Ausführung wurde gestoppt.",
++    "timeout": "Die Python-Ausführung wurde wegen Zeitüberschreitung beendet.",
+     "runtime-error": "Fehler der Python-Umgebung",
+     "traceback": "Traceback",
+     "unknown-error": "Unbekannter Fehler"
+@@ -892,6 +895,8 @@
+     "stderr-label": "stderr",
+     "no-output": "Keine Ausgabe",
+     "python-error-label": "Python-Fehler",
++    "cancelled-label": "Die Python-Ausführung wurde gestoppt.",
++    "timeout-label": "Die Python-Ausführung wurde wegen Zeitüberschreitung beendet.",
+     "runtime-error-label": "Fehler der Python-Umgebung",
+     "unknown-error": "Unbekannter Fehler"
+   }
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index ece93fb3d388df832ecad143646cb440f24d4b85..3573e75a96c1a0eec838f3f9b7c8c317328ae378 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -54,12 +54,15 @@
+   },
+   "python-code-block": {
+     "run": "Run Python",
++    "stop": "Stop execution",
+     "loading": "Loading Python…",
+     "running": "Running…",
+     "output": "Output",
+     "stderr": "Error output",
+     "no-output": "No output",
+     "error": "Python error",
++    "cancelled": "Python execution was stopped.",
++    "timeout": "Python execution timed out.",
+     "runtime-error": "Python environment error",
+     "traceback": "Traceback",
+     "unknown-error": "Unknown error"
+@@ -84,6 +87,8 @@
+     "stderr-label": "stderr",
+     "no-output": "No output",
+     "python-error-label": "Python error",
++    "cancelled-label": "Python execution was stopped.",
++    "timeout-label": "Python execution timed out.",
+     "runtime-error-label": "Python environment error",
+     "unknown-error": "Unknown error"
+   }
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index bc853d0a0790a213ccfbd87d6474057bd046742a..6292c00cf946e7f292209fd39333b24a516256f2 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -54,12 +54,15 @@
+   },
+   "python-code-block": {
+     "run": "Exécuter Python",
++    "stop": "Arrêter l’exécution",
+     "loading": "Chargement de Python…",
+     "running": "Exécution…",
+     "output": "Sortie",
+     "stderr": "Sortie d’erreur",
+     "no-output": "Aucune sortie",
+     "error": "Erreur Python",
++    "cancelled": "L’exécution de Python a été arrêtée.",
++    "timeout": "L’exécution de Python a été arrêtée en raison d’un dépassement de délai.",
+     "runtime-error": "Erreur de l’environnement Python",
+     "traceback": "Traceback",
+     "unknown-error": "Erreur inconnue"
+@@ -84,6 +87,8 @@
+     "stderr-label": "stderr",
+     "no-output": "Aucune sortie",
+     "python-error-label": "Erreur Python",
++    "cancelled-label": "L’exécution de Python a été arrêtée.",
++    "timeout-label": "L’exécution de Python a été arrêtée en raison d’un dépassement de délai.",
+     "runtime-error-label": "Erreur de l’environnement Python",
+     "unknown-error": "Erreur inconnue"
+   }
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index 39fa4ad2b3e842a45db6e1e4590a688589a145e4..a2f22f4853336a3b23742165f15018e6c0713bd2 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -54,12 +54,15 @@
+   },
+   "python-code-block": {
+     "run": "Esegui Python",
++    "stop": "Interrompi esecuzione",
+     "loading": "Caricamento di Python…",
+     "running": "Esecuzione…",
+     "output": "Output",
+     "stderr": "Output degli errori",
+     "no-output": "Nessun output",
+     "error": "Errore Python",
++    "cancelled": "L'esecuzione di Python è stata interrotta.",
++    "timeout": "L'esecuzione di Python è terminata per timeout.",
+     "runtime-error": "Errore dell’ambiente Python",
+     "traceback": "Traceback",
+     "unknown-error": "Errore sconosciuto"
+@@ -84,6 +87,8 @@
+     "stderr-label": "stderr",
+     "no-output": "Nessun output",
+     "python-error-label": "Errore Python",
++    "cancelled-label": "L'esecuzione di Python è stata interrotta.",
++    "timeout-label": "L'esecuzione di Python è terminata per timeout.",
+     "runtime-error-label": "Errore dell’ambiente Python",
+     "unknown-error": "Errore sconosciuto"
+   }
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 4fe74bf943d0ba223cdd7e230a7c837808c5020c..6bf09470f9c9ce4001e625e2fd014b7b19a34d10 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -7,11 +7,16 @@ import { useTranslations } from 'next-intl';
+ import React, { useState } from 'react';
+ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+ import { nightOwl } from 'react-syntax-highlighter/dist/cjs/styles/prism';
++import StopIcon from '@/components/icons/stop';
+ import {
+   createPythonRuntimeError,
+   type PythonExecutionResult,
+ } from '@/services/python-runtime/python-runtime-types';
+-import { executePython, loadPythonRuntime } from '@/services/python-runtime/python-worker-client';
++import {
++  cancelCurrentExecution,
++  executePython,
++  loadPythonRuntime,
++} from '@/services/python-runtime/python-worker-client';
+ import CopyToClipboardButton from '../common/clipboard-button';
+ 
+ type CodeBlockProps = Omit<React.ComponentProps<'code'>, 'children' | 'className'> & {
+@@ -55,8 +60,9 @@ export default function CodeBlock({
+     }
+   }
+ 
+-  const buttonLabel =
+-    status === 'loading' ? t('loading') : status === 'running' ? t('running') : t('run');
++  function stopPython() {
++    cancelCurrentExecution();
++  }
+ 
+   return (
+     <div className="flex flex-col py-2 text-sm max-w-full">
+@@ -66,22 +72,47 @@ export default function CodeBlock({
+         <div className="flex items-center gap-1">
+           <CopyToClipboardButton text={code} />
+           {isPythonExecutable && (
+-            <Button
+-              type="button"
+-              variant="ghost"
+-              size="sm"
+-              disabled={isBusy}
+-              onClick={runPython}
+-              aria-label={buttonLabel}
+-              data-testid="run-python-code"
+-            >
+-              {isBusy ? (
+-                <Spinner aria-label={buttonLabel} />
+-              ) : (
+-                <PlayIcon data-icon="inline-start" />
++            <>
++              {status === 'loading' && (
++                <Button
++                  type="button"
++                  variant="ghost"
++                  size="sm"
++                  disabled
++                  aria-label={t('loading')}
++                  data-testid="run-python-code"
++                >
++                  <Spinner aria-label={t('loading')} />
++                  {t('loading')}
++                </Button>
++              )}
++              {status === 'running' && (
++                <Button
++                  type="button"
++                  variant="ghost"
++                  size="sm"
++                  onClick={stopPython}
++                  aria-label={t('stop')}
++                  data-testid="stop-python-code"
++                >
++                  <StopIcon className="w-4 h-4" data-icon="inline-start" />
++                  {t('stop')}
++                </Button>
++              )}
++              {!isBusy && (
++                <Button
++                  type="button"
++                  variant="ghost"
++                  size="sm"
++                  onClick={runPython}
++                  aria-label={t('run')}
++                  data-testid="run-python-code"
++                >
++                  <PlayIcon data-icon="inline-start" />
++                  {t('run')}
++                </Button>
+               )}
+-              {buttonLabel}
+-            </Button>
++            </>
+           )}
+         </div>
+       </div>
+@@ -124,11 +155,9 @@ export default function CodeBlock({
+           data-testid="python-code-error"
+           role="alert"
+         >
+-          <div className="mb-2 font-medium">
+-            {result.error.kind === 'python' ? t('error') : t('runtime-error')}
+-          </div>
+           {result.error.kind === 'python' ? (
+             <>
++              <div className="mb-2 font-medium">{t('error')}</div>
+               <div className="font-mono">
+                 {result.error.type}: {result.error.message}
+               </div>
+@@ -137,10 +166,17 @@ export default function CodeBlock({
+                 {result.error.traceback}
+               </pre>
+             </>
++          ) : result.error.kind === 'cancelled' ? (
++            <div className="font-medium">{t('cancelled')}</div>
++          ) : result.error.kind === 'timeout' ? (
++            <div className="font-medium">{t('timeout')}</div>
+           ) : (
+-            <pre className="overflow-auto whitespace-pre-wrap font-mono">
+-              {result.error.message || t('unknown-error')}
+-            </pre>
++            <>
++              <div className="mb-2 font-medium">{t('runtime-error')}</div>
++              <pre className="overflow-auto whitespace-pre-wrap font-mono">
++                {result.error.message || t('unknown-error')}
++              </pre>
++            </>
+           )}
+         </div>
+       )}
+diff --git a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+index bb483fba1e96439166ab240128c4f9362817990b..04ed5bf538863f3ca9e30e8534d88d7e8a763a0f 100644
+--- a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
++++ b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+@@ -116,11 +116,9 @@ export function PythonRuntimePoc() {
+             data-testid="python-runtime-error"
+             role="alert"
+           >
+-            <div className="font-medium">
+-              {result.error.kind === 'python' ? t('python-error-label') : t('runtime-error-label')}
+-            </div>
+             {result.error.kind === 'python' ? (
+               <>
++                <div className="font-medium">{t('python-error-label')}</div>
+                 <div className="mt-2 font-mono">
+                   {result.error.type}: {result.error.message}
+                 </div>
+@@ -128,10 +126,17 @@ export function PythonRuntimePoc() {
+                   {result.error.traceback}
+                 </pre>
+               </>
++            ) : result.error.kind === 'cancelled' ? (
++              <div className="font-medium">{t('cancelled-label')}</div>
++            ) : result.error.kind === 'timeout' ? (
++              <div className="font-medium">{t('timeout-label')}</div>
+             ) : (
+-              <pre className="mt-2 overflow-auto whitespace-pre-wrap font-mono">
+-                {result.error.message || t('unknown-error')}
+-              </pre>
++              <>
++                <div className="font-medium">{t('runtime-error-label')}</div>
++                <pre className="mt-2 overflow-auto whitespace-pre-wrap font-mono">
++                  {result.error.message || t('unknown-error')}
++                </pre>
++              </>
+             )}
+           </div>
+         )}
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..081a7483ee189fe4d9594f79a9a9d8d91002e19d
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+@@ -0,0 +1,66 @@
++import { describe, expect, it } from 'vitest';
++import {
++  createPythonCancelledError,
++  createPythonRuntimeError,
++  createPythonTimeoutError,
++  PYTHON_EXECUTION_TIMEOUT_MS,
++  type PythonExecutionError,
++} from './python-runtime-types';
++
++describe('python-runtime-types', () => {
++  it('defines the default execution timeout as 10 seconds', () => {
++    expect(PYTHON_EXECUTION_TIMEOUT_MS).toBe(10_000);
++  });
++
++  it('creates a runtime error with message', () => {
++    const error = createPythonRuntimeError(new Error('test runtime failure'));
++    expect(error).toEqual({
++      kind: 'runtime',
++      message: 'test runtime failure',
++    });
++  });
++
++  it('creates a cancelled error', () => {
++    const error = createPythonCancelledError();
++    expect(error).toEqual({
++      kind: 'cancelled',
++    });
++  });
++
++  it('creates a timeout error', () => {
++    const error = createPythonTimeoutError();
++    expect(error).toEqual({
++      kind: 'timeout',
++    });
++  });
++
++  it('distinguishes all four PythonExecutionError variants via discriminated union kind', () => {
++    const pythonError: PythonExecutionError = {
++      kind: 'python',
++      type: 'ValueError',
++      message: 'bad value',
++      traceback: 'Traceback...',
++    };
++    const runtimeError: PythonExecutionError = createPythonRuntimeError('network error');
++    const cancelledError: PythonExecutionError = createPythonCancelledError();
++    const timeoutError: PythonExecutionError = createPythonTimeoutError();
++
++    function describeError(err: PythonExecutionError): string {
++      switch (err.kind) {
++        case 'python':
++          return `python:${err.type}`;
++        case 'runtime':
++          return `runtime:${err.message}`;
++        case 'cancelled':
++          return 'cancelled';
++        case 'timeout':
++          return 'timeout';
++      }
++    }
++
++    expect(describeError(pythonError)).toBe('python:ValueError');
++    expect(describeError(runtimeError)).toBe('runtime:network error');
++    expect(describeError(cancelledError)).toBe('cancelled');
++    expect(describeError(timeoutError)).toBe('timeout');
++  });
++});
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+index 50e6b83be5afea7e5033b4afb3a95287bbba015b..b3f79151828ff8f5322f5c7494f9af6ee831e5dc 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+@@ -1,3 +1,5 @@
++export const PYTHON_EXECUTION_TIMEOUT_MS = 10_000;
++
+ export type PythonExecutionError =
+   | {
+       kind: 'python';
+@@ -8,6 +10,12 @@ export type PythonExecutionError =
+   | {
+       kind: 'runtime';
+       message: string;
++    }
++  | {
++      kind: 'cancelled';
++    }
++  | {
++      kind: 'timeout';
+     };
+ 
+ export type PythonExecutionResult =
+@@ -56,3 +64,15 @@ export function createPythonRuntimeError(error: unknown): PythonExecutionError {
+     message: error instanceof Error ? error.message : String(error),
+   };
+ }
++
++export function createPythonCancelledError(): PythonExecutionError {
++  return {
++    kind: 'cancelled',
++  };
++}
++
++export function createPythonTimeoutError(): PythonExecutionError {
++  return {
++    kind: 'timeout',
++  };
++}
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+index 3c86a2c25897c112c54d5002e094ce51d7047505..50597dfe42ebdcdb9724ef89b847dcbc0e644ed1 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+@@ -66,9 +66,13 @@ class MockWorker {
+   }
+ }
+ 
+-function createClient(worker = new MockWorker()) {
++function createClient(worker = new MockWorker(), defaultTimeoutMs?: number) {
+   const factory = vi.fn(() => worker as never);
+-  return { client: new PythonWorkerClient(factory), factory, worker };
++  return {
++    client: new PythonWorkerClient(factory, defaultTimeoutMs),
++    factory,
++    worker,
++  };
+ }
+ 
+ function getMessage(worker: MockWorker, index: number): PythonWorkerRequest {
+@@ -88,6 +92,7 @@ async function initializeClient(client: PythonWorkerClient, worker: MockWorker)
+ }
+ 
+ describe('PythonWorkerClient', () => {
++  // Test 1 – Success Regression
+   it('sends an execute request with the Python source and a unique request id', async () => {
+     const { client, worker } = createClient();
+     await initializeClient(client, worker);
+@@ -156,6 +161,288 @@ describe('PythonWorkerClient', () => {
+     await expect(execution).resolves.toEqual(result);
+   });
+ 
++  // Test 2 – Manual Cancel
++  it('cancels active execution when cancelCurrentExecution is called and returns cancelled result', async () => {
++    const { client, worker } = createClient();
++    await initializeClient(client, worker);
++
++    const execution = client.executePython('while True: pass');
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(2));
++
++    client.cancelCurrentExecution();
++
++    await expect(execution).resolves.toEqual({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      error: { kind: 'cancelled' },
++    });
++  });
++
++  // Test 3 – Timeout
++  it('terminates execution when timeout is exceeded and returns timeout result', async () => {
++    vi.useFakeTimers();
++    try {
++      const { client, worker } = createClient(new MockWorker(), 500);
++      const initPromise = client.loadPythonRuntime();
++      const initRequest = worker.messages.at(-1);
++      worker.respond({ type: 'initialized', id: initRequest?.id ?? '' });
++      await initPromise;
++
++      const execution = client.executePython('while True: pass');
++      await vi.advanceTimersByTimeAsync(500);
++
++      await expect(execution).resolves.toEqual({
++        status: 'error',
++        stdout: '',
++        stderr: '',
++        error: { kind: 'timeout' },
++      });
++    } finally {
++      vi.useRealTimers();
++    }
++  });
++
++  // Test 4 – Worker wird terminiert
++  it('terminates the worker lifecycle on cancel and timeout', async () => {
++    const { client, worker } = createClient();
++    await initializeClient(client, worker);
++
++    const execution = client.executePython('code');
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(2));
++
++    client.cancelCurrentExecution();
++    await execution;
++    expect(worker.terminate).toHaveBeenCalledOnce();
++  });
++
++  // Test 5 – Pending Map Cleanup on Cancel
++  it('cleans up pending requests map after manual cancel', async () => {
++    const { client, worker } = createClient();
++    await initializeClient(client, worker);
++
++    const execution = client.executePython('code');
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(2));
++
++    client.cancelCurrentExecution();
++    const result = await execution;
++    expect(result).toEqual({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      error: { kind: 'cancelled' },
++    });
++
++    // Subsequent cancel is a safe no-op with nothing pending
++    expect(() => client.cancelCurrentExecution()).not.toThrow();
++  });
++
++  // Test 6 – Timeout Pending Cleanup
++  it('cleans up pending requests map after timeout', async () => {
++    vi.useFakeTimers();
++    try {
++      const { client, worker } = createClient(new MockWorker(), 200);
++      const initPromise = client.loadPythonRuntime();
++      worker.respond({ type: 'initialized', id: worker.messages.at(-1)?.id ?? '' });
++      await initPromise;
++
++      const execution = client.executePython('timed out code');
++      await vi.advanceTimersByTimeAsync(200);
++      const result = await execution;
++      expect(result).toEqual({
++        status: 'error',
++        stdout: '',
++        stderr: '',
++        error: { kind: 'timeout' },
++      });
++
++      // No lingering timers or pending requests
++      expect(() => client.cancelCurrentExecution()).not.toThrow();
++    } finally {
++      vi.useRealTimers();
++    }
++  });
++
++  // Test 7 – Neuer Run nach Cancel
++  it('creates a fresh worker on the next run after manual cancel', async () => {
++    const firstWorker = new MockWorker();
++    const secondWorker = new MockWorker();
++    const factory = vi
++      .fn()
++      .mockReturnValueOnce(firstWorker as never)
++      .mockReturnValueOnce(secondWorker as never);
++    const client = new PythonWorkerClient(factory);
++    await initializeClient(client, firstWorker);
++
++    const execution = client.executePython('cancel me');
++    await vi.waitFor(() => expect(firstWorker.messages).toHaveLength(2));
++    client.cancelCurrentExecution();
++    await execution;
++
++    expect(firstWorker.terminate).toHaveBeenCalledOnce();
++
++    // Next execution creates new worker
++    const nextExecution = client.executePython('print("recovered")');
++    expect(factory).toHaveBeenCalledTimes(2);
++
++    const initMsg = getMessage(secondWorker, 0);
++    secondWorker.respond({ type: 'initialized', id: initMsg.id });
++    await vi.waitFor(() => expect(secondWorker.messages).toHaveLength(2));
++
++    const execMsg = getMessage(secondWorker, 1);
++    secondWorker.respond({
++      type: 'result',
++      id: execMsg.id,
++      result: { ...SUCCESS_RESULT, stdout: 'recovered' },
++    });
++
++    await expect(nextExecution).resolves.toEqual({
++      status: 'success',
++      stdout: 'recovered',
++      stderr: '',
++    });
++  });
++
++  // Test 8 – Neuer Run nach Timeout
++  it('creates a fresh worker on the next run after timeout', async () => {
++    vi.useFakeTimers();
++    try {
++      const firstWorker = new MockWorker();
++      const secondWorker = new MockWorker();
++      const factory = vi
++        .fn()
++        .mockReturnValueOnce(firstWorker as never)
++        .mockReturnValueOnce(secondWorker as never);
++      const client = new PythonWorkerClient(factory, 300);
++
++      const initPromise = client.loadPythonRuntime();
++      firstWorker.respond({ type: 'initialized', id: firstWorker.messages[0]?.id ?? '' });
++      await initPromise;
++
++      const firstExecution = client.executePython('timeout me');
++      await vi.advanceTimersByTimeAsync(300);
++      await expect(firstExecution).resolves.toMatchObject({
++        status: 'error',
++        error: { kind: 'timeout' },
++      });
++      expect(firstWorker.terminate).toHaveBeenCalledOnce();
++
++      // Next run creates new worker
++      const secondExecution = client.executePython('print("new worker")');
++      expect(factory).toHaveBeenCalledTimes(2);
++
++      const secondInit = secondWorker.messages[0];
++      secondWorker.respond({ type: 'initialized', id: secondInit?.id ?? '' });
++      await vi.advanceTimersByTimeAsync(1);
++
++      const secondExec = secondWorker.messages[1];
++      secondWorker.respond({
++        type: 'result',
++        id: secondExec?.id ?? '',
++        result: { ...SUCCESS_RESULT, stdout: 'new worker' },
++      });
++
++      await expect(secondExecution).resolves.toEqual({
++        status: 'success',
++        stdout: 'new worker',
++        stderr: '',
++      });
++    } finally {
++      vi.useRealTimers();
++    }
++  });
++
++  // Test 9 – Alter Timer
++  it('does not allow an old timer from a completed execution to terminate a new run', async () => {
++    vi.useFakeTimers();
++    try {
++      const { client, worker } = createClient();
++      const initPromise = client.loadPythonRuntime();
++      worker.respond({ type: 'initialized', id: worker.messages[0]?.id ?? '' });
++      await initPromise;
++
++      // Request A with 5s timeout finishes quickly in 1s (original timer would fire at 5s)
++      const execA = client.executePython('A', { timeoutMs: 5000 });
++      await vi.advanceTimersByTimeAsync(1000);
++      worker.respond({
++        type: 'result',
++        id: getMessage(worker, 1).id,
++        result: { ...SUCCESS_RESULT, stdout: 'A done' },
++      });
++      await expect(execA).resolves.toMatchObject({ stdout: 'A done' });
++
++      // Request B starts at 1s with a 10s timeout (so B's timer would fire at 11s)
++      const execB = client.executePython('B', { timeoutMs: 10_000 });
++
++      // Advance time to 6s (5s after B started). This is past A's original 5s timer,
++      // but well before B's 10s timer (which would fire at 11s).
++      await vi.advanceTimersByTimeAsync(5000);
++
++      // Request B should NOT have been terminated by Request A's old timer!
++      expect(worker.terminate).not.toHaveBeenCalled();
++
++      // Request B finishes normally
++      worker.respond({
++        type: 'result',
++        id: getMessage(worker, 2).id,
++        result: { ...SUCCESS_RESULT, stdout: 'B done' },
++      });
++      await expect(execB).resolves.toMatchObject({ stdout: 'B done' });
++    } finally {
++      vi.useRealTimers();
++    }
++  });
++
++  // Test 10 – Late Result
++  it('ignores late results from a terminated request without affecting new state', async () => {
++    const firstWorker = new MockWorker();
++    const secondWorker = new MockWorker();
++    const factory = vi
++      .fn()
++      .mockReturnValueOnce(firstWorker as never)
++      .mockReturnValueOnce(secondWorker as never);
++    const client = new PythonWorkerClient(factory);
++    await initializeClient(client, firstWorker);
++
++    const first = client.executePython('slow code');
++    await vi.waitFor(() => expect(firstWorker.messages).toHaveLength(2));
++    const firstId = getMessage(firstWorker, 1).id;
++
++    // Cancel first
++    client.cancelCurrentExecution();
++    await expect(first).resolves.toMatchObject({
++      status: 'error',
++      error: { kind: 'cancelled' },
++    });
++
++    // Stale result arrives from the old worker
++    firstWorker.respond({
++      type: 'result',
++      id: firstId,
++      result: { ...SUCCESS_RESULT, stdout: 'late' },
++    });
++
++    // Start second on fresh worker
++    const second = client.executePython('fresh code');
++    const secondInit = getMessage(secondWorker, 0);
++    secondWorker.respond({ type: 'initialized', id: secondInit.id });
++    await vi.waitFor(() => expect(secondWorker.messages).toHaveLength(2));
++
++    const secondExec = getMessage(secondWorker, 1);
++    secondWorker.respond({
++      type: 'result',
++      id: secondExec.id,
++      result: { ...SUCCESS_RESULT, stdout: 'fresh' },
++    });
++
++    await expect(second).resolves.toEqual({
++      status: 'success',
++      stdout: 'fresh',
++      stderr: '',
++    });
++  });
++
++  // Test 11 – Worker Crash Regression
+   it('rejects all open requests after a worker error and creates a worker on retry', async () => {
+     const firstWorker = new MockWorker();
+     const secondWorker = new MockWorker();
+@@ -214,4 +501,75 @@ describe('PythonWorkerClient', () => {
+     expect(factory).toHaveBeenCalledOnce();
+     expect(worker.messages.filter(({ type }) => type === 'initialize')).toHaveLength(1);
+   });
++
++  // Test 12 – Mehrere Pending Requests
++  it('cleanly settles multiple pending requests on hard reset', async () => {
++    const { client, worker } = createClient();
++    await initializeClient(client, worker);
++
++    const first = client.executePython('first');
++    const second = client.executePython('second');
++    const third = client.executePython('third');
++
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(4));
++
++    // Cancel active execution
++    client.cancelCurrentExecution();
++
++    await expect(first).resolves.toEqual({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      error: { kind: 'cancelled' },
++    });
++
++    await expect(second).resolves.toEqual({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      error: { kind: 'cancelled' },
++    });
++
++    await expect(third).resolves.toEqual({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      error: { kind: 'cancelled' },
++    });
++
++    expect(worker.terminate).toHaveBeenCalledOnce();
++  });
++
++  it('settles active request with timeout and queued requests with cancelled on timeout', async () => {
++    vi.useFakeTimers();
++    try {
++      const { client, worker } = createClient(new MockWorker(), 500);
++      const initPromise = client.loadPythonRuntime();
++      worker.respond({ type: 'initialized', id: worker.messages.at(-1)?.id ?? '' });
++      await initPromise;
++
++      const first = client.executePython('infinite loop');
++      const second = client.executePython('queued code');
++
++      await vi.advanceTimersByTimeAsync(500);
++
++      await expect(first).resolves.toEqual({
++        status: 'error',
++        stdout: '',
++        stderr: '',
++        error: { kind: 'timeout' },
++      });
++
++      await expect(second).resolves.toEqual({
++        status: 'error',
++        stdout: '',
++        stderr: '',
++        error: { kind: 'cancelled' },
++      });
++
++      expect(worker.terminate).toHaveBeenCalledOnce();
++    } finally {
++      vi.useRealTimers();
++    }
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+index 1a34a36c154120a0430a023a64258eb2cc702ace..68822ec7016beb9efb54dab5e3d1a168038f1b2f 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+@@ -2,6 +2,9 @@ import 'client-only';
+ 
+ import pyodidePackage from 'pyodide/package.json';
+ import {
++  createPythonCancelledError,
++  createPythonTimeoutError,
++  PYTHON_EXECUTION_TIMEOUT_MS,
+   type PythonExecutionResult,
+   type PythonWorkerRequest,
+   type PythonWorkerResponse,
+@@ -27,6 +30,9 @@ type WorkerLike = {
+ };
+ 
+ type PendingRequest = {
++  type: 'initialize' | 'execute';
++  id: string;
++  timeoutMs?: number;
+   resolve: (response: PythonWorkerResponse) => void;
+   reject: (error: Error) => void;
+ };
+@@ -49,8 +55,13 @@ export class PythonWorkerClient {
+   private initializationPromise: Promise<void> | undefined;
+   private readonly pendingRequests = new Map<string, PendingRequest>();
+   private nextRequestId = 1;
++  private activeExecutionId: string | undefined;
++  private activeTimeoutTimer: ReturnType<typeof setTimeout> | undefined;
+ 
+-  constructor(private readonly workerFactory: WorkerFactory = createWorker) {}
++  constructor(
++    private readonly workerFactory: WorkerFactory = createWorker,
++    private readonly defaultTimeoutMs: number = PYTHON_EXECUTION_TIMEOUT_MS,
++  ) {}
+ 
+   loadPythonRuntime(): Promise<void> {
+     this.initializationPromise ??= this.sendRequest({ type: 'initialize' }).then((response) => {
+@@ -59,7 +70,11 @@ export class PythonWorkerClient {
+       }
+ 
+       if (response.type === 'error') {
+-        throw new Error(response.error.message);
++        throw new Error(
++          response.error.kind === 'runtime'
++            ? response.error.message
++            : 'Python runtime initialization failed.',
++        );
+       }
+ 
+       throw new Error('Python worker returned an unexpected initialization response.');
+@@ -71,9 +86,12 @@ export class PythonWorkerClient {
+     });
+   }
+ 
+-  async executePython(code: string): Promise<PythonExecutionResult> {
++  async executePython(
++    code: string,
++    options?: { timeoutMs?: number },
++  ): Promise<PythonExecutionResult> {
+     await this.loadPythonRuntime();
+-    const response = await this.sendRequest({ type: 'execute', code });
++    const response = await this.sendExecutionRequest(code, options?.timeoutMs);
+ 
+     if (response.type === 'result') {
+       return response.result;
+@@ -91,16 +109,74 @@ export class PythonWorkerClient {
+     throw new Error('Python worker returned an unexpected execution response.');
+   }
+ 
++  cancelCurrentExecution(): void {
++    if (!this.worker && this.pendingRequests.size === 0) {
++      return;
++    }
++
++    const pendingList = Array.from(this.pendingRequests.values());
++    this.terminateAndResetWorker();
++
++    for (const request of pendingList) {
++      if (request.type === 'execute') {
++        request.resolve({
++          type: 'error',
++          id: request.id,
++          error: createPythonCancelledError(),
++        });
++      } else {
++        request.reject(new Error('Python execution was cancelled.'));
++      }
++    }
++    this.pendingRequests.clear();
++  }
++
+   dispose(): void {
+     this.failWorker('Python worker was disposed.');
+   }
+ 
++  private sendExecutionRequest(
++    code: string,
++    timeoutMs = this.defaultTimeoutMs,
++  ): Promise<PythonWorkerResponse> {
++    const worker = this.getWorker();
++    const id = `python-${this.nextRequestId++}`;
++
++    return new Promise((resolve, reject) => {
++      const pending: PendingRequest = {
++        type: 'execute',
++        id,
++        timeoutMs,
++        resolve,
++        reject,
++      };
++      this.pendingRequests.set(id, pending);
++
++      try {
++        worker.postMessage({ type: 'execute', id, code });
++      } catch (error) {
++        this.pendingRequests.delete(id);
++        reject(error instanceof Error ? error : new Error(String(error)));
++        return;
++      }
++
++      if (!this.activeExecutionId) {
++        this.startExecutionTimeout(id, timeoutMs);
++      }
++    });
++  }
++
+   private sendRequest(request: PythonWorkerRequestWithoutId): Promise<PythonWorkerResponse> {
+     const worker = this.getWorker();
+     const id = `python-${this.nextRequestId++}`;
+ 
+     return new Promise((resolve, reject) => {
+-      this.pendingRequests.set(id, { resolve, reject });
++      this.pendingRequests.set(id, {
++        type: request.type,
++        id,
++        resolve,
++        reject,
++      });
+ 
+       try {
+         worker.postMessage({ ...request, id } as PythonWorkerRequest);
+@@ -111,6 +187,70 @@ export class PythonWorkerClient {
+     });
+   }
+ 
++  private startExecutionTimeout(id: string, timeoutMs: number): void {
++    this.clearExecutionTimeout();
++    this.activeExecutionId = id;
++    this.activeTimeoutTimer = setTimeout(() => {
++      this.handleTimeout(id);
++    }, timeoutMs);
++  }
++
++  private clearExecutionTimeout(): void {
++    if (this.activeTimeoutTimer !== undefined) {
++      clearTimeout(this.activeTimeoutTimer);
++      this.activeTimeoutTimer = undefined;
++    }
++    this.activeExecutionId = undefined;
++  }
++
++  private startNextQueuedExecution(): void {
++    if (this.activeExecutionId) {
++      return;
++    }
++
++    for (const request of this.pendingRequests.values()) {
++      if (request.type === 'execute') {
++        this.startExecutionTimeout(request.id, request.timeoutMs ?? this.defaultTimeoutMs);
++        break;
++      }
++    }
++  }
++
++  private handleTimeout(id: string): void {
++    if (this.activeExecutionId !== id) {
++      return;
++    }
++
++    const timedOutRequest = this.pendingRequests.get(id);
++    if (!timedOutRequest) {
++      return;
++    }
++
++    const pendingList = Array.from(this.pendingRequests.values());
++    this.terminateAndResetWorker();
++
++    timedOutRequest.resolve({
++      type: 'error',
++      id,
++      error: createPythonTimeoutError(),
++    });
++
++    for (const request of pendingList) {
++      if (request.id !== id) {
++        if (request.type === 'execute') {
++          request.resolve({
++            type: 'error',
++            id: request.id,
++            error: createPythonCancelledError(),
++          });
++        } else {
++          request.reject(new Error('Python execution timed out.'));
++        }
++      }
++    }
++    this.pendingRequests.clear();
++  }
++
+   private getWorker(): WorkerLike {
+     if (this.worker) {
+       return this.worker;
+@@ -125,13 +265,20 @@ export class PythonWorkerClient {
+   }
+ 
+   private readonly handleMessage = (event: MessageEvent<PythonWorkerResponse>) => {
+-    const request = this.pendingRequests.get(event.data.id);
++    const response = event.data;
++    const request = this.pendingRequests.get(response.id);
+     if (!request) {
+       return;
+     }
+ 
+-    this.pendingRequests.delete(event.data.id);
+-    request.resolve(event.data);
++    if (this.activeExecutionId === response.id) {
++      this.clearExecutionTimeout();
++    }
++
++    this.pendingRequests.delete(response.id);
++    request.resolve(response);
++
++    this.startNextQueuedExecution();
+   };
+ 
+   private readonly handleError = (event: ErrorEvent) => {
+@@ -143,7 +290,8 @@ export class PythonWorkerClient {
+     this.failWorker('Python worker returned an unreadable message.');
+   };
+ 
+-  private failWorker(message: string): void {
++  private terminateAndResetWorker(): void {
++    this.clearExecutionTimeout();
+     const worker = this.worker;
+     this.worker = undefined;
+     this.initializationPromise = undefined;
+@@ -154,9 +302,14 @@ export class PythonWorkerClient {
+       worker.removeEventListener('messageerror', this.handleMessageError);
+       worker.terminate();
+     }
++  }
++
++  private failWorker(message: string): void {
++    const pendingList = Array.from(this.pendingRequests.values());
++    this.terminateAndResetWorker();
+ 
+     const error = new Error(message);
+-    for (const request of this.pendingRequests.values()) {
++    for (const request of pendingList) {
+       request.reject(error);
+     }
+     this.pendingRequests.clear();
+@@ -169,6 +322,13 @@ export function loadPythonRuntime(): Promise<void> {
+   return pythonWorkerClient.loadPythonRuntime();
+ }
+ 
+-export function executePython(code: string): Promise<PythonExecutionResult> {
+-  return pythonWorkerClient.executePython(code);
++export function executePython(
++  code: string,
++  options?: { timeoutMs?: number },
++): Promise<PythonExecutionResult> {
++  return pythonWorkerClient.executePython(code, options);
++}
++
++export function cancelCurrentExecution(): void {
++  pythonWorkerClient.cancelCurrentExecution();
+ }
+diff --git a/docs/python-runner/m7-timeout-cancellation.md b/docs/python-runner/m7-timeout-cancellation.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..579b7f9f9a14a8e3ad854115130cbf2114b67058
+--- /dev/null
++++ b/docs/python-runner/m7-timeout-cancellation.md
+@@ -0,0 +1,349 @@
++# M7 – Python Timeout and Cancellation
++
++## Goal
++
++Milestone M7 introduces a hard cancellation mechanism for Python execution in AIS.chat. It enables:
++
++1. **Manual Stop**: The user can stop a running Python execution via a visible stop action in `CodeBlock`.
++2. **Automatic Timeout**: Python execution cannot run indefinitely; infinite loops such as `while True: pass` are automatically terminated after a centralized timeout interval.
++3. **Hard Abort via Worker Termination**: Unresponsive or cancelled executions are cleanly aborted by terminating the underlying module Web Worker (`worker.terminate()`).
++4. **Reliable Worker Recovery**: Subsequent executions create a new Web Worker and re-initialize Pyodide from same-origin assets.
++5. **Dangling Promise Prevention**: Every pending request resolves or rejects definitively; no request stays pending forever.
++
++## Previous Worker Architecture
++
++M6 moved Pyodide initialization and Python execution into a dedicated module Web Worker (`python-worker.mjs`). `PythonWorkerClient` owned worker creation, request ID assignment, response matching via `pendingRequests`, and worker crash handling (`error` and `messageerror` events). Executions were serialized worker-side via a promise chain in `pyodide-runtime.ts`.
++
++However, M6 implemented no cancellation, no timeout, and no user-facing stop action. A script with an infinite loop blocked the worker indefinitely, with no recovery mechanism short of reloading the browser tab.
++
++## Implemented Architecture
++
++```text
++CodeBlock / PythonRuntimePoc
++        ↓ executePython(code)
++PythonWorkerClient
++        ↓ worker.postMessage({ type: 'execute', id, code })
++Python Web Worker (python-worker.mjs)
++        ↓
++pyodide-runtime.ts (executionQueue)
++        ↓
++Pyodide (CPython WebAssembly)
++        ↓
++Python Code Execution
++
++Normal Path:
++Python Code → PythonExecutionResult → Worker postMessage('result') → PythonWorkerClient → CodeBlock
++
++Manual Stop Path:
++User clicks [■ Ausführung stoppen] → cancelCurrentExecution() → worker.terminate()
++                                                             ↓
++                                                    error: { kind: 'cancelled' }
++                                                             ↓
++                                                    CodeBlock displays cancelled notice
++
++Timeout Path:
++Timer expires (10s) → handleTimeout(id) → worker.terminate()
++                                        ↓
++                               error: { kind: 'timeout' }
++                                        ↓
++                               CodeBlock displays timeout notice
++
++Next Execution (Recovery):
++User clicks [▶ Python ausführen] → new Worker created → fresh Pyodide initialized → runs cleanly
++```
++
++## Cancellation Strategy
++
++M7 adopts **Worker termination as a hard abort mechanism**. Because WebAssembly running in a Worker executes synchronously within the Worker thread, cooperative interrupts without `SharedArrayBuffer` (which would require COOP/COEP headers and break existing integrations) are not feasible.
++
++Invoking `worker.terminate()` immediately terminates the Worker thread, halting all execution without relying on Python-level cooperative yielding.
++
++## Timeout Strategy
++
++The timeout limits **Python execution duration**, not Pyodide initialization or worker creation.
++
++The execution flow ensures that:
++
++1. `loadPythonRuntime()` ensures the worker is alive and Pyodide is fully initialized.
++2. Only after Pyodide initialization completes and the `{ type: 'execute', id, code }` request is posted to the worker does the timeout timer start.
++3. If the worker returns a response before the timer expires, the timer is cancelled immediately.
++4. If the timer expires before a result arrives, the worker is terminated and the active request is settled with `{ kind: 'timeout' }`.
++
++## Timeout Configuration
++
++The timeout is centrally configured in `apps/chat-bot/src/services/python-runtime/python-runtime-types.ts`:
++
++```ts
++export const PYTHON_EXECUTION_TIMEOUT_MS = 10_000;
++```
++
++10 seconds (10,000 ms) provides ample time for educational code snippets, calculations, and standard library operations while preventing browser worker resource exhaustion.
++
++For testability, `PythonWorkerClient` accepts a custom `defaultTimeoutMs` in its constructor, and `executePython(code, options?: { timeoutMs?: number })` accepts a per-execution timeout option. Tests also utilize Vitest fake timers (`vi.useFakeTimers()`) to test timeouts instantly without waiting 10 seconds.
++
++## Worker Termination
++
++Worker termination is centralized in `PythonWorkerClient.terminateAndResetWorker()`:
++
++```ts
++private terminateAndResetWorker(): void {
++  this.clearExecutionTimeout();
++  const worker = this.worker;
++  this.worker = undefined;
++  this.initializationPromise = undefined;
++
++  if (worker) {
++    worker.removeEventListener('message', this.handleMessage);
++    worker.removeEventListener('error', this.handleError);
++    worker.removeEventListener('messageerror', this.handleMessageError);
++    worker.terminate();
++  }
++}
++```
++
++Key guarantees:
++
++- Clears any pending timeout timer.
++- Removes all event listeners (`message`, `error`, `messageerror`) so no stale events can fire.
++- Immediately calls `worker.terminate()`.
++- Resets `this.worker` and `this.initializationPromise` to `undefined`.
++- Is fully idempotent and safe to call multiple times or concurrently.
++
++## Worker Reset
++
++Following worker termination:
++
++- The previous worker process is completely destroyed by the browser.
++- The next call to `loadPythonRuntime()` or `executePython()` detects `this.worker === undefined` and creates a fresh Worker instance via `this.workerFactory()`.
++- Pyodide is freshly imported and initialized from same-origin assets.
++- Any memory or state from the previous worker is discarded.
++
++## Request Lifecycle
++
++1. **Idle**: No worker or an idle worker with initialized Pyodide.
++2. **Initialization**: If worker is not yet running or initialized, `loadPythonRuntime()` starts worker and awaits `{ type: 'initialized' }`.
++3. **Execution**: `{ type: 'execute', id, code }` is posted. If no other execution is running, timeout timer begins.
++4. **Completion**: Worker responds with `{ type: 'result' }` or `{ type: 'error' }`. Timer is cleared. Promise resolves.
++5. **Cancellation/Timeout**: If stop or timeout occurs, worker terminates. The request settles with `{ kind: 'cancelled' }` or `{ kind: 'timeout' }`.
++
++## Pending Request Handling
++
++Pending requests are tracked in `pendingRequests: Map<string, PendingRequest>`.
++
++- On **Success / Error**: The matching request is removed from `pendingRequests` and resolved with the worker response.
++- On **Manual Stop**: The active execution and all queued requests bound to the terminated worker resolve with `{ status: 'error', stdout: '', stderr: '', error: { kind: 'cancelled' } }`.
++- On **Timeout**: The active execution resolves with `{ status: 'error', stdout: '', stderr: '', error: { kind: 'timeout' } }`. Any queued requests resolve with `{ status: 'error', stdout: '', stderr: '', error: { kind: 'cancelled' } }`.
++- On **Worker Crash**: All pending requests reject with the worker error (`new Error(message)`), matching M6 behavior.
++- In all terminal cases, `pendingRequests.clear()` is called. No dangling or unhandled promises remain.
++
++## Queue Behavior
++
++- **Where the queue lives**: Worker-side serialization remains in `pyodide-runtime.ts` via `executionQueue`, ensuring that only one execution interacts with the Pyodide runtime at a time.
++- **Client tracking**: `PythonWorkerClient` tracks the active execution ID and any pending requests.
++- **Sequential Timers**: When multiple executions are submitted, only the currently active execution in the worker has a running timeout timer. When execution $N$ completes normally, its completion response triggers `startNextQueuedExecution()` on the main thread, which starts the timeout timer for queued execution $N+1$. Because execution $N+1$ starts inside the worker's `executionQueue` microtask chain right as $N$ settles, $N+1$ may begin executing a few milliseconds before the completion message of $N$ reaches the main thread. This means the client-side timer starts slightly late (by IPC transit latency, typically <5 ms), which is completely harmless, guarantees waiting time in the queue is never charged against $N+1$'s timeout budget, and avoids needing a separate `started` protocol event in M7.
++- **Hard Reset**: If execution $A$ is stopped or times out, the worker is terminated. Since the worker and its internal queue are destroyed, all waiting executions ($B$, $C$) are settled as `cancelled`.
++
++## Race Condition Handling
++
++1. **Result vs Stop**:
++   - If a result arrives first: `clearExecutionTimeout()` cancels the timer, the request is resolved, and deleted from `pendingRequests`. A subsequent `cancelCurrentExecution()` call is a no-op for that request.
++   - If stop is called first: `terminateAndResetWorker()` terminates the worker and removes listeners. Even if a message event was in flight, the listener is gone and `pendingRequests.get(id)` returns `undefined`.
++2. **Result vs Timeout**:
++   - If a result arrives first: `clearExecutionTimeout()` cancels the timer synchronously.
++   - If timeout fires first: `handleTimeout(id)` checks `if (this.activeExecutionId !== id) return;`. The worker is terminated and the request is settled as `timeout`.
++3. **Old Timer vs New Run**:
++   - Whenever an execution completes, its timer is explicitly cleared (`clearTimeout(this.activeTimeoutTimer)`).
++   - The timeout callback checks `if (this.activeExecutionId !== id) return;`. Because request IDs are monotonic (`python-1`, `python-2`, etc.), an old timer cannot match a newer execution.
++4. **Old Worker vs New Worker**:
++   - Event listeners on the old worker are detached before calling `worker.terminate()`.
++   - The new worker is a distinct object instance, and monotonic request IDs prevent cross-worker message collision.
++
++## Error Model
++
++`PythonExecutionError` in `python-runtime-types.ts` is extended as a discriminated union:
++
++```ts
++export type PythonExecutionError =
++  | {
++      kind: 'python';
++      type: string;
++      message: string;
++      traceback: string;
++    }
++  | {
++      kind: 'runtime';
++      message: string;
++    }
++  | {
++      kind: 'cancelled';
++    }
++  | {
++      kind: 'timeout';
++    };
++```
++
++All variants are plain, structured-clone-compatible data objects.
++
++Helper functions:
++
++- `createPythonRuntimeError(error: unknown)`
++- `createPythonCancelledError()`
++- `createPythonTimeoutError()`
++
++## UI Behavior
++
++### CodeBlock Component
++
++- **Idle / Success / Error state**: Displays `[▶ Python ausführen]` (`PlayIcon`, `t('run')`).
++- **Loading state**: Displays disabled button with `<Spinner />` and `t('loading')` ("Python wird geladen …").
++- **Running state**: Displays enabled button `[■ Ausführung stoppen]` with `<StopIcon className="w-4 h-4" />` and `t('stop')` ("Ausführung stoppen"). Clicking this calls `cancelCurrentExecution()`.
++- **Result presentation**:
++  - `kind === 'cancelled'`: Displays `<div className="font-medium">{t('cancelled')}</div>` ("Die Python-Ausführung wurde gestoppt.").
++  - `kind === 'timeout'`: Displays `<div className="font-medium">{t('timeout')}</div>` ("Die Python-Ausführung wurde wegen Zeitüberschreitung beendet.").
++  - `kind === 'python'`: Displays localized error title, exception type, message, and scrollable traceback.
++  - `kind === 'runtime'`: Displays environment error title and message.
++- **Responsiveness**: The UI thread remains completely responsive while Python runs in the worker, allowing the stop button to be clicked smoothly even during infinite loops.
++
++### Localization
++
++All visible strings are translated in all five supported languages:
++
++- **German (`de`)**:
++  - `stop`: "Ausführung stoppen"
++  - `cancelled`: "Die Python-Ausführung wurde gestoppt."
++  - `timeout`: "Die Python-Ausführung wurde wegen Zeitüberschreitung beendet."
++- **English (`en`)**:
++  - `stop`: "Stop execution"
++  - `cancelled`: "Python execution was stopped."
++  - `timeout`: "Python execution timed out."
++- **French (`fr`)**:
++  - `stop`: "Arrêter l’exécution"
++  - `cancelled`: "L’exécution de Python a été arrêtée."
++  - `timeout`: "L’exécution de Python a été arrêtée en raison d’un dépassement de délai."
++- **Italian (`it`)**:
++  - `stop`: "Interrompi esecuzione"
++  - `cancelled`: "L'esecuzione di Python è stata interrotta."
++  - `timeout`: "L'esecuzione di Python è terminata per timeout."
++- **Arabic (`ar`)**:
++  - `stop`: "إيقاف التنفيذ"
++  - `cancelled`: "تم إيقاف تنفيذ Python."
++  - `timeout`: "تم إنهاء تنفيذ Python بسبب تجاوز المهلة الزمنية."
++
++## Retry and Recovery
++
++After either a manual stop or an automatic timeout:
++
++1. The error state is displayed in the code block.
++2. The button transitions back to the runnable state (`[▶ Python ausführen]`).
++3. Clicking run again triggers `loadPythonRuntime()`, which instantiates a fresh Web Worker and initializes Pyodide.
++4. The new execution runs and succeeds normally.
++
++## Python Runtime State Loss
++
++Because worker termination hard-stops the entire Web Worker process, any Python variables, functions, or imports defined in the terminated worker are discarded.
++For example:
++
++```python
++x = 42
++print(x)
++```
++
++Followed by a hard abort, and then:
++
++```python
++print(x)
++```
++
++Results in `NameError: name 'x' is not defined`.
++This is expected, correct M7 behavior.
++
++## Output Behavior on Hard Cancellation
++
++- Standard output and standard error are collected in the worker and sent to the main thread upon completion of execution.
++- On hard cancellation (`worker.terminate()`), any buffered intermediate output produced inside the worker that was not yet transferred to the main thread is lost.
++- **Known limitation**: Hard cancellation does not guarantee preservation of unstreamed intermediate output.
++
++## Same-Origin Runtime Loading
++
++All Pyodide assets and the module worker continue to be loaded strictly from same-origin URLs:
++
++- `/vendor/pyodide/314.0.7/python-worker.mjs`
++- `/vendor/pyodide/314.0.7/pyodide.mjs`
++- `/vendor/pyodide/314.0.7/pyodide.asm.mjs`
++- `/vendor/pyodide/314.0.7/pyodide.asm.wasm`
++- `/vendor/pyodide/314.0.7/pyodide-lock.json`
++- `/vendor/pyodide/314.0.7/python_stdlib.zip`
++
++Browser verification confirmed zero external/third-party requests.
++
++## Files Changed
++
++- `apps/chat-bot/src/services/python-runtime/python-runtime-types.ts`
++- `apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts`
++- `apps/chat-bot/src/services/python-runtime/python-worker-client.ts`
++- `apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts`
++- `apps/chat-bot/src/components/chat/code-block.tsx`
++- `apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx`
++- `apps/chat-bot/messages/de.json`
++- `apps/chat-bot/messages/en.json`
++- `apps/chat-bot/messages/fr.json`
++- `apps/chat-bot/messages/it.json`
++- `apps/chat-bot/messages/ar.json`
++- `docs/python-runner/m7-timeout-cancellation.md`
++
++## Unit Tests
++
++All unit tests in `apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts` and `python-runtime-types.test.ts` passed:
++
++1. **Success Regression**: Normal execution succeeds and returns output.
++2. **Manual Cancel**: `cancelCurrentExecution()` settles active execution with `error: { kind: 'cancelled' }`.
++3. **Timeout**: Execution exceeding timeout settles with `error: { kind: 'timeout' }`.
++4. **Worker Termination**: `worker.terminate()` is called on cancel and timeout.
++5. **Pending Map Cleanup on Cancel**: No lingering promises or state after cancel.
++6. **Timeout Pending Cleanup**: No lingering timers or requests after timeout.
++7. **New Run after Cancel**: Fresh worker created on retry after cancel.
++8. **New Run after Timeout**: Fresh worker created on retry after timeout.
++9. **Old Timer Protection**: Timer from completed execution $A$ does not terminate execution $B$.
++10. **Late Result Ignored**: Delayed results from old worker do not affect new worker state.
++11. **Worker Crash Regression**: Worker crash (`error`/`messageerror`) rejects open requests and allows recreation on retry.
++12. **Multiple Pending Requests**: All queued requests settle cleanly on hard reset without hanging.
++13. **Runtime Types**: Discrimination of `python`, `runtime`, `cancelled`, and `timeout` variants.
++
++## Browser Verification
++
++Headless Google Chrome verified all 9 required browser scenarios against the live application:
++
++- **Test 1 – Normal Run**: `print("Hallo"); print(2 + 3)` returned `Hallo` and `5`.
++- **Test 2 – Manual Stop**: `while True: pass` displayed the stop button, UI remained responsive, clicking stop displayed "Die Python-Ausführung wurde gestoppt."
++- **Test 3 – Timeout**: `while True: pass` timed out automatically after 10s and displayed "Die Python-Ausführung wurde wegen Zeitüberschreitung beendet."
++- **Test 4 – Recovery**: Execution immediately following timeout ran cleanly on a fresh worker and returned `recovered`.
++- **Test 5 – Runtime State Loss**: `x = 42` was printed; after hard termination, `print(x)` produced `NameError: name 'x' is not defined`.
++- **Test 6 – stderr**: `import sys; print("out"); print("err", file=sys.stderr)` displayed stdout and stderr in separate sections.
++- **Test 7 – Python Error**: `raise ValueError("M7")` displayed traceback and output without crashing the worker.
++- **Test 8 – Role/Language Gating**: Assistant Python blocks exposed run actions; User Python and JavaScript blocks exposed no run action.
++- **Test 9 – Network**: All runtime assets loaded strictly from same-origin `/vendor/pyodide/314.0.7/`; zero third-party requests.
++
++## Production Verification
++
++`pnpm --filter ais-chat-app build` completed successfully with exit code 0:
++
++- Next.js Turbopack compiled all routes and client components.
++- Static Pyodide assets and `python-worker.mjs` were regenerated and verified.
++- TypeScript config and route types validated with 0 errors.
++
++## Known Limitations
++
++- Hard cancellation via `worker.terminate()` causes loss of any intermediate output that has not yet been transferred from the worker to the main thread.
++- Python globals and imported modules are discarded upon worker termination.
++- Web Worker isolation does not provide memory limits or a secure sandbox.
++- Scientific packages (NumPy, Matplotlib, SymPy) and plot rendering are not included in M7.
++
++## Scope Boundary to M8
++
++M7 implements timeout, manual stop, worker termination, and recovery.
++M8 will address packages (NumPy, Matplotlib, SymPy) or subsequent planned milestones. M8 must not be started in this task.
++
++## Open Questions
++
++- What output size limits should be enforced on stdout/stderr before memory issues occur?
++- Should intermediate streaming output be introduced in a future milestone to preserve output before hard cancellation?

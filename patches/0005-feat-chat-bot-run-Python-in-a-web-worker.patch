@@ -1,0 +1,962 @@
+From 0a44d34f5f73b87079e842369e3b2879226cf811 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sat, 19 Sep 2026 20:46:56 +0200
+Subject: feat(chat-bot): run Python in a web worker
+
+
+diff --git a/apps/chat-bot/scripts/copy-pyodide-assets.mjs b/apps/chat-bot/scripts/copy-pyodide-assets.mjs
+index 15d4d9292fa3ee9df18131c7e4e89bf69653858d..1ba9f65c6f2f8ea3389ad6a3e0b6894e6adda154 100644
+--- a/apps/chat-bot/scripts/copy-pyodide-assets.mjs
++++ b/apps/chat-bot/scripts/copy-pyodide-assets.mjs
+@@ -2,6 +2,7 @@ import { copyFile, mkdir, readFile } from 'node:fs/promises';
+ import { dirname, join } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ import { createRequire } from 'node:module';
++import { build } from 'esbuild';
+ 
+ const require = createRequire(import.meta.url);
+ const packageJsonPath = require.resolve('pyodide/package.json');
+@@ -28,3 +29,14 @@ await mkdir(targetDirectory, { recursive: true });
+ await Promise.all(
+   coreAssets.map((asset) => copyFile(join(packageDirectory, asset), join(targetDirectory, asset))),
+ );
++
++await build({
++  entryPoints: [
++    join(scriptDirectory, '..', 'src', 'services', 'python-runtime', 'python-worker.ts'),
++  ],
++  outfile: join(targetDirectory, 'python-worker.mjs'),
++  bundle: true,
++  format: 'esm',
++  platform: 'browser',
++  target: 'es2022',
++});
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index b2ddee74a439ddc42fc2c45650b63aced81b7b4d..4fe74bf943d0ba223cdd7e230a7c837808c5020c 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -9,10 +9,9 @@ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+ import { nightOwl } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+ import {
+   createPythonRuntimeError,
+-  executePython,
+-  loadPythonRuntime,
+   type PythonExecutionResult,
+-} from '@/services/python-runtime/pyodide-runtime';
++} from '@/services/python-runtime/python-runtime-types';
++import { executePython, loadPythonRuntime } from '@/services/python-runtime/python-worker-client';
+ import CopyToClipboardButton from '../common/clipboard-button';
+ 
+ type CodeBlockProps = Omit<React.ComponentProps<'code'>, 'children' | 'className'> & {
+@@ -40,9 +39,9 @@ export default function CodeBlock({
+     setResult(undefined);
+ 
+     try {
+-      const runtime = await loadPythonRuntime();
++      await loadPythonRuntime();
+       setStatus('running');
+-      const executionResult = await executePython(runtime, code);
++      const executionResult = await executePython(code);
+       setResult(executionResult);
+       setStatus(executionResult.status);
+     } catch (error) {
+diff --git a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+index b910a2dbc1050bea0fe185768cc9b81d5f0ddf73..bb483fba1e96439166ab240128c4f9362817990b 100644
+--- a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
++++ b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+@@ -13,10 +13,9 @@ import {
+ import { Spinner } from '@ais-chat/ui/components/spinner';
+ import {
+   createPythonRuntimeError,
+-  executePython,
+-  loadPythonRuntime,
+   type PythonExecutionResult,
+-} from '@/services/python-runtime/pyodide-runtime';
++} from '@/services/python-runtime/python-runtime-types';
++import { executePython, loadPythonRuntime } from '@/services/python-runtime/python-worker-client';
+ 
+ type ExecutionStatus = 'idle' | 'loading' | 'running' | 'success' | 'error';
+ 
+@@ -35,9 +34,9 @@ export function PythonRuntimePoc() {
+     setResult(undefined);
+ 
+     try {
+-      const runtime = await loadPythonRuntime();
++      await loadPythonRuntime();
+       setStatus('running');
+-      const executionResult = await executePython(runtime, code);
++      const executionResult = await executePython(code);
+       setResult(executionResult);
+       setStatus(executionResult.status);
+     } catch (error) {
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 03837a489629ed51e06197c117ebbb8a565be387..33e2a2fd4ca6786e393ad8dcaed330a4198cf775 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -147,6 +147,17 @@ describe('executePython', () => {
+     });
+   });
+ 
++  it('returns only structured-clone-compatible result data', async () => {
++    const runtime = createRuntime(({ writeStdout }) => {
++      writeStdout('before');
++      throw new MockPythonError('ValueError', 'ValueError: clone me');
++    }, 'clone me');
++
++    const result = await executePython(runtime, 'output then error');
++
++    expect(structuredClone(result)).toEqual(result);
++  });
++
+   it('does not retain output or errors between executions', async () => {
+     const runtime = createRuntime(({ code, writeStdout }) => {
+       if (code === 'first') {
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index 0618363d217c278efd15a542d8eb41c70d24a8c0..07904fd981700404346b94a7745d6bb6c1525ae2 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -1,45 +1,17 @@
+-import 'client-only';
+-
+ import type { PyodideInterface } from 'pyodide';
+ import pyodidePackage from 'pyodide/package.json';
++import {
++  createPythonRuntimeError,
++  type PythonExecutionError,
++  type PythonExecutionResult,
++} from './python-runtime-types';
+ 
+ let runtimePromise: Promise<PyodideInterface> | undefined;
+ let executionQueue = Promise.resolve();
+ 
+-export type PythonExecutionError =
+-  | {
+-      kind: 'python';
+-      type: string;
+-      message: string;
+-      traceback: string;
+-    }
+-  | {
+-      kind: 'runtime';
+-      message: string;
+-    };
+-
+-export type PythonExecutionResult =
+-  | {
+-      status: 'success';
+-      stdout: string;
+-      stderr: string;
+-    }
+-  | {
+-      status: 'error';
+-      stdout: string;
+-      stderr: string;
+-      error: PythonExecutionError;
+-    };
+-
+-export function createPythonRuntimeError(error: unknown): PythonExecutionError {
+-  return {
+-    kind: 'runtime',
+-    message: error instanceof Error ? error.message : String(error),
+-  };
+-}
+-
+ export async function loadPythonRuntime(): Promise<PyodideInterface> {
+-  const indexURL = `/vendor/pyodide/${pyodidePackage.version}/`;
++  const indexURL = new URL(`/vendor/pyodide/${pyodidePackage.version}/`, globalThis.location.origin)
++    .href;
+   const moduleURL = `${indexURL}pyodide.mjs`;
+ 
+   runtimePromise ??= import(
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..50e6b83be5afea7e5033b4afb3a95287bbba015b
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+@@ -0,0 +1,58 @@
++export type PythonExecutionError =
++  | {
++      kind: 'python';
++      type: string;
++      message: string;
++      traceback: string;
++    }
++  | {
++      kind: 'runtime';
++      message: string;
++    };
++
++export type PythonExecutionResult =
++  | {
++      status: 'success';
++      stdout: string;
++      stderr: string;
++    }
++  | {
++      status: 'error';
++      stdout: string;
++      stderr: string;
++      error: PythonExecutionError;
++    };
++
++export type PythonWorkerRequest =
++  | {
++      type: 'initialize';
++      id: string;
++    }
++  | {
++      type: 'execute';
++      id: string;
++      code: string;
++    };
++
++export type PythonWorkerResponse =
++  | {
++      type: 'initialized';
++      id: string;
++    }
++  | {
++      type: 'result';
++      id: string;
++      result: PythonExecutionResult;
++    }
++  | {
++      type: 'error';
++      id: string;
++      error: PythonExecutionError;
++    };
++
++export function createPythonRuntimeError(error: unknown): PythonExecutionError {
++  return {
++    kind: 'runtime',
++    message: error instanceof Error ? error.message : String(error),
++  };
++}
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3c86a2c25897c112c54d5002e094ce51d7047505
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+@@ -0,0 +1,217 @@
++import { describe, expect, it, vi } from 'vitest';
++
++vi.mock('client-only', () => ({}));
++
++import type {
++  PythonExecutionResult,
++  PythonWorkerRequest,
++  PythonWorkerResponse,
++} from './python-runtime-types';
++import { PythonWorkerClient } from './python-worker-client';
++
++const SUCCESS_RESULT: PythonExecutionResult = {
++  status: 'success',
++  stdout: 'done',
++  stderr: '',
++};
++
++class MockWorker {
++  readonly messages: PythonWorkerRequest[] = [];
++  readonly postMessage = vi.fn((message: PythonWorkerRequest) => {
++    this.messages.push(message);
++  });
++  readonly terminate = vi.fn();
++
++  private readonly listeners = {
++    error: new Set<(event: ErrorEvent) => void>(),
++    message: new Set<(event: MessageEvent<PythonWorkerResponse>) => void>(),
++    messageerror: new Set<(event: MessageEvent<unknown>) => void>(),
++  };
++
++  addEventListener<Type extends keyof typeof this.listeners>(
++    type: Type,
++    listener: (typeof this.listeners)[Type] extends Set<infer Listener> ? Listener : never,
++  ) {
++    this.listeners[type].add(listener as never);
++  }
++
++  removeEventListener<Type extends keyof typeof this.listeners>(
++    type: Type,
++    listener: (typeof this.listeners)[Type] extends Set<infer Listener> ? Listener : never,
++  ) {
++    this.listeners[type].delete(listener as never);
++  }
++
++  respond(response: PythonWorkerResponse) {
++    for (const listener of this.listeners.message) {
++      listener({ data: response } as MessageEvent<PythonWorkerResponse>);
++    }
++  }
++
++  fail(message: string) {
++    const event = {
++      message,
++      preventDefault: vi.fn(),
++    } as unknown as ErrorEvent;
++    for (const listener of this.listeners.error) {
++      listener(event);
++    }
++    return event;
++  }
++
++  failMessage() {
++    for (const listener of this.listeners.messageerror) {
++      listener({ data: undefined } as MessageEvent<unknown>);
++    }
++  }
++}
++
++function createClient(worker = new MockWorker()) {
++  const factory = vi.fn(() => worker as never);
++  return { client: new PythonWorkerClient(factory), factory, worker };
++}
++
++function getMessage(worker: MockWorker, index: number): PythonWorkerRequest {
++  const message = worker.messages[index];
++  if (!message) {
++    throw new Error(`Expected worker message at index ${index}.`);
++  }
++  return message;
++}
++
++async function initializeClient(client: PythonWorkerClient, worker: MockWorker) {
++  const initialization = client.loadPythonRuntime();
++  const request = worker.messages.at(-1);
++  expect(request).toMatchObject({ type: 'initialize' });
++  worker.respond({ type: 'initialized', id: request?.id ?? '' });
++  await initialization;
++}
++
++describe('PythonWorkerClient', () => {
++  it('sends an execute request with the Python source and a unique request id', async () => {
++    const { client, worker } = createClient();
++    await initializeClient(client, worker);
++
++    const execution = client.executePython("print('x')");
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(2));
++    const request = getMessage(worker, 1);
++
++    expect(request).toEqual({
++      type: 'execute',
++      id: 'python-2',
++      code: "print('x')",
++    });
++    worker.respond({ type: 'result', id: request.id, result: SUCCESS_RESULT });
++    await execution;
++  });
++
++  it('uses response ids to resolve only the matching request', async () => {
++    const { client, worker } = createClient();
++    await initializeClient(client, worker);
++
++    let firstSettled = false;
++    const first = client.executePython('first').finally(() => {
++      firstSettled = true;
++    });
++    const second = client.executePython('second');
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(3));
++    const firstRequest = getMessage(worker, 1);
++    const secondRequest = getMessage(worker, 2);
++
++    worker.respond({
++      type: 'result',
++      id: secondRequest.id,
++      result: { ...SUCCESS_RESULT, stdout: 'second' },
++    });
++    await expect(second).resolves.toMatchObject({ stdout: 'second' });
++    expect(firstSettled).toBe(false);
++
++    worker.respond({
++      type: 'result',
++      id: firstRequest.id,
++      result: { ...SUCCESS_RESULT, stdout: 'first' },
++    });
++    await expect(first).resolves.toMatchObject({ stdout: 'first' });
++  });
++
++  it('returns the structured worker result unchanged', async () => {
++    const { client, worker } = createClient();
++    await initializeClient(client, worker);
++    const result: PythonExecutionResult = {
++      status: 'error',
++      stdout: 'before',
++      stderr: 'warning',
++      error: {
++        kind: 'python',
++        type: 'ValueError',
++        message: 'M6',
++        traceback: 'ValueError: M6',
++      },
++    };
++
++    const execution = client.executePython('raise ValueError("M6")');
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(2));
++    worker.respond({ type: 'result', id: getMessage(worker, 1).id, result });
++
++    await expect(execution).resolves.toEqual(result);
++  });
++
++  it('rejects all open requests after a worker error and creates a worker on retry', async () => {
++    const firstWorker = new MockWorker();
++    const secondWorker = new MockWorker();
++    const factory = vi
++      .fn()
++      .mockReturnValueOnce(firstWorker as never)
++      .mockReturnValueOnce(secondWorker as never);
++    const client = new PythonWorkerClient(factory);
++    await initializeClient(client, firstWorker);
++
++    const first = client.executePython('first');
++    const second = client.executePython('second');
++    await vi.waitFor(() => expect(firstWorker.messages).toHaveLength(3));
++    const errorEvent = firstWorker.fail('worker crashed');
++
++    await expect(first).rejects.toThrow('worker crashed');
++    await expect(second).rejects.toThrow('worker crashed');
++    expect(errorEvent.preventDefault).toHaveBeenCalledOnce();
++    expect(firstWorker.terminate).toHaveBeenCalledOnce();
++
++    const retry = client.loadPythonRuntime();
++    expect(factory).toHaveBeenCalledTimes(2);
++    secondWorker.respond({
++      type: 'initialized',
++      id: getMessage(secondWorker, 0).id,
++    });
++    await expect(retry).resolves.toBeUndefined();
++  });
++
++  it('rejects open requests when a worker message cannot be deserialized', async () => {
++    const { client, worker } = createClient();
++    await initializeClient(client, worker);
++
++    const execution = client.executePython('pending');
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(2));
++    worker.failMessage();
++
++    await expect(execution).rejects.toThrow('Python worker returned an unreadable message.');
++    expect(worker.terminate).toHaveBeenCalledOnce();
++  });
++
++  it('reuses one worker and one initialized runtime for multiple executions', async () => {
++    const { client, factory, worker } = createClient();
++    await initializeClient(client, worker);
++
++    const first = client.executePython('first');
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(2));
++    worker.respond({ type: 'result', id: getMessage(worker, 1).id, result: SUCCESS_RESULT });
++    await first;
++
++    const second = client.executePython('second');
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(3));
++    worker.respond({ type: 'result', id: getMessage(worker, 2).id, result: SUCCESS_RESULT });
++    await second;
++
++    expect(factory).toHaveBeenCalledOnce();
++    expect(worker.messages.filter(({ type }) => type === 'initialize')).toHaveLength(1);
++  });
++});
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a34a36c154120a0430a023a64258eb2cc702ace
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+@@ -0,0 +1,174 @@
++import 'client-only';
++
++import pyodidePackage from 'pyodide/package.json';
++import {
++  type PythonExecutionResult,
++  type PythonWorkerRequest,
++  type PythonWorkerResponse,
++} from './python-runtime-types';
++
++type WorkerEventMap = {
++  error: ErrorEvent;
++  message: MessageEvent<PythonWorkerResponse>;
++  messageerror: MessageEvent<unknown>;
++};
++
++type WorkerLike = {
++  addEventListener<Type extends keyof WorkerEventMap>(
++    type: Type,
++    listener: (event: WorkerEventMap[Type]) => void,
++  ): void;
++  removeEventListener<Type extends keyof WorkerEventMap>(
++    type: Type,
++    listener: (event: WorkerEventMap[Type]) => void,
++  ): void;
++  postMessage(message: PythonWorkerRequest): void;
++  terminate(): void;
++};
++
++type PendingRequest = {
++  resolve: (response: PythonWorkerResponse) => void;
++  reject: (error: Error) => void;
++};
++
++type WorkerFactory = () => WorkerLike;
++type PythonWorkerRequestWithoutId =
++  | Omit<Extract<PythonWorkerRequest, { type: 'initialize' }>, 'id'>
++  | Omit<Extract<PythonWorkerRequest, { type: 'execute' }>, 'id'>;
++
++function createWorker(): WorkerLike {
++  const workerURL = new URL(
++    `/vendor/pyodide/${pyodidePackage.version}/python-worker.mjs`,
++    globalThis.location.origin,
++  );
++  return new Worker(workerURL, { type: 'module' });
++}
++
++export class PythonWorkerClient {
++  private worker: WorkerLike | undefined;
++  private initializationPromise: Promise<void> | undefined;
++  private readonly pendingRequests = new Map<string, PendingRequest>();
++  private nextRequestId = 1;
++
++  constructor(private readonly workerFactory: WorkerFactory = createWorker) {}
++
++  loadPythonRuntime(): Promise<void> {
++    this.initializationPromise ??= this.sendRequest({ type: 'initialize' }).then((response) => {
++      if (response.type === 'initialized') {
++        return;
++      }
++
++      if (response.type === 'error') {
++        throw new Error(response.error.message);
++      }
++
++      throw new Error('Python worker returned an unexpected initialization response.');
++    });
++
++    return this.initializationPromise.catch((error) => {
++      this.initializationPromise = undefined;
++      throw error;
++    });
++  }
++
++  async executePython(code: string): Promise<PythonExecutionResult> {
++    await this.loadPythonRuntime();
++    const response = await this.sendRequest({ type: 'execute', code });
++
++    if (response.type === 'result') {
++      return response.result;
++    }
++
++    if (response.type === 'error') {
++      return {
++        status: 'error',
++        stdout: '',
++        stderr: '',
++        error: response.error,
++      };
++    }
++
++    throw new Error('Python worker returned an unexpected execution response.');
++  }
++
++  dispose(): void {
++    this.failWorker('Python worker was disposed.');
++  }
++
++  private sendRequest(request: PythonWorkerRequestWithoutId): Promise<PythonWorkerResponse> {
++    const worker = this.getWorker();
++    const id = `python-${this.nextRequestId++}`;
++
++    return new Promise((resolve, reject) => {
++      this.pendingRequests.set(id, { resolve, reject });
++
++      try {
++        worker.postMessage({ ...request, id } as PythonWorkerRequest);
++      } catch (error) {
++        this.pendingRequests.delete(id);
++        reject(error instanceof Error ? error : new Error(String(error)));
++      }
++    });
++  }
++
++  private getWorker(): WorkerLike {
++    if (this.worker) {
++      return this.worker;
++    }
++
++    const worker = this.workerFactory();
++    worker.addEventListener('message', this.handleMessage);
++    worker.addEventListener('error', this.handleError);
++    worker.addEventListener('messageerror', this.handleMessageError);
++    this.worker = worker;
++    return worker;
++  }
++
++  private readonly handleMessage = (event: MessageEvent<PythonWorkerResponse>) => {
++    const request = this.pendingRequests.get(event.data.id);
++    if (!request) {
++      return;
++    }
++
++    this.pendingRequests.delete(event.data.id);
++    request.resolve(event.data);
++  };
++
++  private readonly handleError = (event: ErrorEvent) => {
++    event.preventDefault();
++    this.failWorker(event.message || 'Python worker failed unexpectedly.');
++  };
++
++  private readonly handleMessageError = () => {
++    this.failWorker('Python worker returned an unreadable message.');
++  };
++
++  private failWorker(message: string): void {
++    const worker = this.worker;
++    this.worker = undefined;
++    this.initializationPromise = undefined;
++
++    if (worker) {
++      worker.removeEventListener('message', this.handleMessage);
++      worker.removeEventListener('error', this.handleError);
++      worker.removeEventListener('messageerror', this.handleMessageError);
++      worker.terminate();
++    }
++
++    const error = new Error(message);
++    for (const request of this.pendingRequests.values()) {
++      request.reject(error);
++    }
++    this.pendingRequests.clear();
++  }
++}
++
++const pythonWorkerClient = new PythonWorkerClient();
++
++export function loadPythonRuntime(): Promise<void> {
++  return pythonWorkerClient.loadPythonRuntime();
++}
++
++export function executePython(code: string): Promise<PythonExecutionResult> {
++  return pythonWorkerClient.executePython(code);
++}
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker.ts b/apps/chat-bot/src/services/python-runtime/python-worker.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..244e9a4f80e5860cf200a3a31b19dadfcd41e9fa
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/python-worker.ts
+@@ -0,0 +1,58 @@
++import {
++  createPythonRuntimeError,
++  type PythonExecutionResult,
++  type PythonWorkerRequest,
++  type PythonWorkerResponse,
++} from './python-runtime-types';
++import { executePython, loadPythonRuntime } from './pyodide-runtime';
++
++type PythonWorkerScope = {
++  addEventListener(
++    type: 'message',
++    listener: (event: MessageEvent<PythonWorkerRequest>) => void,
++  ): void;
++  postMessage(message: PythonWorkerResponse): void;
++};
++
++const workerScope = globalThis as unknown as PythonWorkerScope;
++
++function runtimeErrorResult(error: unknown): PythonExecutionResult {
++  return {
++    status: 'error',
++    stdout: '',
++    stderr: '',
++    error: createPythonRuntimeError(error),
++  };
++}
++
++workerScope.addEventListener('message', (event) => {
++  const request = event.data;
++
++  void (async () => {
++    if (request.type === 'initialize') {
++      try {
++        await loadPythonRuntime();
++        workerScope.postMessage({ type: 'initialized', id: request.id });
++      } catch (error) {
++        workerScope.postMessage({
++          type: 'error',
++          id: request.id,
++          error: createPythonRuntimeError(error),
++        });
++      }
++      return;
++    }
++
++    try {
++      const runtime = await loadPythonRuntime();
++      const result = await executePython(runtime, request.code);
++      workerScope.postMessage({ type: 'result', id: request.id, result });
++    } catch (error) {
++      workerScope.postMessage({
++        type: 'result',
++        id: request.id,
++        result: runtimeErrorResult(error),
++      });
++    }
++  })();
++});
+diff --git a/docs/python-runner/m6-web-worker.md b/docs/python-runner/m6-web-worker.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d4c2e2beb4be82b4c3370c73a1d2717ef17af8d
+--- /dev/null
++++ b/docs/python-runner/m6-web-worker.md
+@@ -0,0 +1,255 @@
++# M6 – Pyodide Web Worker
++
++## Goal
++
++M6 moves Pyodide initialization and Python execution from the browser main thread into one
++dedicated module Web Worker. The existing code-block UI, result model, lazy loading, runtime reuse,
++same-origin assets, and M5 error behavior remain unchanged.
++
++## Previous Architecture
++
++M5 loaded Pyodide directly from the client component path. `CodeBlock` and the development PoC
++called `loadPythonRuntime()`, received a `PyodideInterface`, and passed it to `executePython()` on
++the main thread. A module-level promise queue serialized executions because stdout and stderr
++handlers belong to the shared runtime.
++
++## New Architecture
++
++The implemented pipeline is:
++
++```text
++CodeBlock / PythonRuntimePoc
++        ↓
++PythonWorkerClient
++        ↓ Worker.postMessage
++python-worker.mjs (built from python-worker.ts)
++        ↓
++pyodide-runtime.ts
++        ↓
++self-hosted Pyodide
++        ↓
++PythonExecutionResult (plain data)
++        ↓ Worker.postMessage
++PythonWorkerClient
++        ↓
++CodeBlock / PythonRuntimePoc
++```
++
++React code imports only the client and shared result types. It does not import Pyodide or know the
++message protocol.
++
++## Worker Lifecycle
++
++- The client creates the Worker on the first `loadPythonRuntime()` or `executePython()` call. Merely
++  rendering a code block or the PoC does not create it.
++- The first initialization request loads Pyodide. Concurrent callers share one initialization
++  promise.
++- One module-level `PythonWorkerClient` retains the healthy Worker for the loaded browser module's
++  lifetime. The Worker retains one Pyodide runtime and its Python globals.
++- Worker `error` and `messageerror` events reject every pending request, remove listeners,
++  terminate the failed Worker, and clear the cached references.
++- A later request creates and initializes a new Worker. A Pyodide loader failure clears the
++  worker-side runtime promise and the client-side initialization promise, so it can also be retried.
++- `dispose()` exists for failure handling and focused tests. M6 exposes no user-facing stop,
++  cancellation, or termination action.
++
++## Worker Message Protocol
++
++`python-runtime-types.ts` defines the complete discriminated-union protocol.
++
++Main thread to Worker:
++
++```ts
++type PythonWorkerRequest =
++  { type: 'initialize'; id: string } | { type: 'execute'; id: string; code: string };
++```
++
++Worker to main thread:
++
++```ts
++type PythonWorkerResponse =
++  | { type: 'initialized'; id: string }
++  | { type: 'result'; id: string; result: PythonExecutionResult }
++  | { type: 'error'; id: string; error: PythonExecutionError };
++```
++
++The client assigns monotonic, module-local IDs such as `python-1`. A pending-request map resolves
++only the Promise with the matching response ID. No response is associated by arrival order.
++
++## Runtime Client
++
++`python-worker-client.ts` owns Worker creation, initialization reuse, pending Promises, response-ID
++matching, and Worker-level failure handling. It is marked `client-only`. `CodeBlock` and
++`PythonRuntimePoc` keep their existing loading/running/result state transitions but receive no
++runtime object.
++
++M5 defined `PythonExecutionError`, `PythonExecutionResult`, and `createPythonRuntimeError` in
++`pyodide-runtime.ts`. M6 moves them without changing their shapes to `python-runtime-types.ts` so
++the Worker, client, and React consumers can share serializable contracts without importing the
++Pyodide implementation into the main-thread bundle.
++
++## Pyodide Loading
++
++`loadPyodide()` is now called only by `pyodide-runtime.ts`, which is bundled into the Worker asset.
++The Worker dynamically imports the same-origin `pyodide.mjs` and passes an absolute same-origin
++`indexURL` to `loadPyodide()`.
++
++Pyodide 314.0.7 requires a module Worker. The initial `new Worker(new URL(..., import.meta.url),
++{ type: 'module' })` spike compiled in production, but Next 16.3.4 Turbopack started its development
++Worker as a classic Worker. Pyodide correctly rejected that environment. The existing
++`prepare:pyodide` script therefore also uses the already installed esbuild dependency to bundle
++the typed `python-worker.ts` entry as `python-worker.mjs` beside the copied runtime files. The client
++starts this stable public URL explicitly with `{ type: 'module' }`. Both development and production
++then use the same Worker artifact and behavior.
++
++## Same-Origin Asset Loading
++
++The Worker URL is:
++
++```text
++/vendor/pyodide/314.0.7/python-worker.mjs
++```
++
++It derives the runtime URL from `globalThis.location.origin`, not `window`:
++
++```text
++http(s)://<AIS.chat origin>/vendor/pyodide/314.0.7/
++```
++
++The existing five core runtime files remain unchanged. Browser verification observed only
++same-origin Worker and Pyodide requests and no runtime requests to jsDelivr, pyodide.org, unpkg,
++PyPI, or another third party.
++
++## Runtime Reuse
++
++The client caches one initialized Worker. The Worker caches one `Promise<PyodideInterface>`.
++Multiple executions therefore reuse both the Worker and the runtime. Python globals intentionally
++persist between executions, matching M3–M5.
++
++## Execution Serialization
++
++Serialization lives only in the Worker-side `pyodide-runtime.ts`. Its existing promise chain begins
++each execution after the prior execution settles. This ensures that only one job owns the shared
++runtime's stdout/stderr handlers. The client may send multiple requests without a duplicate queue;
++request IDs keep their Promises independent.
++
++## stdout and stderr
++
++The M5 `setStdout({ batched })` and `setStderr({ batched })` handlers now run in the Worker. Each
++execution collects ordered batches into separate strings, resets both handlers in `finally`, and
++places the strings in `PythonExecutionResult`. The main thread receives only strings.
++
++## Error Handling
++
++The Worker performs `runtime.ffi.PythonError` detection, reads the short message from
++`sys.last_exc`, and returns the M5 plain-data Python error with type, message, and traceback. Output
++captured before the exception remains in the result.
++
++Non-Python execution failures become plain `{ kind: 'runtime', message }` values. Initialization
++failures use the protocol's `error` response. `CodeBlock` and the PoC retain their existing fallback
++normalization for rejected client Promises.
++
++## Worker Failure Handling
++
++The client listens for both `error` and `messageerror`. Either event rejects all pending Promises,
++clears the request map, terminates the failed Worker, and clears initialization state. Synchronous
++Worker construction or `postMessage` errors also reject the initiating call. A later request may
++create a fresh Worker; M6 does not add a broader automatic recovery manager.
++
++## Main-Thread Responsiveness
++
++Headless Google Chrome executed this finite CPU workload in the delivered Worker:
++
++```python
++total = 0
++for i in range(8_000_000):
++    total += i
++print(total)
++```
++
++It completed in 833 ms and printed `31999996000000`. A 10-ms main-thread interval fired 83 times
++during the execution. This directly demonstrates that the browser main event loop remained active
++while Python used CPU in the Worker.
++
++## Files Changed
++
++- `apps/chat-bot/scripts/copy-pyodide-assets.mjs`
++- `apps/chat-bot/src/components/chat/code-block.tsx`
++- `apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx`
++- `apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts`
++- `apps/chat-bot/src/services/python-runtime/python-runtime-types.ts`
++- `apps/chat-bot/src/services/python-runtime/python-worker.ts`
++- `apps/chat-bot/src/services/python-runtime/python-worker-client.ts`
++- `apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts`
++- `docs/python-runner/m6-web-worker.md`
++
++The generated `public/vendor/pyodide/314.0.7/python-worker.mjs` is ignored with the other prepared
++runtime assets and is not committed.
++
++## Tests
++
++Focused Vitest coverage verifies request contents and IDs, out-of-order response matching, multiple
++requests, unchanged structured results, open-request rejection and later Worker recreation after a
++crash, and Worker/runtime reuse. The existing `pyodide-runtime.test.ts` coverage continues to verify
++stdout, stderr, Python/runtime errors, output preservation, handler cleanup, and Worker-side
++serialization.
++
++Repository-wide format, lint, type, test, and final production-build results are recorded in the
++completion report after their final run.
++
++## Development Verification
++
++The real Next.js 16.3.4 Turbopack development server served the generated module Worker with
++JavaScript MIME type. The PoC made no runtime request before the click, produced `Hallo aus Python`
++and `5`, displayed a structured `ValueError`, and succeeded again afterward.
++
++## Production Build Verification
++
++The final `next build` completed successfully and regenerated the static Worker asset. A production
++`next start` smoke test on port 3100 loaded the Worker, loader, standard library, lockfile, Wasm, and
++ASM module with HTTP 200 responses and returned `5` for `print(2 + 3)`. The repository's configured
++standalone output includes `apps/chat-bot/public`, so the generated Worker and Pyodide files follow
++the existing container-copy path.
++
++## Browser Verification
++
++Headless Google Chrome tested:
++
++- PoC basic output, Python exception, and retry;
++- separate stdout and stderr;
++- stdout retained before `ValueError("M6")`;
++- successful execution immediately after an error;
++- two concurrent request IDs returning `first` and `second` independently;
++- the finite CPU workload and main-thread timer described above;
++- two Assistant Python blocks run simultaneously in the real chat UI and keep their outputs at the
++  correct blocks;
++- User Python and Assistant JavaScript blocks expose no run action;
++- exactly one runtime asset load per tested Worker and no third-party runtime requests.
++
++The chat test used a temporary local conversation and deleted it afterward. Screenshots were kept
++outside the repository. Firefox and Safari were not available in the existing automation setup and
++were not claimed as tested.
++
++## Known Limitations
++
++- Web Worker isolation keeps CPU work off the UI thread but is not a secure Python sandbox.
++- There is no timeout, cancellation, stop action, interrupt buffer, CPU/memory limit, or output-size
++  limit.
++- Python globals and runtime state are shared across code blocks in the tab.
++- There is no isolation per code block.
++- Only core Python and the standard library are prepared; no package manager or scientific package
++  support is added.
++- Output is returned only after execution completes, not streamed live.
++
++## Scope Boundary to M7
++
++M7 may use Worker termination as a hard-abort mechanism and recreate the Worker/runtime afterward.
++It must define timeout and user-stop semantics, pending/queued request outcomes, state loss, and UI
++behavior. M6 deliberately implements none of those user-facing controls.
++
++## Open Questions
++
++- Should M7 retain the current static generated Worker artifact or add a supported future Turbopack
++  module-Worker path once Next.js provides one that preserves module semantics in development?
++- What timeout and output-size limits are appropriate for learner devices?
++- When should persistent Python globals be reset independently of cancellation?

@@ -1,0 +1,132 @@
+From 6ef8731029c73313aa3ac77ed265bdbcf3cd4a46 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Fri, 2 Oct 2026 19:13:02 +0200
+Subject: fix(python-runner): harden GIF generation guidance
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index 9914e8b84f89e20d1291337bf3c3f8e076c8c7fd..119d96bc1fcf1fa009b356b4a70baf8938ff7873 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -260,13 +260,19 @@ describe('constructChatSystemPrompt', () => {
+     });
+ 
+     it('uses sequences for animated points and updates existing artists with optional blitting', () => {
+-      expect(animationGuidelines).toContain(
+-        'Einzelne animierte Punkte benötigen im AIS.chat-Stack Sequenzen',
+-      );
++      expect(animationGuidelines).toContain('Für jeden animierten einzelnen Line2D-Punkt/Marker');
++      for (const setter of ['set_data', 'set_xdata', 'set_ydata']) {
++        expect(animationGuidelines).toContain(`\`${setter}\``);
++      }
++      expect(animationGuidelines).toContain('nur Sequenzen, niemals Skalare');
+       expect(animationGuidelines).toContain('point.set_data([x], [y])');
+-      expect(animationGuidelines).toContain('keine skalaren Argumente');
++      expect(animationGuidelines).toContain('nie `point.set_data(x, y)`');
+       expect(animationGuidelines).toContain('point.set_xdata([x])');
+       expect(animationGuidelines).toContain('point.set_ydata([y])');
++      expect(animationGuidelines).toContain('unabhängig vom Variablennamen (ball/shadow)');
++      expect(animationGuidelines).toContain(
++        'Prüfe vor Codeausgabe alle update/init-Funktionen auf diese Sequenzpflicht',
++      );
+       expect(animationGuidelines).toContain('Erzeuge Figure, Axes und Artists einmal');
+       expect(animationGuidelines).toContain('aktualisiere sie in `update(frame)`');
+       expect(animationGuidelines).toContain('line.set_ydata(...)');
+@@ -296,22 +302,30 @@ describe('constructChatSystemPrompt', () => {
+     });
+ 
+     it('sets conservative generation defaults without inventing runtime frame or FPS limits', () => {
+-      expect(animationGuidelines).toContain('Defaults: etwa 20–30 Frames, 5–10 FPS, 640×360 Pixel');
++      expect(animationGuidelines).toContain('Generierungsdefaults: `frames=25`, `fps=10`');
+       expect(animationGuidelines).toContain('figsize=(6.4, 3.6), dpi=100');
++      expect(animationGuidelines).toContain('640×360 Pixel');
+       expect(animationGuidelines).toContain('einfache Artists/kleine Raster');
+       expect(animationGuidelines).toContain(
+-        'Vermeide standardmäßig 60+ Frames, 1280×720, 1600×1200',
++        'Ohne ausdrücklichen Nutzerwunsch maximal 30 Frames und 10 FPS',
+       );
++      expect(animationGuidelines).toContain('Vermeide 1280×720, 1600×1200');
+       expect(animationGuidelines).toContain('aufwendige Heatmap-Neuberechnungen pro Frame');
+       expect(animationGuidelines).toContain('Zeitbudget: ca. 10 Sekunden ab Ausführungsstart');
+       expect(animationGuidelines).toContain('auf ausdrücklichen Wunsch');
++      expect(animationGuidelines).toContain(
++        'Abweichungen (Qualität/Dauer/Frames/Dimensionen) nur auf ausdrücklichen Wunsch',
++      );
++      expect(animationGuidelines).toContain('Ein MP4-Wunsch rechtfertigt keine Erhöhung');
+       expect(animationGuidelines).toContain('mit konservativer Laufzeit/GIF-Größe');
+       expect(animationGuidelines).toContain('Harte Grenzen, keine Zielwerte');
+       expect(animationGuidelines).toContain('8 MiB pro GIF');
+       expect(animationGuidelines).toContain('1600 Pixel Breite, 1200 Pixel Höhe');
+       expect(animationGuidelines).toContain('zusätzlich 1_048_576 Pixel Fläche');
+       expect(animationGuidelines).toContain('maximale Breite/Höhe nicht gemeinsam nutzbar');
+-      expect(animationGuidelines).toContain('Frames/FPS sind Empfehlungen, keine Runtime-Limits');
++      expect(animationGuidelines).toContain(
++        'Frames/FPS sind Generierungsregeln, keine Runtime-Limits',
++      );
+     });
+ 
+     it('does not swallow animation-save failures while allowing other useful error handling', () => {
+@@ -341,7 +355,7 @@ describe('constructChatSystemPrompt', () => {
+       expect(prompt).toContain('Paketinstallationen (`pip`, `micropip`)');
+     });
+ 
+-    it('rejects unsupported animation outputs and offers GIF for explicit requests', () => {
++    it('ends unsupported-format advice at GIF unless external conversion is separately requested', () => {
+       expect(animationGuidelines).toContain('Nicht unterstützte AIS.chat-Pfade: MP4/WebM');
+       expect(animationGuidelines).toContain('HTML-/JavaScript-Animationen');
+       for (const unsupportedApi of [
+@@ -355,10 +369,29 @@ describe('constructChatSystemPrompt', () => {
+       }
+       expect(animationGuidelines).toContain('Biete sie nicht als Ausgabe an');
+       expect(animationGuidelines).toContain(
+-        'bei ausdrücklicher Anfrage erkläre die Einschränkung kurz',
++        'Bei Formatwunsch: Einschränkung kurz erklären, GIF über `PillowWriter` anbieten',
++      );
++      expect(animationGuidelines).toContain('dort endet die Ausgabeberatung');
++      expect(animationGuidelines).toContain(
++        'MP4-Wünsche allein erlauben keine externe Konvertierungsberatung',
++      );
++      expect(animationGuidelines).toContain(
++        'keine ffmpeg-/GIF→MP4-Befehle, lokale Konvertierung, Konvertierungsdownloads, pip/apt/brew oder externen Workflows',
++      );
++      expect(animationGuidelines).toContain(
++        'Externe Konvertierung nur nach separater ausdrücklicher Follow-up-Frage',
++      );
++      expect(animationGuidelines).toContain(
++        'Bei normalen Animationsanfragen MP4/ffmpeg nicht ungefragt erwähnen',
++      );
++      expect(prompt).toContain('Installiere keine Pakete');
++    });
++
++    it('describes GIF preview without promising a GIF download feature', () => {
++      expect(animationGuidelines).toContain(
++        'Oberfläche erkennt und zeigt sie automatisch als GIF-Preview, ohne GIF-Downloadfunktion',
+       );
+-      expect(animationGuidelines).toContain('biete gegebenenfalls GIF über `PillowWriter` an');
+-      expect(animationGuidelines).toContain('ohne externe Installation');
++      expect(animationGuidelines).toContain('Keine automatische Download-Verfügbarkeit behaupten');
+     });
+ 
+     it('directs execution through AIS.chat and avoids unobserved animation success claims', () => {
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index 66e7e2ed3d685d83a549b5a76a833e4f14a0d78b..ea9671d92e9edd68c9de3250bc860d98bc07d204 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -125,13 +125,13 @@ Matplotlib-Beschriftungen und MathText:
+ Für verlangte Matplotlib-Animationen mit ausführbarem Python-Code unterstützt AIS.chat v1 ausschließlich GIF über \`matplotlib.animation\`:
+ 
+ - Importiere \`from matplotlib.animation import FuncAnimation, PillowWriter\`; halte die Animation in einer Variablen, z. B. \`animation = FuncAnimation(fig, update, frames=25)\`, und speichere mit \`animation.save("animation.gif", writer=PillowWriter(fps=10))\`.
+-- Erzeuge nur eine GIF-Datei pro Ausführung direkt im aktuellen Arbeitsverzeichnis mit einfachem relativen Dateinamen, bevorzugt \`animation.gif\`; die Oberfläche erkennt und zeigt sie automatisch. Mehrere animierte Darstellungen gehören in Subplots/Artists einer gemeinsamen Figure/Animation.
+-- Erzeuge Figure, Axes und Artists einmal; aktualisiere sie in \`update(frame)\` (\`line.set_ydata(...)\`, \`image.set_data(...)\`), ohne Figure/Axes pro Frame neu aufzubauen. Einzelne animierte Punkte benötigen im AIS.chat-Stack Sequenzen: \`point.set_data([x], [y])\`, keine skalaren Argumente; alternativ \`point.set_xdata([x])\` und \`point.set_ydata([y])\`. Bei optionalem \`blit=True\` müssen Update und gegebenenfalls Init alle aktualisierten Artists zurückgeben.
++- Erzeuge nur eine GIF-Datei pro Ausführung direkt im aktuellen Arbeitsverzeichnis mit einfachem relativen Dateinamen, bevorzugt \`animation.gif\`; die Oberfläche erkennt und zeigt sie automatisch als GIF-Preview, ohne GIF-Downloadfunktion. Keine automatische Download-Verfügbarkeit behaupten. Mehrere animierte Darstellungen gehören in Subplots/Artists einer gemeinsamen Figure/Animation.
++- Erzeuge Figure, Axes und Artists einmal; aktualisiere sie in \`update(frame)\` (\`line.set_ydata(...)\`, \`image.set_data(...)\`), ohne Figure/Axes pro Frame neu aufzubauen. Für jeden animierten einzelnen Line2D-Punkt/Marker erhalten \`set_data\`, \`set_xdata\`, \`set_ydata\` nur Sequenzen, niemals Skalare: \`point.set_data([x], [y])\`, nie \`point.set_data(x, y)\`; alternativ \`point.set_xdata([x])\`, \`point.set_ydata([y])\`. Prüfe vor Codeausgabe alle update/init-Funktionen auf diese Sequenzpflicht, unabhängig vom Variablennamen (ball/shadow). Bei optionalem \`blit=True\` müssen Update und gegebenenfalls Init alle aktualisierten Artists zurückgeben.
+ - Schließe die Animationsfigure nach erfolgreichem Speichern immer mit \`plt.close(fig)\`; bei reiner Animation kein \`plt.show()\` für diese Figure, da offene Figures zusätzliche PNG-Snapshots liefern können. Zeige einen zusätzlich ausdrücklich verlangten statischen Plot als separate Figure.
+-- Gewöhnliche Defaults: etwa 20–30 Frames, 5–10 FPS, 640×360 Pixel (\`figsize=(6.4, 3.6), dpi=100\`), einfache Artists/kleine Raster. Vermeide standardmäßig 60+ Frames, 1280×720, 1600×1200 und aufwendige Heatmap-Neuberechnungen pro Frame. Zeitbudget: ca. 10 Sekunden ab Ausführungsstart. Höhere Qualität/Auflösung/Framezahl nur auf ausdrücklichen Wunsch, weiterhin mit konservativer Laufzeit/GIF-Größe. Harte Grenzen, keine Zielwerte: 8 MiB pro GIF, 1600 Pixel Breite, 1200 Pixel Höhe, zusätzlich 1_048_576 Pixel Fläche (maximale Breite/Höhe nicht gemeinsam nutzbar). Frames/FPS sind Empfehlungen, keine Runtime-Limits.
++- Generierungsdefaults: \`frames=25\`, \`fps=10\`, \`figsize=(6.4, 3.6), dpi=100\` (640×360 Pixel), einfache Artists/kleine Raster. Ohne ausdrücklichen Nutzerwunsch maximal 30 Frames und 10 FPS; Abweichungen (Qualität/Dauer/Frames/Dimensionen) nur auf ausdrücklichen Wunsch, mit konservativer Laufzeit/GIF-Größe. Ein MP4-Wunsch rechtfertigt keine Erhöhung. Vermeide 1280×720, 1600×1200 und aufwendige Heatmap-Neuberechnungen pro Frame. Zeitbudget: ca. 10 Sekunden ab Ausführungsstart. Harte Grenzen, keine Zielwerte: 8 MiB pro GIF, 1600 Pixel Breite, 1200 Pixel Höhe, zusätzlich 1_048_576 Pixel Fläche (maximale Breite/Höhe nicht gemeinsam nutzbar). Frames/FPS sind Generierungsregeln, keine Runtime-Limits.
+ - Fehler der angeforderten Hauptausgabe nicht verschlucken: Kein \`try/except\` um \`animation.save(...)\`, das nur den Fehler ausgibt und erfolgreich weiterläuft; ein fehlgeschlagenes GIF muss den Python-Run sichtbar fehlschlagen lassen. Andere sinnvolle fachliche Fehlerbehandlung bleibt erlaubt.
+ - Pillow ist eine interne/transitive Abhängigkeit, keine direkte Nutzer-API: Keine PIL-Imports oder direkte Pillow-Nutzung. \`PillowWriter\` benötigt keine Nutzerinstallation; keine Pillow-/ffmpeg-Installationshinweise, auch kein „Falls Pillow nicht installiert ist“ oder \`pip install Pillow\`.
+-- Nicht unterstützte AIS.chat-Pfade: MP4/WebM, HTML-/JavaScript-Animationen (\`HTMLWriter\`, \`to_jshtml()\`, \`to_html5_video()\`), ffmpeg/\`FFMpegWriter\`, ImageMagick. Biete sie nicht als Ausgabe an; bei ausdrücklicher Anfrage erkläre die Einschränkung kurz und biete gegebenenfalls GIF über \`PillowWriter\` an, ohne externe Installation.
++- Nicht unterstützte AIS.chat-Pfade: MP4/WebM, HTML-/JavaScript-Animationen (\`HTMLWriter\`, \`to_jshtml()\`, \`to_html5_video()\`), ffmpeg/\`FFMpegWriter\`, ImageMagick. Biete sie nicht als Ausgabe an. Bei Formatwunsch: Einschränkung kurz erklären, GIF über \`PillowWriter\` anbieten; dort endet die Ausgabeberatung. MP4-Wünsche allein erlauben keine externe Konvertierungsberatung: keine ffmpeg-/GIF→MP4-Befehle, lokale Konvertierung, Konvertierungsdownloads, pip/apt/brew oder externen Workflows. Externe Konvertierung nur nach separater ausdrücklicher Follow-up-Frage. Bei normalen Animationsanfragen MP4/ffmpeg nicht ungefragt erwähnen.
+ 
+ ### 7. PDF-Dokumente
+ 

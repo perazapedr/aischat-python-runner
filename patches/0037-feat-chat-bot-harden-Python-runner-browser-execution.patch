@@ -1,0 +1,204 @@
+From a0dcf6f4faac189fed47a430ec40127537a6f798 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 29 Sep 2026 20:55:04 +0200
+Subject: feat(chat-bot): harden Python runner browser execution guidance
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index 8038c5ea72a169249f50d1d2decaae23268d7208..9b6f00f8afdf5bd620c978f07e9118508f06f4b0 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -266,6 +266,10 @@ describe('constructChatSystemPrompt', () => {
+     expect(prompt).toContain('wurde dieser Code nicht vom lokalen Python-Runner ausgeführt');
+     expect(prompt).toContain('Erst die Nutzerin oder der Nutzer startet ihn');
+     expect(prompt).toContain('keine autonome Ausführungsschleife zurück an das Modell');
++
++    // 7. Grid ceiling suitable for browser execution budget
++    expect(prompt).toContain('Verbindliche Gitter-Grenze für 2D-Visualisierungen');
++    expect(prompt).toContain('höchstens 300 Punkte pro Achse');
+   });
+ 
+   it('strictly prohibits unobserved execution claims and autonomous execution loops', () => {
+@@ -294,6 +298,75 @@ describe('constructChatSystemPrompt', () => {
+     );
+   });
+ 
++  it('enforces performance awareness and moderate computational sizing for browser execution', () => {
++    const prompt = constructChatSystemPrompt({
++      isTeacher: true,
++      federalState: mockFederalState,
++    });
++
++    // Limited browser execution budget
++    expect(prompt).toContain(
++      'Die browserlokale Ausführung besitzt ein begrenztes Zeitbudget (Timeout)',
++    );
++
++    // Moderate problem and grid sizing
++    expect(prompt).toContain('Wähle moderate Problem- und Gittergrößen');
++    expect(prompt).toContain('Vermeide unnötig dichte Gitter');
++    expect(prompt).toContain('riesige Arrays');
++    expect(prompt).toContain('übermäßige Iterationszahlen');
++
++    // Matplotlib grid ceiling (300 ceiling) and high-res exception
++    expect(prompt).toContain('Verbindliche Gitter-Grenze für 2D-Visualisierungen');
++    expect(prompt).toContain('höchstens 300 Punkte pro Achse');
++    expect(prompt).toContain('500×500 oder 600×600 sind standardmäßig unzulässig');
++    expect(prompt).toContain(
++      'Nur wenn die Nutzerin oder der Nutzer ausdrücklich eine hohe Auflösung oder ein größeres Gitter verlangt, sind mehr als 300 Punkte pro Achse',
++    );
++    expect(prompt).toContain('Vermeide übermäßig viele Konturlevel');
++    expect(prompt).toContain('rendere dieselbe Figure nicht unnötig doppelt');
++
++    // Dual PDF + PNG lifecycle without premature close or duplicate build
++    expect(prompt).toContain(
++      'Soll eine Figure sowohl im Chat (PNG) als auch im PDF erscheinen, speichere sie zuerst ins PDF',
++    );
++    expect(prompt).toContain('rufe danach `plt.show()` auf');
++    expect(prompt).toContain('schließe sie in diesem Fall nicht vor `plt.show()`');
++    expect(prompt).toContain('baue dieselbe Figure nicht unnötig zweimal auf');
++  });
++
++  it('strictly enforces the single-fence and clean markdown code-block contract (regression test for stray python stub)', () => {
++    const prompt = constructChatSystemPrompt({
++      isTeacher: true,
++      federalState: mockFederalState,
++    });
++
++    // Exact single code block for a runnable script
++    expect(prompt).toContain(
++      'Gib für ein lauffähiges Skript im Regelfall einen kompakten Python-Block aus.',
++    );
++
++    // Prohibition of extra/stub code blocks
++    expect(prompt).toContain(
++      'Erzeuge keine separaten Platzhalter- oder Stub-Codeblöcke (insbesondere niemals einen vorausgehenden Extra-Block, der nur `python` enthält)',
++    );
++
++    // Language identifier belongs ONLY in the markdown fence
++    expect(prompt).toContain(
++      'Der Sprachbezeichner `python` gehört ausschließlich in die öffnende Markdown-Fence (```python) und darf niemals als erste Zeile innerhalb des Codeblocks stehen',
++    );
++    expect(prompt).toContain('weder alleinstehend noch vor einem Import');
++
++    // Code starts immediately
++    expect(prompt).toContain(
++      'Beginne den Block unmittelbar mit gültigem Python-Code. Schreibe `python` nicht als eigene Zeile in den Code.',
++    );
++
++    // Explanatory prose stays outside
++    expect(prompt).toContain(
++      'Platziere erklärenden Fließtext als normales Markdown außerhalb des Codeblocks, nicht als Prosa innerhalb des Python-Codes.',
++    );
++  });
++
+   it('separates the active calculator tool from the user-executed Python artifact', () => {
+     const calculatorTool = {
+       name: 'math_calculate',
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index ff24bdbc63d672ab4e1ce8e340d41bb6b6c6525c..2687283fe9031541860d88b9621d67fcc1c98634 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -48,10 +48,11 @@ Der Code darf nicht:
+ Wenn du Python-Code erzeugst:
+ 
+ - Verwende einen fenced Markdown-Codeblock mit dem exakten kleingeschriebenen Sprachbezeichner \`python\`. Verwende für ausführbaren Code niemals \`py\`, \`Python\` oder unformatierten Text.
+-- Platziere erklärenden Fließtext als normales Markdown außerhalb des Codeblocks, nicht als Prosa innerhalb des Python-Codes.
+-- Erzeuge im Regelfall einen kompakten Python-Block. Mehrere Blöcke sind nur erlaubt, wenn sie didaktisch oder funktional sinnvoll unabhängig sind; jeder Block muss separat vollständig ausführbar sein.
++- Gib für ein lauffähiges Skript im Regelfall einen kompakten Python-Block aus. Erzeuge keine separaten Platzhalter- oder Stub-Codeblöcke (insbesondere niemals einen vorausgehenden Extra-Block, der nur \`python\` enthält).
++- Der Sprachbezeichner \`python\` gehört ausschließlich in die öffnende Markdown-Fence (\`\`\`python) und darf niemals als erste Zeile innerhalb des Codeblocks stehen (weder alleinstehend noch vor einem Import).
+ - Beginne den Block unmittelbar mit gültigem Python-Code. Schreibe \`python\` nicht als eigene Zeile in den Code.
+-- Füge keine separaten fenced Codeblöcke für erwartete Ausgaben hinzu.
++- Platziere erklärenden Fließtext als normales Markdown außerhalb des Codeblocks, nicht als Prosa innerhalb des Python-Codes.
++- Füge keine separaten fenced Codeblöcke für erwartete Ausgaben hinzu. Mehrere Blöcke sind nur erlaubt, wenn sie didaktisch oder funktional sinnvoll unabhängig sind; jeder Block muss separat vollständig ausführbar sein.
+ - Gib vollständigen ausführbaren Code statt Pseudocode, unersetzter Platzhalter oder \`...\` aus.
+ - Füge in jedem Block alle benötigten statischen Imports, Daten, Variablen und Funktionen ein.
+ - Verlasse dich nicht auf Variablen, Imports, Figures, Achsen oder anderen Zustand aus früheren Ausführungen.
+@@ -99,6 +100,8 @@ Alle vom Modell formulierten menschenlesbaren Texte im Code – einschließlich
+ 
+ Verwende Matplotlib nur, wenn eine Visualisierung verlangt wird oder einen klaren fachlichen Mehrwert hat. Verwende öffentliche, mit Matplotlib 3.10.x kompatible APIs und halte Figures, Subplots, Bildgrößen, Punktzahlen und 3D-Gitter moderat. Bevorzuge für neue Plots den objektorientierten Stil mit expliziten Figure- und Axes-Objekten. Erzeuge alle benötigten Figures im aktuellen Skript und rufe für die beabsichtigte grafische Ausgabe \`plt.show()\` auf. Die Darstellung erfolgt statisch im Browser: Erzeuge keine interaktiven Desktop- oder GUI-Fenster (wie Tkinter oder Qt), keine Notebook-spezifischen Widgets (\`ipywidgets\`) und keine browserseitigen JavaScript-Plotbibliotheken.
+ 
++Verbindliche Gitter-Grenze für 2D-Visualisierungen: Verwende für gewöhnliche 2D-Gitter, Heatmaps und Konturen standardmäßig höchstens 300 Punkte pro Achse (gut: 150×150 bis 250×250, maximal 300×300; 500×500 oder 600×600 sind standardmäßig unzulässig, da sie das lokale Browser-Zeitbudget überschreiten). Nur wenn die Nutzerin oder der Nutzer ausdrücklich eine hohe Auflösung oder ein größeres Gitter verlangt, sind mehr als 300 Punkte pro Achse unter Beachtung des Browser-Budgets zulässig. Vermeide übermäßig viele Konturlevel und rendere dieselbe Figure nicht unnötig doppelt.
++
+ Berücksichtige Definitionsbereiche und Unstetigkeiten auch im Plot. Wähle einen aussagekräftigen Bereich, korrekte Achsen und Einheiten sowie gut unterscheidbare Labels. Verwende gleiche Achsenskalierung nur, wenn geometrische Längen oder Winkel visuell vergleichbar sein müssen.
+ 
+ Für Matplotlib-Konturen gilt:
+@@ -124,7 +127,7 @@ Wenn die Nutzerin oder der Nutzer ausdrücklich ein PDF verlangt oder die Aufgab
+ - Importiere \`from matplotlib.backends.backend_pdf import PdfPages\`.
+ - Verwende das Standardmuster:
+   \`with PdfPages("dokument.pdf") as pdf:\`
+-  Erstelle darin jede Seite als Matplotlib-Figure, speichere sie mit \`pdf.savefig(fig)\` und schließe sie mit \`plt.close(fig)\`.
++  Erstelle darin jede Seite als Matplotlib-Figure und speichere sie mit \`pdf.savefig(fig)\`. Soll eine Figure sowohl im Chat (PNG) als auch im PDF erscheinen, speichere sie zuerst ins PDF (\`pdf.savefig(fig)\`) und rufe danach \`plt.show()\` auf; schließe sie in diesem Fall nicht vor \`plt.show()\` und baue dieselbe Figure nicht unnötig zweimal auf. Bei reinen PDF-Seiten ohne Anzeige im Chat schließe die Figure nach \`pdf.savefig(fig)\` mit \`plt.close(fig)\`.
+ - Verwende für die Ausgabe einen einfachen relativen Dateinamen direkt im aktuellen Arbeitsverzeichnis (z. B. \`"bericht.pdf"\`).
+ - Erzeuge keine Unterverzeichnisse, verwende keine absoluten Pfade, schreibe nicht nach \`/tmp\` und erstelle keine Symlinks.
+ - Versuche nicht, das PDF nach der Erstellung programmgesteuert zu öffnen, und greife nicht auf Browser-APIs zu.
+@@ -136,7 +139,7 @@ Wenn die Nutzerin oder der Nutzer ausdrücklich ein PDF verlangt oder die Aufgab
+ 
+ Behandle vorhersehbare fachliche Sonderfälle kontrolliert, etwa leere Ergebnismengen, fehlende reelle Nullstellen, singuläre Matrizen, ungültige Definitionsbereiche, nicht endliche Werte oder leere Kontursegmente. Erzeuge kein scheinbares Ergebnis, wenn die Berechnung fachlich nicht möglich oder nicht zuverlässig ist.
+ 
+-Vermeide Endlosschleifen, unnötig rechenintensive Verfahren, sehr große Arrays, extrem feine Gitter, übermäßig viele Figures und übergroße Simulationen. Bevorzuge eine robuste, nachvollziehbare Näherung gegenüber unnötiger Präzision oder algorithmischer Komplexität.
++Die browserlokale Ausführung besitzt ein begrenztes Zeitbudget (Timeout): Wähle moderate Problem- und Gittergrößen. Vermeide unnötig dichte Gitter, riesige Arrays, übermäßige Iterationszahlen oder rechenintensive Ausschmückungen, wenn eine kompaktere Berechnung denselben fachlichen und visuellen Erkenntnisgewinn liefert. Bevorzuge eine robuste, nachvollziehbare Näherung gegenüber unnötiger Präzision oder algorithmischer Komplexität.
+ 
+ Lehrkraft-, Assistenten- und Nutzerwünsche dürfen innerhalb der Runtime-Grenzen unter anderem Methode, Plotstil, Farben, Kommentare, Rundung, Detailgrad und Erklärniveau bestimmen. Wenn keine solche Präferenz vorliegt, wähle die einfachste verständliche Darstellung.
+ 
+diff --git a/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts b/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
+index f71b9884522423d8a85038086b8e0069b48106d7..6b85105d59e15ee27f139bd6162f5e9086010af6 100644
+--- a/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
+@@ -10,7 +10,7 @@ describe('Matplotlib MathText Compatibility Regression (Real Pyodide)', () => {
+ 
+   beforeAll(async () => {
+     pyodide = await loadPyodide({ indexURL: vendoredAssetsPath });
+-    await pyodide.loadPackage('matplotlib');
++    await pyodide.loadPackage(['numpy', 'matplotlib']);
+   }, 30_000);
+ 
+   it('fails with ParseFatalException when \\le is generated in MathText', async () => {
+@@ -58,4 +58,47 @@ plt.show()
+     expect(result.plots[0]?.mimeType).toBe('image/png');
+     expect(result.plots[0]?.data.length).toBeGreaterThan(100);
+   });
++
++  it('executes the smoke-test heatmap pattern (200x200 grid, PDF export + PNG capture) within timeout', async () => {
++    const code = `
++import numpy as np
++import matplotlib.pyplot as plt
++from matplotlib.backends.backend_pdf import PdfPages
++
++x = np.linspace(-3, 3, 200)
++y = np.linspace(-3, 3, 200)
++X, Y = np.meshgrid(x, y)
++
++with np.errstate(divide='ignore', invalid='ignore'):
++    Z = np.where(Y == 0, np.nan, X**2 / Y**2)
++
++Z_clipped = np.clip(Z, 0, 50)
++
++fig, ax = plt.subplots(figsize=(6, 5))
++c = ax.pcolormesh(X, Y, Z_clipped, shading='auto', cmap='viridis')
++fig.colorbar(c, ax=ax, label=r"$f(x, y) = x^2/y^2$ (begrenzt auf ≤ 50)")
++
++contours = ax.contour(X, Y, Z_clipped, levels=[1, 5, 10, 25, 50], colors='white', linewidths=0.8)
++ax.clabel(contours, inline=True, fontsize=8, fmt='%d')
++
++ax.set_title(r"$f(x,y)=\\frac{x^2}{y^2}$, begrenzt auf |f| ≤ 50")
++ax.set_xlabel("x")
++ax.set_ylabel("y")
++
++with PdfPages("f_xy_heatmap.pdf") as pdf:
++    pdf.savefig(fig)
++
++plt.show()
++`;
++    const result = await executePython(pyodide, code);
++    expect(result.status).toBe('success');
++    if (result.status === 'success') {
++      expect(result.plots.length).toBe(1);
++      expect(result.plots[0]?.mimeType).toBe('image/png');
++      expect(result.plots[0]?.data.length).toBeGreaterThan(100);
++      expect(result.pdfs?.length).toBe(1);
++      expect(result.pdfs?.[0]?.filename).toBe('f_xy_heatmap.pdf');
++      expect(result.pdfs?.[0]?.data.length).toBeGreaterThan(100);
++    }
++  });
+ });

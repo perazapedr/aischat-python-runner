@@ -1,0 +1,1285 @@
+From bce3334106a63154ce3bf4e7a7d30720db54d50a Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Mon, 28 Sep 2026 00:17:55 +0200
+Subject: feat(chat-bot): integrate local PDF runtime output
+
+
+diff --git a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+index e0a941ee62c769d40eedb5a71147ae7e78a1a58a..68b0535114633903871d80ac6543793fcc031b86 100644
+--- a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
+ import { loadPyodide, type PyodideInterface } from 'pyodide';
+ import type { PyProxy } from 'pyodide/ffi';
+ import path from 'node:path';
++import { executePython } from './pyodide-runtime';
+ 
+ function runWithCleanup<T>(action: () => T, cleanup: () => void): T {
+   let actionError: unknown;
+@@ -459,3 +460,208 @@ with PdfPages('/tmp/bench_5.pdf') as pdf:
+     );
+   });
+ });
++
++describe('M15C-1 Production PDF Runtime Integration with Real Vendored Pyodide', () => {
++  let pyodide: PyodideInterface;
++  const vendoredAssetsPath =
++    path.resolve(__dirname, '../../../public/vendor/pyodide/314.0.7') + '/';
++
++  beforeAll(async () => {
++    pyodide = await loadPyodide({ indexURL: vendoredAssetsPath });
++    await pyodide.loadPackage('matplotlib');
++  }, 30_000);
++
++  it('Real Runtime Test 1: generates and collects a single-page PDF via production executePython', async () => {
++    const code = `
++import matplotlib.pyplot as plt
++fig, ax = plt.subplots()
++ax.plot([0, 1, 2], [0, 1, 4])
++ax.set_title("Production Single Page")
++fig.savefig("single_report.pdf", format="pdf")
++plt.close(fig)
++`;
++    const result = await executePython(pyodide, code);
++
++    expect(result.status).toBe('success');
++    expect(result.pdfs).toHaveLength(1);
++    const pdf = result.pdfs![0]!;
++    expect(pdf.filename).toBe('single_report.pdf');
++    expect(pdf.mimeType).toBe('application/pdf');
++    expect(pdf.data.length).toBeGreaterThan(100);
++
++    const header = Buffer.from(pdf.data.slice(0, 8)).toString('utf8');
++    expect(header.startsWith('%PDF-')).toBe(true);
++
++    const trailerWindow = Buffer.from(pdf.data.slice(-1024)).toString('utf8');
++    expect(trailerWindow).toContain('%%EOF');
++
++    // Confirm CWD restored to /home/pyodide
++    const cwd = pyodide.runPython('import os; os.getcwd()');
++    expect(cwd).toBe('/home/pyodide');
++  });
++
++  it('Real Runtime Test 2: generates and collects a multi-page PDF using PdfPages via production executePython', async () => {
++    const code = `
++import matplotlib.pyplot as plt
++from matplotlib.backends.backend_pdf import PdfPages
++
++with PdfPages("multipage_report.pdf") as pdf:
++    for i in range(3):
++        fig, ax = plt.subplots()
++        ax.plot([0, 1], [0, i + 1])
++        ax.set_title(f"Page {i + 1}")
++        pdf.savefig(fig)
++        plt.close(fig)
++`;
++    const result = await executePython(pyodide, code);
++
++    expect(result.status).toBe('success');
++    expect(result.pdfs).toHaveLength(1);
++    const pdf = result.pdfs![0]!;
++    expect(pdf.filename).toBe('multipage_report.pdf');
++    expect(pdf.mimeType).toBe('application/pdf');
++
++    const header = Buffer.from(pdf.data.slice(0, 8)).toString('utf8');
++    expect(header.startsWith('%PDF-')).toBe(true);
++
++    const trailerWindow = Buffer.from(pdf.data.slice(-1024)).toString('utf8');
++    expect(trailerWindow).toContain('%%EOF');
++  });
++
++  it('Real Runtime Test 3: generates and collects two distinct PDFs in a single execution', async () => {
++    const code = `
++import matplotlib.pyplot as plt
++
++fig1, ax1 = plt.subplots()
++ax1.plot([1, 2], [3, 4])
++fig1.savefig("alpha.pdf", format="pdf")
++plt.close(fig1)
++
++fig2, ax2 = plt.subplots()
++ax2.plot([1, 2], [5, 6])
++fig2.savefig("beta.pdf", format="pdf")
++plt.close(fig2)
++`;
++    const result = await executePython(pyodide, code);
++
++    expect(result.status).toBe('success');
++    expect(result.pdfs).toHaveLength(2);
++    expect(result.pdfs!.map((p) => p.filename)).toEqual(['alpha.pdf', 'beta.pdf']);
++    expect(result.pdfs![0]!.mimeType).toBe('application/pdf');
++    expect(result.pdfs![1]!.mimeType).toBe('application/pdf');
++  });
++
++  it('Real Runtime Test 4: enforces run isolation and excludes stale PDFs from prior executions', async () => {
++    const code1 = `
++import matplotlib.pyplot as plt
++fig, ax = plt.subplots()
++ax.plot([0, 1], [1, 2])
++fig.savefig("run1.pdf", format="pdf")
++plt.close(fig)
++`;
++    const code2 = `
++import matplotlib.pyplot as plt
++fig, ax = plt.subplots()
++ax.plot([0, 1], [3, 4])
++fig.savefig("run2.pdf", format="pdf")
++plt.close(fig)
++`;
++    const result1 = await executePython(pyodide, code1);
++    expect(result1.status).toBe('success');
++    expect(result1.pdfs!.map((p) => p.filename)).toEqual(['run1.pdf']);
++
++    const result2 = await executePython(pyodide, code2);
++    expect(result2.status).toBe('success');
++    expect(result2.pdfs!.map((p) => p.filename)).toEqual(['run2.pdf']);
++  });
++
++  it('Real Runtime Test 5: discards PDFs when execution fails after savefig', async () => {
++    const code = `
++import matplotlib.pyplot as plt
++fig, ax = plt.subplots()
++ax.plot([0, 1], [1, 2])
++fig.savefig("uncommitted.pdf", format="pdf")
++plt.close(fig)
++raise RuntimeError("Intentional error after PDF save")
++`;
++    const result = await executePython(pyodide, code);
++
++    expect(result.status).toBe('error');
++    expect(result.pdfs).toEqual([]);
++    if (result.status === 'error') {
++      expect(result.error.kind).toBe('python');
++      if (result.error.kind === 'python') {
++        expect(result.error.type).toBe('RuntimeError');
++        expect(result.error.message).toContain('Intentional error after PDF save');
++      }
++    }
++  });
++
++  it('Real Runtime Test 6: rejects malformed .pdf candidate and ignores non-PDF files', async () => {
++    const code = `
++with open("fake.pdf", "wb") as f:
++    f.write(b"NOT_A_PDF_CONTENT")
++with open("notes.txt", "w") as f:
++    f.write("text notes")
++print("Files generated")
++`;
++    const result = await executePython(pyodide, code);
++
++    expect(result.status).toBe('success');
++    expect(result.stdout).toBe('Files generated');
++    expect(result.pdfs).toEqual([]);
++  });
++
++  it('Real Runtime Test 7: ignores PDFs written outside the current run directory', async () => {
++    const outsidePath = '/tmp/outside_runtime_test.pdf';
++    try {
++      const code = `
++import matplotlib.pyplot as plt
++fig, ax = plt.subplots()
++ax.plot([0, 1], [0, 1])
++fig.savefig("${outsidePath}", format="pdf")
++plt.close(fig)
++print("Saved outside")
++`;
++      const result = await executePython(pyodide, code);
++
++      expect(result.status).toBe('success');
++      expect(result.stdout).toBe('Saved outside');
++      expect(result.pdfs).toEqual([]);
++    } finally {
++      if (pyodide.FS.analyzePath(outsidePath).exists) {
++        pyodide.FS.unlink(outsidePath);
++      }
++    }
++  });
++
++  it('Real Runtime Test 8: captures both static PNG plot and PDF file in the same execution', async () => {
++    const code = `
++import matplotlib.pyplot as plt
++
++# Generate figure 1 for interactive/inline PNG plot
++fig1, ax1 = plt.subplots()
++ax1.plot([0, 1, 2], [1, 3, 2])
++ax1.set_title("Interactive Figure")
++plt.show()
++
++# Generate figure 2 saved as PDF
++fig2, ax2 = plt.subplots()
++ax2.plot([0, 1, 2], [2, 1, 3])
++ax2.set_title("PDF Figure")
++fig2.savefig("report_with_plot.pdf", format="pdf")
++plt.close(fig2)
++`;
++    const result = await executePython(pyodide, code);
++
++    expect(result.status).toBe('success');
++    expect(result.plots).toHaveLength(1);
++    expect(result.plots[0]!.mimeType).toBe('image/png');
++    expect(result.plots[0]!.data.length).toBeGreaterThan(0);
++
++    expect(result.pdfs).toHaveLength(1);
++    expect(result.pdfs![0]!.filename).toBe('report_with_plot.pdf');
++    expect(result.pdfs![0]!.mimeType).toBe('application/pdf');
++    expect(result.pdfs![0]!.data.length).toBeGreaterThan(0);
++  });
++});
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 16b051f383c62c8615fe1a5c633a5bc71c1fa97d..76612e55027d0740dc1e4cebb2c57ab0510ff6f8 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -8,9 +8,11 @@ import {
+   checkNeedsNumpy,
+   executePython,
+   extractPngDimensions,
++  isValidPdfBytes,
+   resetMatplotlibConfigured,
+   resetMatplotlibState,
+   resetWarningBridgeConfigured,
++  sanitizePdfFilename,
+ } from './pyodide-runtime';
+ import type { PythonWarning } from './python-runtime-types';
+ 
+@@ -30,6 +32,11 @@ type FakeExecution = (context: {
+   writeStdout: OutputHandler;
+   writeStderr: OutputHandler;
+   emitWarning: (warning: PythonWarning) => void;
++  writeRunFile: (filename: string, data: Uint8Array | string) => void;
++  writeGlobalFile: (path: string, data: Uint8Array | string) => void;
++  mkdirRunDir: (subdir: string) => void;
++  symlinkRunDir: (target: string, linkSubpath: string) => void;
++  getRunDir: () => string | undefined;
+ }) => Promise<void> | void;
+ 
+ function createRuntime(
+@@ -43,6 +50,8 @@ function createRuntime(
+     mockWarnings?: PythonWarning[];
+     stopCaptureError?: Error;
+     onCaptureFigures?: (emitWarning: (warning: PythonWarning) => void) => void;
++    rmdirError?: Error;
++    unlinkError?: Error;
+   } = {},
+ ) {
+   let stdoutHandler: OutputHandler | undefined;
+@@ -52,6 +61,94 @@ function createRuntime(
+   const currentPlots: Uint8Array[] = [];
+   const pendingWarnings = options.mockWarnings ? [...options.mockWarnings] : [];
+   const currentWarnings: PythonWarning[] = [];
++  const mockFilesMap = new Map<string, Uint8Array>();
++  const mockSymlinksMap = new Map<string, string>();
++  const mockDirsSet = new Set<string>(['/home/pyodide', '/tmp']);
++  let activeRunDir: string | undefined;
++
++  const mockFS = {
++    mkdir: vi.fn((dir: string) => {
++      mockDirsSet.add(dir);
++      if (dir.startsWith('/tmp/ais_python_run_')) {
++        activeRunDir = dir;
++      }
++    }),
++    rmdir: vi.fn((dir: string) => {
++      if (options.rmdirError) {
++        throw options.rmdirError;
++      }
++      mockDirsSet.delete(dir);
++      if (activeRunDir === dir) {
++        activeRunDir = undefined;
++      }
++    }),
++    unlink: vi.fn((file: string) => {
++      if (options.unlinkError) {
++        throw options.unlinkError;
++      }
++      mockFilesMap.delete(file);
++      mockSymlinksMap.delete(file);
++    }),
++    symlink: vi.fn((target: string, linkPath: string) => {
++      mockSymlinksMap.set(linkPath, target);
++    }),
++    lstat: vi.fn((path: string) => {
++      if (mockSymlinksMap.has(path)) {
++        return { mode: 0o120777 };
++      }
++      return mockFS.stat(path);
++    }),
++    stat: vi.fn((path: string) => {
++      let resolved = path;
++      if (mockSymlinksMap.has(path)) {
++        resolved = mockSymlinksMap.get(path)!;
++      }
++      if (mockDirsSet.has(resolved)) return { mode: 0o040777 };
++      if (mockFilesMap.has(resolved)) return { mode: 0o100644 };
++      throw new Error(`ENOENT: ${path}`);
++    }),
++    readdir: vi.fn((dir: string) => {
++      const entries = new Set<string>(['.', '..']);
++      for (const filePath of mockFilesMap.keys()) {
++        if (filePath.startsWith(dir + '/')) {
++          const rest = filePath.slice(dir.length + 1);
++          const segment = rest.split('/')[0];
++          if (segment) entries.add(segment);
++        }
++      }
++      for (const linkPath of mockSymlinksMap.keys()) {
++        if (linkPath.startsWith(dir + '/')) {
++          const rest = linkPath.slice(dir.length + 1);
++          const segment = rest.split('/')[0];
++          if (segment) entries.add(segment);
++        }
++      }
++      for (const dirPath of mockDirsSet) {
++        if (dirPath !== dir && dirPath.startsWith(dir + '/')) {
++          const rest = dirPath.slice(dir.length + 1);
++          const segment = rest.split('/')[0];
++          if (segment) entries.add(segment);
++        }
++      }
++      return Array.from(entries);
++    }),
++    isFile: vi.fn((mode: number) => (mode & 0o170000) === 0o100000),
++    isDir: vi.fn((mode: number) => (mode & 0o170000) === 0o040000),
++    isLink: vi.fn((mode: number) => (mode & 0o170000) === 0o120000),
++    analyzePath: vi.fn((path: string) => ({
++      exists: mockDirsSet.has(path) || mockFilesMap.has(path) || mockSymlinksMap.has(path),
++    })),
++    readFile: vi.fn((path: string) => {
++      const file = mockFilesMap.get(path);
++      if (!file) throw new Error(`ENOENT: ${path}`);
++      return file;
++    }),
++    writeFile: vi.fn((path: string, data: Uint8Array | string) => {
++      const bytes =
++        typeof data === 'string' ? new Uint8Array(Buffer.from(data)) : new Uint8Array(data);
++      mockFilesMap.set(path, bytes);
++    }),
++  };
+ 
+   const emitWarning = (warning: PythonWarning) => {
+     currentWarnings.push(warning);
+@@ -171,12 +268,39 @@ function createRuntime(
+       ...obj,
+       destroy: vi.fn(),
+     })),
++    FS: mockFS,
+     runPythonAsync: vi.fn(async (code: string) => {
+       await execute({
+         code,
+         writeStdout: (message) => stdoutHandler?.(message),
+         writeStderr: (message) => stderrHandler?.(message),
+         emitWarning,
++        writeRunFile: (filename, data) => {
++          if (activeRunDir) {
++            mockFS.writeFile(`${activeRunDir}/${filename}`, data);
++          }
++        },
++        writeGlobalFile: (path, data) => {
++          mockFS.writeFile(path, data);
++        },
++        mkdirRunDir: (subdir: string) => {
++          if (activeRunDir) {
++            const parts = subdir.split('/');
++            let current = activeRunDir;
++            for (const part of parts) {
++              if (part) {
++                current = `${current}/${part}`;
++                mockDirsSet.add(current);
++              }
++            }
++          }
++        },
++        symlinkRunDir: (target: string, linkSubpath: string) => {
++          if (activeRunDir) {
++            mockSymlinksMap.set(`${activeRunDir}/${linkSubpath}`, target);
++          }
++        },
++        getRunDir: () => activeRunDir,
+       });
+     }),
+   };
+@@ -199,6 +323,7 @@ describe('executePython', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+     });
+   });
+ 
+@@ -211,6 +336,7 @@ describe('executePython', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+     });
+   });
+ 
+@@ -227,6 +353,7 @@ describe('executePython', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+     });
+   });
+ 
+@@ -241,6 +368,7 @@ describe('executePython', () => {
+       stderr: 'warning',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+     });
+   });
+ 
+@@ -256,6 +384,7 @@ describe('executePython', () => {
+       stderr: 'warning',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+     });
+   });
+ 
+@@ -271,6 +400,7 @@ describe('executePython', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+       error: {
+         kind: 'python',
+         type: 'ValueError',
+@@ -293,6 +423,7 @@ describe('executePython', () => {
+       stdout: 'before',
+       stderr: 'stderr before',
+       plots: [],
++      pdfs: [],
+       error: {
+         kind: 'python',
+         type: 'RuntimeError',
+@@ -326,6 +457,7 @@ describe('executePython', () => {
+       stdout: '',
+       stderr: '',
+       plots: [],
++      pdfs: [],
+       error: { kind: 'python', type: 'ValueError' },
+     });
+     await expect(executePython(runtime, 'second')).resolves.toEqual({
+@@ -334,6 +466,7 @@ describe('executePython', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+     });
+   });
+ 
+@@ -348,6 +481,7 @@ describe('executePython', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+       error: { kind: 'runtime', message: 'runtime failed' },
+     });
+   });
+@@ -721,6 +855,7 @@ describe('executePython', () => {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+         error: {
+           kind: 'runtime',
+           message: 'Failed to fetch package wheel',
+@@ -744,6 +879,7 @@ describe('executePython', () => {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+         error: {
+           kind: 'python',
+           type: 'SyntaxError',
+@@ -1002,6 +1138,7 @@ describe('executePython', () => {
+         stderr: '',
+         warnings: [warning],
+         plots: [],
++        pdfs: [],
+       });
+     });
+ 
+@@ -1058,6 +1195,7 @@ describe('executePython', () => {
+         stderr: '',
+         warnings: [numpyWarning],
+         plots: [],
++        pdfs: [],
+       });
+     });
+ 
+@@ -1078,6 +1216,7 @@ describe('executePython', () => {
+         stderr: 'diagnostic log line',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+       });
+     });
+ 
+@@ -1105,6 +1244,7 @@ describe('executePython', () => {
+         stderr: '',
+         warnings: [warning],
+         plots: [],
++        pdfs: [],
+         error: {
+           kind: 'python',
+           type: 'ValueError',
+@@ -1137,6 +1277,7 @@ describe('executePython', () => {
+         stderr: 'diagnostic checkpoint reached',
+         warnings: [warning],
+         plots: [],
++        pdfs: [],
+         error: {
+           kind: 'python',
+           type: 'RuntimeError',
+@@ -1253,4 +1394,276 @@ describe('executePython', () => {
+       });
+     });
+   });
++
++  describe('sanitizePdfFilename', () => {
++    it('preserves clean filenames', () => {
++      expect(sanitizePdfFilename('report.pdf')).toBe('report.pdf');
++      expect(sanitizePdfFilename('my-analysis_2026.pdf')).toBe('my-analysis_2026.pdf');
++    });
++
++    it('strips path traversal and path separators', () => {
++      expect(sanitizePdfFilename('../../secret.pdf')).toBe('secret.pdf');
++      expect(sanitizePdfFilename('subdir/nested/output.pdf')).toBe('output.pdf');
++      expect(sanitizePdfFilename('C:\\Users\\pedro\\doc.pdf')).toBe('doc.pdf');
++    });
++
++    it('strips control characters', () => {
++      expect(sanitizePdfFilename('\x00test\x1fname\x7f.pdf')).toBe('testname.pdf');
++    });
++
++    it('normalizes uppercase extension to lowercase .pdf', () => {
++      expect(sanitizePdfFilename('REPORT.PDF')).toBe('REPORT.pdf');
++    });
++
++    it('appends .pdf if missing', () => {
++      expect(sanitizePdfFilename('report')).toBe('report.pdf');
++    });
++
++    it('provides safe fallback for empty or extension-only input', () => {
++      expect(sanitizePdfFilename('')).toBe('output.pdf');
++      expect(sanitizePdfFilename('.pdf')).toBe('output.pdf');
++      expect(sanitizePdfFilename('   ')).toBe('output.pdf');
++    });
++  });
++
++  describe('isValidPdfBytes', () => {
++    it('accepts valid PDF bytes with header and %%EOF trailer', () => {
++      const header = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n');
++      const trailer = Buffer.from('%%EOF\n');
++      const valid = Buffer.concat([header, trailer]);
++      expect(isValidPdfBytes(new Uint8Array(valid))).toBe(true);
++    });
++
++    it('rejects buffers shorter than 5 bytes', () => {
++      expect(isValidPdfBytes(new Uint8Array([]))).toBe(false);
++      expect(isValidPdfBytes(new Uint8Array([0x25, 0x50, 0x44, 0x46]))).toBe(false);
++    });
++
++    it('rejects invalid header signature', () => {
++      const data = Buffer.from('GIF89a...%%EOF\n');
++      expect(isValidPdfBytes(new Uint8Array(data))).toBe(false);
++    });
++
++    it('rejects PDF header without %%EOF trailer', () => {
++      const data = Buffer.from('%PDF-1.4 incomplete stream without end of file marker');
++      expect(isValidPdfBytes(new Uint8Array(data))).toBe(false);
++    });
++
++    it('rejects %%EOF if it occurs too far before the end (> 1024 bytes)', () => {
++      const header = Buffer.from('%PDF-1.4\n%%EOF\n');
++      const padding = Buffer.alloc(2000, 0x41);
++      const data = Buffer.concat([header, padding]);
++      expect(isValidPdfBytes(new Uint8Array(data))).toBe(false);
++    });
++  });
++
++  describe('PDF collection and run lifecycle in executePython', () => {
++    const validPdfBytes = Buffer.concat([
++      Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n'),
++      Buffer.from('%%EOF\n'),
++    ]);
++
++    it('Scenario A: returns pdfs: [] when no PDF is written', async () => {
++      const runtime = createRuntime(({ writeStdout }) => writeStdout('hello'));
++      const result = await executePython(runtime, 'print("hello")');
++
++      expect(result.status).toBe('success');
++      expect(result.stdout).toBe('hello');
++      expect(result.pdfs).toEqual([]);
++    });
++
++    it('Scenario B: collects single PDF from run output directory with safe filename and valid bytes', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('report.pdf', validPdfBytes);
++      });
++
++      const result = await executePython(runtime, 'fig.savefig("report.pdf", format="pdf")');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(1);
++      expect(result.pdfs![0]).toEqual({
++        filename: 'report.pdf',
++        mimeType: 'application/pdf',
++        data: expect.any(Uint8Array),
++      });
++      expect(result.pdfs![0]!.data).toEqual(new Uint8Array(validPdfBytes));
++    });
++
++    it('Scenario C: collects two distinct PDFs in a single successful run', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('chart_a.pdf', validPdfBytes);
++        writeRunFile('chart_b.pdf', validPdfBytes);
++      });
++
++      const result = await executePython(runtime, 'save two pdfs');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(2);
++      expect(result.pdfs!.map((p) => p.filename)).toEqual(['chart_a.pdf', 'chart_b.pdf']);
++    });
++
++    it('Scenario D: isolates runs and excludes stale PDFs from prior executions', async () => {
++      const runtime = createRuntime(({ code, writeRunFile }) => {
++        if (code === 'run 1') {
++          writeRunFile('old.pdf', validPdfBytes);
++        } else {
++          writeRunFile('new.pdf', validPdfBytes);
++        }
++      });
++
++      const result1 = await executePython(runtime, 'run 1');
++      expect(result1.pdfs!.map((p) => p.filename)).toEqual(['old.pdf']);
++
++      const result2 = await executePython(runtime, 'run 2');
++      expect(result2.pdfs!.map((p) => p.filename)).toEqual(['new.pdf']);
++    });
++
++    it('Scenario E: discards PDFs and returns pdfs: [] on execution error', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('partial.pdf', validPdfBytes);
++        throw new MockPythonError('RuntimeError', 'fail after save');
++      }, 'fail after save');
++
++      const result = await executePython(runtime, 'savefig then crash');
++
++      expect(result.status).toBe('error');
++      expect(result.pdfs).toEqual([]);
++    });
++
++    it('Scenario F: rejects malformed .pdf candidates without publishing them', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('fake.pdf', Buffer.from('NOT_A_VALID_PDF_STREAM'));
++      });
++
++      const result = await executePython(runtime, 'write fake pdf');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toEqual([]);
++    });
++
++    it('Scenario G: ignores non-PDF files in run directory', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('notes.txt', Buffer.from('just plain text'));
++        writeRunFile('data.csv', Buffer.from('a,b,c'));
++      });
++
++      const result = await executePython(runtime, 'write text and csv');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toEqual([]);
++    });
++
++    it('Scenario H: ignores PDFs written outside the run directory', async () => {
++      const runtime = createRuntime(({ writeGlobalFile }) => {
++        writeGlobalFile('/tmp/outside.pdf', validPdfBytes);
++      });
++
++      const result = await executePython(runtime, 'write outside pdf');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toEqual([]);
++    });
++
++    it('Scenario I: cleans up run directory and files after execution', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('cleanup.pdf', validPdfBytes);
++      });
++
++      const result = await executePython(runtime, 'cleanup test');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(1);
++
++      // Verify FS calls: mkdir and rmdir were called
++      expect(runtime.FS.mkdir).toHaveBeenCalledOnce();
++      const createdDir = (runtime.FS.mkdir as any).mock.calls[0][0];
++      expect(runtime.FS.rmdir).toHaveBeenCalledWith(createdDir);
++      expect(runtime.FS.unlink).toHaveBeenCalledWith(`${createdDir}/cleanup.pdf`);
++    });
++
++    it('Scenario J: cleans up nested subdirectories, files, and symlinks without deleting outside targets', async () => {
++      let createdDir = '';
++      const runtime = createRuntime(
++        ({ writeGlobalFile, mkdirRunDir, writeRunFile, symlinkRunDir, getRunDir }) => {
++          createdDir = getRunDir() ?? '';
++          writeGlobalFile('/tmp/outside_target.txt', 'must survive');
++          mkdirRunDir('nested/deeper');
++          writeRunFile('nested/deeper/nested_file.txt', 'nested data');
++          symlinkRunDir('/tmp/outside_target.txt', 'link_to_outside');
++        },
++      );
++
++      const result = await executePython(runtime, 'nested content');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toEqual([]);
++
++      // Verify nested cleanup order and calls
++      expect(runtime.FS.unlink).toHaveBeenCalledWith(`${createdDir}/nested/deeper/nested_file.txt`);
++      expect(runtime.FS.unlink).toHaveBeenCalledWith(`${createdDir}/link_to_outside`);
++      expect(runtime.FS.rmdir).toHaveBeenCalledWith(`${createdDir}/nested/deeper`);
++      expect(runtime.FS.rmdir).toHaveBeenCalledWith(`${createdDir}/nested`);
++      expect(runtime.FS.rmdir).toHaveBeenCalledWith(createdDir);
++
++      // Verify outside target was untouched
++      expect(runtime.FS.unlink).not.toHaveBeenCalledWith('/tmp/outside_target.txt');
++    });
++
++    it('Scenario K: ignores PDFs placed inside subdirectories (discovery is direct-only)', async () => {
++      const runtime = createRuntime(({ mkdirRunDir, writeRunFile }) => {
++        mkdirRunDir('nested');
++        writeRunFile('nested/sub.pdf', validPdfBytes);
++      });
++
++      const result = await executePython(runtime, 'subfolder pdf');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toEqual([]);
++    });
++
++    it('Scenario L: when execution succeeds but cleanup fails, returns status error and empty pdfs', async () => {
++      const cleanupError = new Error('Simulated rmdir EBUSY failure');
++      const runtime = createRuntime(
++        ({ writeRunFile }) => {
++          writeRunFile('doc.pdf', validPdfBytes);
++        },
++        '',
++        { rmdirError: cleanupError },
++      );
++
++      const result = await executePython(runtime, 'success but cleanup fails');
++
++      expect(result.status).toBe('error');
++      expect(result.pdfs).toEqual([]);
++      if (result.status === 'error') {
++        expect(result.error.kind).toBe('runtime');
++        if (result.error.kind === 'runtime') {
++          expect(result.error.message).toContain('Simulated rmdir EBUSY failure');
++        }
++      }
++    });
++
++    it('Scenario M: when Python fails and cleanup fails, preserves original Python error and empty pdfs', async () => {
++      const cleanupError = new Error('Simulated rmdir secondary failure');
++      const runtime = createRuntime(
++        () => {
++          throw new MockPythonError('ZeroDivisionError', 'division by zero');
++        },
++        'division by zero',
++        { rmdirError: cleanupError },
++      );
++
++      const result = await executePython(runtime, 'python error and cleanup fails');
++
++      expect(result.status).toBe('error');
++      expect(result.pdfs).toEqual([]);
++      if (result.status === 'error') {
++        expect(result.error.kind).toBe('python');
++        if (result.error.kind === 'python') {
++          expect(result.error.message).toBe('division by zero');
++          expect(result.error.type).toBe('ZeroDivisionError');
++        }
++      }
++    });
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index 9e28ece2801567e689bb2ab1d78a381600ca4c26..a1d16404db72dd02efd6c88667a62cf7bc6c9f0d 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -5,6 +5,7 @@ import {
+   createPythonRuntimeError,
+   type PythonExecutionError,
+   type PythonExecutionResult,
++  type PythonPdf,
+   type PythonPlot,
+   type PythonWarning,
+ } from './python-runtime-types';
+@@ -316,6 +317,93 @@ function normalizeExecutionError(runtime: PyodideInterface, error: unknown): Pyt
+   return createPythonRuntimeError(error);
+ }
+ 
++let nextRunId = 1;
++
++function generateRunDirectoryPath(): string {
++  const id = nextRunId++;
++  return `/tmp/ais_python_run_${Date.now()}_${id}`;
++}
++
++export function sanitizePdfFilename(rawName: string): string {
++  const base = rawName.split('/').pop()?.split('\\').pop() ?? '';
++  const sanitized = base.replace(/[\x00-\x1f\x7f-\x9f]/g, '').trim();
++  const normalized = sanitized.replace(/\.pdf$/i, '.pdf');
++  if (normalized === '' || normalized === '.pdf') {
++    return 'output.pdf';
++  }
++  if (!normalized.toLowerCase().endsWith('.pdf')) {
++    return `${normalized}.pdf`;
++  }
++  return normalized;
++}
++
++export function isValidPdfBytes(data: Uint8Array): boolean {
++  if (data.length < 5) {
++    return false;
++  }
++  // Signature begins with %PDF- (0x25, 0x50, 0x44, 0x46, 0x2D)
++  if (
++    data[0] !== 0x25 ||
++    data[1] !== 0x50 ||
++    data[2] !== 0x44 ||
++    data[3] !== 0x46 ||
++    data[4] !== 0x2d
++  ) {
++    return false;
++  }
++  // Plausible %%EOF (0x25, 0x25, 0x45, 0x4F, 0x46) in last 1024 bytes
++  const windowStart = Math.max(0, data.length - 1024);
++  const end = data.length - 5;
++  for (let i = windowStart; i <= end; i++) {
++    if (
++      data[i] === 0x25 &&
++      data[i + 1] === 0x25 &&
++      data[i + 2] === 0x45 &&
++      data[i + 3] === 0x4f &&
++      data[i + 4] === 0x46
++    ) {
++      return true;
++    }
++  }
++  return false;
++}
++
++function collectDiscoveredPdfs(runtime: PyodideInterface, runDir: string): PythonPdf[] {
++  try {
++    if (!runtime.FS) {
++      return [];
++    }
++    const rawEntries = runtime.FS.readdir(runDir).filter(
++      (entry: string) => entry !== '.' && entry !== '..',
++    );
++    rawEntries.sort();
++
++    const pdfs: PythonPdf[] = [];
++    for (const entry of rawEntries) {
++      if (!entry.toLowerCase().endsWith('.pdf')) {
++        continue;
++      }
++      const fullPath = `${runDir}/${entry}`;
++      const stat = runtime.FS.stat(fullPath);
++      if (!runtime.FS.isFile(stat.mode)) {
++        continue;
++      }
++      const data = runtime.FS.readFile(fullPath) as Uint8Array<ArrayBuffer>;
++      if (!isValidPdfBytes(data)) {
++        continue;
++      }
++      pdfs.push({
++        filename: sanitizePdfFilename(entry),
++        mimeType: 'application/pdf',
++        data,
++      });
++    }
++    return pdfs;
++  } catch {
++    return [];
++  }
++}
++
+ export type ExecutePythonOptions = {
+   onExecutionStarted?: () => void;
+   onPhaseChange?: (phase: 'loading-packages') => void;
+@@ -331,13 +419,26 @@ export async function executePython(
+     const stderr: string[] = [];
+     let warnings: PythonWarning[] = [];
+     let plots: PythonPlot[] = [];
++    let pdfs: PythonPdf[] = [];
+     let executionError: unknown;
+     let executionGlobals: PyProxy | undefined;
+     let isWarningCaptureActive = false;
++    const runDir = generateRunDirectoryPath();
++    let isRunDirCreated = false;
++    let isCwdChanged = false;
+ 
+     try {
+       configureWarningBridge(runtime);
+       await preparePackages(runtime, code, options);
++
++      if (runtime.FS) {
++        runtime.FS.mkdir(runDir);
++        isRunDirCreated = true;
++      }
++
++      runtime.runPython(`import os; os.chdir(${JSON.stringify(runDir)})`);
++      isCwdChanged = true;
++
+       options?.onExecutionStarted?.();
+ 
+       resetMatplotlibState(runtime);
+@@ -419,6 +520,49 @@ export async function executePython(
+           }
+         }
+       }
++
++      if (executionError === undefined && isRunDirCreated) {
++        try {
++          pdfs = collectDiscoveredPdfs(runtime, runDir);
++        } catch (error) {
++          executionError = error;
++          pdfs = [];
++        }
++      } else {
++        pdfs = [];
++      }
++
++      if (isCwdChanged) {
++        try {
++          runtime.runPython("import os; os.chdir('/home/pyodide')");
++        } catch (error) {
++          executionError ??= error;
++        }
++      }
++
++      if (isRunDirCreated && runtime.FS) {
++        try {
++          const entries = runtime.FS.readdir(runDir).filter(
++            (name: string) => name !== '.' && name !== '..',
++          );
++          for (const entry of entries) {
++            const entryPath = `${runDir}/${entry}`;
++            try {
++              const stat = runtime.FS.stat(entryPath);
++              if (runtime.FS.isDir(stat.mode)) {
++                runtime.FS.rmdir(entryPath);
++              } else {
++                runtime.FS.unlink(entryPath);
++              }
++            } catch {
++              // ignore individual deletion errors to attempt deleting remaining entries
++            }
++          }
++          runtime.FS.rmdir(runDir);
++        } catch (error) {
++          executionError ??= error;
++        }
++      }
+     }
+ 
+     const capturedOutput = {
+@@ -426,12 +570,14 @@ export async function executePython(
+       stderr: stderr.join('\n'),
+       warnings,
+       plots,
++      pdfs,
+     };
+ 
+     if (executionError !== undefined) {
+       return {
+         status: 'error' as const,
+         ...capturedOutput,
++        pdfs: [],
+         error: normalizeExecutionError(runtime, executionError),
+       };
+     }
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+index 20956c0386e4b1928699f407c1f531bc3bd03ac6..304a2dc8aeb79a35b0e936259991136b1fad4289 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+@@ -99,8 +99,9 @@ describe('python-runtime-types', () => {
+     expect(phases).toEqual(['loading-packages', 'executing']);
+   });
+ 
+-  it('supports PythonPlot and PythonWarning, and ensures PythonExecutionResult is structuredClone compatible', () => {
++  it('supports PythonPlot, PythonPdf, and PythonWarning, and ensures PythonExecutionResult is structuredClone compatible', () => {
+     const plotData = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
++    const pdfData = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 4, 5, 6]);
+     const successResult: import('./python-runtime-types').PythonExecutionResult = {
+       status: 'success',
+       stdout: 'done',
+@@ -121,6 +122,13 @@ describe('python-runtime-types', () => {
+           height: 480,
+         },
+       ],
++      pdfs: [
++        {
++          filename: 'report.pdf',
++          mimeType: 'application/pdf',
++          data: pdfData,
++        },
++      ],
+     };
+ 
+     const errorResult: import('./python-runtime-types').PythonExecutionResult = {
+@@ -134,6 +142,7 @@ describe('python-runtime-types', () => {
+           data: plotData,
+         },
+       ],
++      pdfs: [],
+       error: {
+         kind: 'python',
+         type: 'ValueError',
+@@ -145,6 +154,9 @@ describe('python-runtime-types', () => {
+     const clonedSuccess = structuredClone(successResult);
+     expect(clonedSuccess).toEqual(successResult);
+     expect(clonedSuccess.plots[0]?.data).toBeInstanceOf(Uint8Array);
++    expect(clonedSuccess.pdfs?.[0]?.data).toBeInstanceOf(Uint8Array);
++    expect(clonedSuccess.pdfs?.[0]?.filename).toBe('report.pdf');
++    expect(clonedSuccess.pdfs?.[0]?.mimeType).toBe('application/pdf');
+     expect(clonedSuccess.warnings).toEqual([
+       {
+         category: 'UserWarning',
+@@ -157,5 +169,6 @@ describe('python-runtime-types', () => {
+     const clonedError = structuredClone(errorResult);
+     expect(clonedError).toEqual(errorResult);
+     expect(clonedError.plots[0]?.data).toBeInstanceOf(Uint8Array);
++    expect(clonedError.pdfs).toEqual([]);
+   });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+index 96e980a3d207af9094e12345129ee6fba07e3e4a..0a93ac7138ec14faac81fe465bc6f552ae5ad72f 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+@@ -32,6 +32,12 @@ export type PythonPlot = {
+   height?: number;
+ };
+ 
++export type PythonPdf = {
++  filename: string;
++  mimeType: 'application/pdf';
++  data: Uint8Array<ArrayBuffer>;
++};
++
+ export type PythonExecutionResult =
+   | {
+       status: 'success';
+@@ -39,6 +45,7 @@ export type PythonExecutionResult =
+       stderr: string;
+       warnings: PythonWarning[];
+       plots: PythonPlot[];
++      pdfs?: PythonPdf[];
+     }
+   | {
+       status: 'error';
+@@ -46,6 +53,7 @@ export type PythonExecutionResult =
+       stderr: string;
+       warnings: PythonWarning[];
+       plots: PythonPlot[];
++      pdfs?: PythonPdf[];
+       error: PythonExecutionError;
+     };
+ 
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+index 5945b1388582626602e120cf24b85db4c885bdd3..7428acfd3de6b320fdd0ca07b65370e6092341db 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+@@ -19,6 +19,7 @@ const SUCCESS_RESULT: PythonExecutionResult = {
+   stderr: '',
+   warnings: [],
+   plots: [],
++  pdfs: [],
+ };
+ 
+ class MockWorker {
+@@ -160,6 +161,7 @@ describe('PythonWorkerClient', () => {
+       stderr: 'warning',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+       error: {
+         kind: 'python',
+         type: 'ValueError',
+@@ -191,6 +193,7 @@ describe('PythonWorkerClient', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+       error: { kind: 'cancelled' },
+     });
+   });
+@@ -218,6 +221,7 @@ describe('PythonWorkerClient', () => {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+         error: { kind: 'timeout' },
+       });
+     } finally {
+@@ -254,6 +258,7 @@ describe('PythonWorkerClient', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+       error: { kind: 'cancelled' },
+     });
+ 
+@@ -283,6 +288,7 @@ describe('PythonWorkerClient', () => {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+         error: { kind: 'timeout' },
+       });
+ 
+@@ -332,6 +338,7 @@ describe('PythonWorkerClient', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+     });
+   });
+ 
+@@ -384,6 +391,7 @@ describe('PythonWorkerClient', () => {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+       });
+     } finally {
+       vi.useRealTimers();
+@@ -483,6 +491,7 @@ describe('PythonWorkerClient', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+     });
+   });
+ 
+@@ -566,6 +575,7 @@ describe('PythonWorkerClient', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+       error: { kind: 'cancelled' },
+     });
+ 
+@@ -575,6 +585,7 @@ describe('PythonWorkerClient', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+       error: { kind: 'cancelled' },
+     });
+ 
+@@ -584,6 +595,7 @@ describe('PythonWorkerClient', () => {
+       stderr: '',
+       warnings: [],
+       plots: [],
++      pdfs: [],
+       error: { kind: 'cancelled' },
+     });
+ 
+@@ -612,6 +624,7 @@ describe('PythonWorkerClient', () => {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+         error: { kind: 'timeout' },
+       });
+ 
+@@ -621,6 +634,7 @@ describe('PythonWorkerClient', () => {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+         error: { kind: 'cancelled' },
+       });
+ 
+@@ -662,6 +676,7 @@ describe('PythonWorkerClient', () => {
+           stderr: '',
+           warnings: [],
+           plots: [],
++          pdfs: [],
+           error: { kind: 'timeout' },
+         });
+       } finally {
+@@ -706,6 +721,7 @@ describe('PythonWorkerClient', () => {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+         error: { kind: 'cancelled' },
+       });
+       expect(worker.terminate).toHaveBeenCalledOnce();
+@@ -829,6 +845,7 @@ describe('PythonWorkerClient', () => {
+           stderr: '',
+           warnings: [],
+           plots: [],
++          pdfs: [],
+           error: { kind: 'timeout' },
+         });
+       } finally {
+@@ -859,6 +876,7 @@ describe('PythonWorkerClient', () => {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+         error: { kind: 'cancelled' },
+       });
+       expect(worker.terminate).toHaveBeenCalledOnce();
+@@ -1110,6 +1128,7 @@ describe('PythonWorkerClient', () => {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+         error: { kind: 'cancelled' },
+       });
+       expect(resB).toEqual({
+@@ -1118,6 +1137,7 @@ describe('PythonWorkerClient', () => {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+         error: { kind: 'cancelled' },
+       });
+ 
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+index 42691767cbcb41f3b5aeff5480254b017a2a9130..126d4fe862effce5e1e913e92abab1ddd1fe37b4 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+@@ -125,6 +125,7 @@ export class PythonWorkerClient {
+         stderr: '',
+         warnings: [],
+         plots: [],
++        pdfs: [],
+         error: response.error,
+       };
+     }
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker.ts b/apps/chat-bot/src/services/python-runtime/python-worker.ts
+index 9be8262a81fb17972df2c2170209a7bb87c6646e..34caaa267ff6b1024e4485c81c090dab039a2043 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker.ts
+@@ -23,6 +23,7 @@ function runtimeErrorResult(error: unknown): PythonExecutionResult {
+     stderr: '',
+     warnings: [],
+     plots: [],
++    pdfs: [],
+     error: createPythonRuntimeError(error),
+   };
+ }

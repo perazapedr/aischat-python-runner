@@ -1,0 +1,35 @@
+From 94bf5438f5737e0e4db9af8b76768b8544f38bee Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sat, 3 Oct 2026 22:40:47 +0200
+Subject: style(python-runner): format animation variance ADR
+
+
+diff --git a/docs/python-runner/ADR-002-accepted-model-variance.md b/docs/python-runner/ADR-002-accepted-model-variance.md
+index cdfcf573fcc2979ba312ce3acc037cca023d0f0d..b4ecd68df0f69741a75c2323981ee203179f4fe3 100644
+--- a/docs/python-runner/ADR-002-accepted-model-variance.md
++++ b/docs/python-runner/ADR-002-accepted-model-variance.md
+@@ -59,15 +59,15 @@ not an added runner capability or evidence of execution.
+ These are historical observations supplied for ADR2. Their original denominators
+ and old-criterion interpretation are preserved.
+ 
+-| Observation                            | H6                                 | H8                                                                                            |
+-| -------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------- |
+-| Unsolicited external conversion advice | 6/8                                | 5/6 under the **old** zero-advice criterion; these remain old-criterion failures, not passes. |
+-| Resource-related timeout               | One timeout at 180 frames / 30 FPS | 8/8 Python executions successful.                                                             |
+-| Generated GIF blocks above 30 frames   | 1/9; A3 used 180 frames             | 0/8                                                                                           |
+-| Generated GIF blocks above 10 FPS      | 1/9; A3 used 30 FPS                 | 0/8                                                                                           |
+-| Generated GIF defaults                 | Not supplied                       | 8/8 used 25 frames / 10 FPS / 640×360.                                                        |
+-| Explicit conversion gate               | 2/2                                | 2/2                                                                                           |
+-| Normal GIF generation                  | 2/2                                | 2/2                                                                                           |
++| Observation                            | H6                                                    | H8                                                                                            |
++| -------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------- |
++| Unsolicited external conversion advice | 6/8                                                   | 5/6 under the **old** zero-advice criterion; these remain old-criterion failures, not passes. |
++| Resource-related timeout               | One timeout at 180 frames / 30 FPS                    | 8/8 Python executions successful.                                                             |
++| Generated GIF blocks above 30 frames   | 1/9; A3 used 180 frames                               | 0/8                                                                                           |
++| Generated GIF blocks above 10 FPS      | 1/9; A3 used 30 FPS                                   | 0/8                                                                                           |
++| Generated GIF defaults                 | Not supplied                                          | 8/8 used 25 frames / 10 FPS / 640×360.                                                        |
++| Explicit conversion gate               | 2/2                                                   | 2/2                                                                                           |
++| Normal GIF generation                  | 2/2                                                   | 2/2                                                                                           |
+ | Scalar regression                      | 0/12 responses; 0/9 Python blocks, focused spot-check | No scalar regression observed.                                                                |
+ 
+ The H8 advice denominator is six; the GIF-block and execution denominators are

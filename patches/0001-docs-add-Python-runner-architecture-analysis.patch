@@ -1,0 +1,974 @@
+From 83fda75d606b65919f254665c60a59726ab347ee Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Fri, 18 Sep 2026 20:25:25 +0200
+Subject: docs: add Python runner architecture analysis
+
+
+diff --git a/docs/python-runner/ADR-001-python-runtime.md b/docs/python-runner/ADR-001-python-runtime.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..2082d37a18a01739614a8bde315a147c386251f4
+--- /dev/null
++++ b/docs/python-runner/ADR-001-python-runtime.md
+@@ -0,0 +1,340 @@
++# ADR-001: Python Runtime Integration for AIS.chat
++
++## Status
++
++Accepted
++
++Entscheidungsdatum: 2026-09-18
++
++## Context
++
++AIS.chat soll von einem Sprachmodell erzeugte Python-Codeblöcke später lokal im Browser ausführen und `stdout`, Fehler sowie perspektivisch Bilder direkt im Chat anzeigen. Die Ausführung darf nicht an einen externen Python-Execution-Service delegiert werden. M1 hat den bestehenden Renderpfad und `MarkdownDisplay` als zukünftigen Integrationspunkt identifiziert; die Details stehen in der [Rendering-Analyse](./rendering-analysis.md).
++
++Diese ADR entscheidet nur über die Runtime-Strategie. Sie implementiert weder Runtime, UI, Worker, Paketversorgung noch Tool Calling. Verglichen werden:
++
++- **Option A:** Basthon als Anwendung oder Kernel-Schicht in AIS.chat einbetten.
++- **Option B:** Pyodide direkt hinter einer schmalen, AIS.chat-eigenen Browser-Abstraktion verwenden.
++
++Die Recherche basiert auf dem Repository-Stand und den am 2026-09-18 verfügbaren offiziellen Quellen. Versionsabhängige Details müssen bei der Implementierung erneut geprüft und anschließend explizit gepinnt werden.
++
++## Existing AIS.chat Constraints
++
++- Das Repository ist ein pnpm-Workspace mit Turborepo und den Bereichen `apps/*`, `packages/*` und `services/*`; maßgeblich sind [package.json](../../package.json) und [pnpm-workspace.yaml](../../pnpm-workspace.yaml).
++- `apps/chat-bot` verwendet Next.js 16.3.4 mit React 19.2.8. Entwicklung läuft über `next dev --turbo`, der Build über `next build`; siehe [apps/chat-bot/package.json](../../apps/chat-bot/package.json).
++- Die Next-Konfiguration verwendet den Standalone-Output und Turbopack-Regeln für SVG-Dateien. Es gibt keine Worker-spezifische Konfiguration. Die gefundene `contentSecurityPolicy` gehört ausschließlich zur Next-Image-Konfiguration und ist keine seitenweite CSP; siehe [next.config.ts](../../apps/chat-bot/next.config.ts).
++- [apps/chat-bot/src/proxy.ts](../../apps/chat-bot/src/proxy.ts) setzt einen internen Pfad-Header und behandelt Authentifizierungs-Redirects, enthält aber keine besondere Weiterleitung oder Header-Policy für Wasm-, Paket- oder Worker-Assets.
++- Der Container kopiert den Standalone-Server, `.next/static` und `apps/chat-bot/public`. Versionierte, gleich-originige Runtime-Assets könnten daher später grundsätzlich über `public` in dasselbe Image gelangen; siehe [Dockerfile](../../apps/chat-bot/Dockerfile).
++- Im Anwendungscode wurde kein Browser-Web-Worker-, Shared-Worker- oder Service-Worker-Pattern gefunden. `services/calculator/src/pool.ts` heißt zwar `WorkerPool`, verwaltet aber serverseitige Prozesse und ist kein Browser Worker.
++- Es gibt dynamische Imports, jedoch keinen gefundenen produktiven Präzedenzfall für das clientseitige Lazy Loading einer vergleichbar großen optionalen Bibliothek und keine Verwendung von `React.lazy` oder `next/dynamic` für diesen Zweck. Vorhandene dynamische Imports betreffen überwiegend Server-/Instrumentation-Code, Übersetzungen oder Tests.
++- Loading-Zustände und wiederverwendbare Spinner existieren, unter anderem in [packages/ui/src/components/spinner.tsx](../../packages/ui/src/components/spinner.tsx). Ein Runtime-spezifisches Zustandsmodell existiert noch nicht.
++- `MarkdownDisplay` wird auch außerhalb von Assistant-Antworten verwendet. Eine spätere Ausführungsaktion muss deshalb aus `ChatBox` beziehungsweise dem aufrufenden Kontext explizit auf Assistant-Inhalte begrenzt werden; dies ist keine Eigenschaft der Runtime.
++
++Aus dem fehlenden Worker-Präzedenzfall folgt ausdrücklich **nicht**, dass Next.js/Turbopack den geplanten Worker nicht unterstützt. Es bedeutet, dass Modul-Worker-Auflösung, Development-Build, Produktions-Build und Standalone-Container in einem späteren Spike nachgewiesen werden müssen.
++
++## Requirements
++
++Die gewählte Grundlage soll:
++
++- CPython-kompatiblen Code lokal im Browser ausführen;
++- erst nach einer bewussten Nutzeraktion geladen werden und danach innerhalb eines geeigneten Lebenszyklus wiederverwendbar sein;
++- `stdout`, `stderr`, Exceptions und später binäre oder textuelle Bildausgaben kontrolliert an AIS.chat liefern;
++- einen späteren Modul-Web-Worker sowie Abbruch durch Worker-Terminierung ermöglichen;
++- NumPy, Matplotlib und SymPy unterstützen; pandas und SciPy sollen grundsätzlich nachladbar sein;
++- vollständig aus AIS.chat-kontrollierter Infrastruktur betreibbar sein, ohne zwingende Drittanbieter-CDNs;
++- Chromium, Firefox und Safari im Rahmen einer noch festzulegenden AIS.chat-Browserpolicy berücksichtigen;
++- eine schmale programmatische Schnittstelle für eine spätere Tool-Integration erlauben;
++- Runtime, Pakete und wissenschaftliche Bibliotheken nicht in den initialen App-Bundle zwingen;
++- spätere Isolation nicht durch unnötige UI- oder Framework-Kopplung erschweren.
++
++## Considered Options
++
++### Option A: Embedded Basthon
++
++#### Technische Rolle und Schnittstellen
++
++Basthon ist kein alternativer Python-Interpreter. Das Projekt besteht aus einem **Basthon-Kernel** und mehreren Frontends, insbesondere Console und Notebook; für Python verwendet der Kernel wiederum Pyodide. Die offizielle Projektbeschreibung bezeichnet das Notebook als Jupyter-basiert und die Console als eigene Oberfläche. Basthon führt Code clientseitig aus und beschreibt sich als statisch selbst hostbar ([Basthon-Projektbeschreibung](https://basthon.fr/projet/), [Basthon-Dokumentation](https://basthon.fr/pdf/Basthon_Documentation.pdf)).
++
++Theoretische Integrationsformen wären:
++
++1. **Externes oder selbst gehostetes iframe der Console/Notebook-Anwendung.** Das ist für eine vollständige Lern-/IDE-Oberfläche einfach, übernähme aber Editor, Console, Navigation und Basthon-Interaktionsmodell. Eine ausschließlich aus AIS.chat-Komponenten bestehende Ausgabe für Text und Bilder wäre damit nicht natürlich erreichbar. Für programmgesteuertes Ausführen und strukturierte Rückgaben wäre eine zusätzliche Nachrichtenbrücke oder eine Änderung des Basthon-Frontends nötig; eine dafür bestimmte, dokumentierte Embed-API wurde in den geprüften Unterlagen nicht gefunden.
++2. **Direkte Verwendung der Basthon-Kernel-Pakete.** Das offizielle Repository enthält unter anderem `@basthon/kernel-python3` und `@basthon/kernel-base`. Der Kernel bietet asynchrone Auswertung, Stream-Callbacks, Display-Events, virtuelles Dateisystem und Worker-Lebenszyklus. Das erlaubt eine eigene AIS.chat-Oberfläche, macht Basthon dann aber zu einer zusätzlichen Runtime-Abstraktion über Pyodide, während AIS.chat trotzdem die eigene UI und Ergebnisübersetzung entwickeln müsste ([Basthon-Kernel](https://forge.apps.education.fr/basthon/basthon-kernel), [Python-Kernel-Quelltext](https://forge.apps.education.fr/basthon/basthon-kernel/-/blob/91a36c5b222a81d304c41ff68c5a235244dbe1b2/packages/kernel-python3/src/kernel.ts)).
++
++#### Runtime, Pakete und Worker
++
++Basthon bietet bereits Worker-Ausführung, Stream-/Display-Ereignisse, Neustart sowie Integrationen für Matplotlib und weitere Lehrwerkzeuge. Das ist die stärkste Eigenschaft dieser Option. Die aktuell geprüfte Python-Kernel-Quelle pinnt jedoch Pyodide 0.26.4, lädt ein eigenes Lockfile und probiert standardmäßig zuerst lokale Assets, danach `pyodide.basthon.fr` und jsDelivr. Sie verwendet zudem eine Basthon-spezifische Worker-/Fetch-Proxy-Schicht ([Python-Worker-Quelltext](https://forge.apps.education.fr/basthon/basthon-kernel/-/blob/91a36c5b222a81d304c41ff68c5a235244dbe1b2/packages/kernel-python3/src/worker.ts), [Worker-Basisklasse](https://forge.apps.education.fr/basthon/basthon-kernel/-/blob/91a36c5b222a81d304c41ff68c5a235244dbe1b2/packages/kernel-base/src/worker/kernel-main.ts)). AIS.chat wäre damit nicht nur von Pyodide, sondern auch von Basthons Versions-, Paket- und Workerentscheidungen abhängig.
++
++Positiv ist, dass Basthons aktueller „safe kernel“-Pfad einen Worker mit opaker Origin erzeugt und eigene Asset-Requests über einen Proxy ohne Credentials führt. Das ist eine ernstzunehmende Referenz für M13. Es ersetzt dennoch kein AIS.chat-Threat-Model: Externe Fetches bleiben grundsätzlich möglich, und die Isolationslogik ist eng mit Basthons klassischem Worker-, Proxy- und Inputmodell gekoppelt.
++
++Basthon führt NumPy, Matplotlib, SymPy, pandas und SciPy in seiner aktuellen Modulliste. Für Matplotlib bringt es fertige Rich-Display-Semantik mit. Diese Funktionsbreite ist für Notebook-/Lehrszenarien attraktiv, für den zunächst geforderten `print()`-Runner aber größer als nötig.
++
++#### Self-Hosting und Datenschutz
++
++Console und Notebook können als statische Archive selbst gehostet werden. Die offizielle Dokumentation weist jedoch darauf hin, dass Pyodide bei einer Basthon-Selbstinstallation standardmäßig weiterhin von einem CDN geladen wird und für vollständiges Self-Hosting zusätzlich unter dem erwarteten Assetpfad bereitgestellt werden muss ([Basthon-Dokumentation, Abschnitt 6.2](https://basthon.fr/pdf/Basthon_Documentation.pdf)). Das aktuelle Kernel-Fallback auf zwei externe Pyodide-Quellen bestätigt diese Betriebsannahme.
++
++Die eigentliche Codeausführung bleibt im Browser. Asset-, Paket- und optionale Ressourcen-Downloads sind davon getrennt zu betrachten. Außerdem nutzt der aktuelle Kernel ohne Cross-Origin-Isolation für bestimmte synchrone Eingaben standardmäßig eine `api.basthon.fr`-Fallback-API. Das ist nicht für reines `print()` erforderlich, zeigt aber, dass „Basthon eingebettet“ ohne bewusste Konfiguration nicht automatisch „keine externen Requests“ bedeutet.
++
++Die offizielle Projektseite erklärt, dass Basthon selbst keine Nutzerdaten, Reichweitenstatistiken oder Cookies erhebt. Diese positive Produkteigenschaft ist von den konfigurierbaren beziehungsweise fallback-bedingten Asset- und API-Requests technisch getrennt zu bewerten.
++
++#### Browser und Lizenz
++
++Basthon nennt Firefox, Chrome/Chromium und Edge als kompatibel. Safari wird in der geprüften offiziellen Kompatibilitätsaussage nicht genannt; für AIS.chat wäre Safari daher gesondert nachzuweisen ([Basthon-Projektbeschreibung](https://basthon.fr/projet/)).
++
++Basthon steht unter **GPL-3.0-or-later** ([offizielle Lizenzangabe](https://basthon.fr/projet/), [Lizenzdatei des Kernel-Repositories](https://forge.apps.education.fr/basthon/basthon-kernel/-/blob/91a36c5b222a81d304c41ff68c5a235244dbe1b2/LICENSE)). AIS.chat steht bereits unter AGPL-3.0, dennoch müssen die Pflichten bei Einbettung, Verteilung, Änderungen, Source-Angebot und Notices projektrechtlich bewertet werden: **needs legal/project review**.
++
++### Option B: Direct Pyodide Integration
++
++#### Runtime-API und Lazy Loading
++
++Pyodide ist CPython für WebAssembly/Emscripten mit einer JavaScript-/Python-Bridge. JavaScript lädt die Runtime über `loadPyodide()` und führt Code über `runPython()` oder `runPythonAsync()` aus. Nach dem Start steht zunächst die Standardbibliothek zur Verfügung; weitere Pakete werden separat geladen ([Pyodide-Überblick](https://pyodide.org/en/stable/), [Getting Started](https://pyodide.org/en/stable/usage/quickstart.html)).
++
++Damit ist ein bedarfsgesteuertes Modell direkt abbildbar: Erst die Nutzeraktion importiert den kleinen AIS.chat-Loader, dieser initialisiert Pyodide einmal, und weitere Ausführungen verwenden dieselbe Promise beziehungsweise Runtime-Instanz. Runtime und wissenschaftliche Pakete können getrennt lazy geladen werden. Der konkrete Cache- und Lebenszyklus — pro Tab, Chat oder Codeblock — bleibt bewusst offen.
++
++#### Worker, Streams und Fehler
++
++Pyodide empfiehlt für rechenintensiven Code einen Web Worker, da WebAssembly auf dem Main Thread die UI blockieren kann. Die aktuell geprüfte stabile Version verlangt einen **Modul-Worker**; klassische Worker mit `importScripts()` werden nicht unterstützt. Worker können den DOM nicht direkt verändern, kommunizieren aber über Nachrichten mit der UI ([Web-Worker-Dokumentation](https://pyodide.org/en/stable/usage/webworker.html)). Das passt zum Ziel, die Runtime hinter einer eigenen, strukturierten AIS.chat-Grenze zu halten.
++
++`setStdout()` und `setStderr()` erlauben eigene Handler; Exceptions aus der Ausführung können an der JavaScript-Grenze abgefangen und als kontrollierte Ergebnisse zurückgegeben werden ([Stream-Dokumentation](https://pyodide.org/en/stable/usage/streams.html)). Ein späteres Worker-Protokoll kann daraus getrennte Ereignisse für Status, `stdout`, `stderr`, Ergebnis und Fehler formen, ohne dieses Protokoll bereits in M2 festzulegen.
++
++Ein Worker lässt sich hart terminieren und neu erzeugen. Ein kooperativer Python-Interrupt über `setInterruptBuffer()` setzt dagegen einen `SharedArrayBuffer`, Web-Worker und passende Security-Header voraus ([Interrupt-Dokumentation](https://pyodide.org/en/stable/usage/keyboard-interrupts.html)). Für eine erste robuste Abbruchstrategie ist daher Worker-Terminierung die einfachere Grundlage; feinere Interrupts und ihre COOP-/COEP-Auswirkungen gehören in ein späteres Arbeitspaket.
++
++#### Pakete und Plot-Ausgabe
++
++Pyodide kann mit `loadPackage()` Pakete aus seiner Distribution laden. `micropip` unterstützt zusätzlich reine Python-Wheels von PyPI sowie kompatible Wasm-Wheels und eigene URLs. Die aktuell dokumentierte Distribution enthält NumPy, Matplotlib, SymPy, pandas und SciPy ([Paketladen](https://pyodide.org/en/stable/usage/loading-packages.html), [aktuelle Paketliste](https://pyodide.org/en/stable/usage/packages-in-pyodide.html)).
++
++Für kontrollierten Intranet-Betrieb darf später nicht unbeschränkt zur Laufzeit aus PyPI oder einem CDN installiert werden. Stattdessen soll eine erlaubte, versionsgleiche Paketmenge samt transitiven Abhängigkeiten aus AIS.chat-kontrollierter Infrastruktur geladen werden. Binäre Wheels müssen zur Pyodide-/Emscripten-ABI passen.
++
++Matplotlib kann später in einen nicht-interaktiven Output schreiben. PNG-Bytes lassen sich als transferierbarer Buffer beziehungsweise Blob an die UI geben; SVG lässt sich als Text übertragen. PNG ist als anfängliches Anzeigeformat sicherheitstechnisch einfacher. SVG würde wegen aktivierbarer Inhalte eine eigene Sanitization-/Rendering-Entscheidung erfordern. Base64 ist technisch möglich, vergrößert aber die Nutzlast und ist für Worker-Nachrichten nicht die bevorzugte Darstellung. Diese Ausgabewege werden in M2 nicht implementiert.
++
++#### Self-Hosting, Browser und Lizenz
++
++Pyodide veröffentlicht ein Core-Archiv und eine vollständige Distribution. Zur vollständigen Distribution gehören Loader, Wasm, Standardbibliothek, Lockfile, Wheels, Metadaten, Shared Libraries und für Matplotlib Fonts. Sie ist laut offizieller Dokumentation versionsabhängig **über 200 MB** groß; das ist die Größe des gesamten selbst hostbaren Bestands, nicht zwingend der initiale Browser-Transfer. Ein statischer Host muss insbesondere den korrekten Wasm-MIME-Type und bei Cross-Origin-Auslieferung passende CORS-Header liefern ([Deployment-Dokumentation](https://pyodide.org/en/stable/usage/downloading-and-deploying.html)).
++
++Für AIS.chat ist vollständiges Self-Hosting möglich. Sinnvoll ist ein versionsgepinntes, gleich-originiges Set aus Core-Assets und zunächst nur explizit freigegebenen Wheels. Das vorhandene Container-Build kopiert `public`, automatisiert aber weder Auswahl noch Aktualisierung dieser Assets. Diese Supply-Chain-Aufgabe muss später reproduzierbar gelöst werden.
++
++Die offizielle aktuelle Browsermatrix testet Firefox 112+, Chrome 112+ und Safari 16.4+; aktuelle Browser werden empfohlen ([Browserunterstützung](https://pyodide.org/en/stable/usage/index.html)). Das ist keine AIS.chat-Browserpolicy und muss mit den tatsächlich unterstützten Clients abgeglichen werden.
++
++Pyodide steht unter **MPL-2.0** ([offizielle Lizenzdatei](https://github.com/pyodide/pyodide/blob/main/LICENSE)). Die MPL ist dateibezogenes Copyleft; Lizenztext, Notices und Quellzugang für Änderungen an abgedeckten Dateien sind zu berücksichtigen. Jedes ausgelieferte Python-Paket besitzt zusätzlich eine eigene Lizenz. Die finale Asset- und Notice-Liste benötigt deshalb einen Dependency-/Lizenzreview: **needs legal/project review**.
++
++## Comparison
++
++Die Bewertungen beziehen sich auf den konkreten AIS.chat-Fall — kleine Chat-native Ausführung heute, strukturierte Tool-Schnittstelle später — und nicht auf die allgemeine Qualität beider Projekte.
++
++| Kriterium                         | Basthon eingebettet                                                        | Pyodide direkt                                                                   | Anmerkungen                                                                                                        |
++| --------------------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
++| Integrationsaufwand               | Niedrig für vollständiges iframe, mittel bis hoch für Chat-native Ausgabe  | Mittel bis hoch initial                                                          | Direkt erfordert einen Loader und später Worker-Kommunikation; Basthon erfordert bei eigener UI ebenfalls Adapter. |
++| Kontrolle über UI                 | Niedrig im iframe, mittel über Kernel-API                                  | Hoch                                                                             | Direkte Integration liefert nur Runtime-Funktionen; die gesamte Darstellung bleibt bei AIS.chat.                   |
++| AIS.chat-Designintegration        | Schwach bis mittel                                                         | Stark                                                                            | Basthon-Console/Notebook bringen ein eigenes Interaktionsmodell mit.                                               |
++| Wartbarkeit                       | Zwei gekoppelte Release-/Abstraktionsschichten                             | Eine Upstream-Runtime plus eigener dünner Adapter                                | Direkt bedeutet eigenen Code, vermeidet aber Basthon-spezifische Semantik.                                         |
++| Zusätzliche Abstraktionsschichten | Basthon-Kernel und optional Basthon-Frontend über Pyodide                  | Nur AIS.chat-Adapter über Pyodide                                                | Direkter und leichter auf den Bedarf begrenzbar.                                                                   |
++| Lazy Loading                      | Möglich, aber gröber und assetreicher                                      | Gut kontrollierbar                                                               | Runtime und einzelne Pakete können getrennt bei Bedarf geladen werden.                                             |
++| Web Worker                        | Vorhandene Basthon-Lösung                                                  | Offiziell unterstützt; selbst zu integrieren                                     | Aktuelles Pyodide verlangt Modul-Worker; AIS.chat muss Build-/Container-Verhalten erst beweisen.                   |
++| stdout/stderr                     | Fertige Stream-Events                                                      | Offizielle Handler vorhanden                                                     | Beides möglich; direkt ohne Übersetzung aus einem fremden Ereignismodell.                                          |
++| Fehlerbehandlung                  | Basthon-eigene Evaluation-/Display-Semantik                                | Direkte Kontrolle über JS-Exceptions und Ergebnisstruktur                        | Für Tool Calling ist die direkte Grenze geeigneter.                                                                |
++| NumPy                             | Unterstützt                                                                | Unterstützt                                                                      | In beiden Fällen zusätzlicher Download; ABI- und Versionsbindung beachten.                                         |
++| Matplotlib                        | Sehr gut, Rich Display vorhanden                                           | Unterstützt, Ausgabepipeline selbst zu bauen                                     | Basthon hat hier kurzfristig den stärksten Komfortvorteil.                                                         |
++| SymPy                             | Unterstützt                                                                | Unterstützt                                                                      | In beiden Fällen nachladbar.                                                                                       |
++| Self-Hosting                      | Möglich, aber Basthon plus Pyodide und korrekte Konfiguration nötig        | Vollständig möglich und präzise kontrollierbar                                   | Direkte Option hat die kleinere notwendige Assetoberfläche.                                                        |
++| Offline/Intranet                  | Möglich bei vollständigem Spiegel; Defaults können externe Quellen nutzen  | Gut geeignet bei gleich-originigem Core und kuratierten Wheels                   | Keine Laufzeitinstallation von PyPI/CDN im Zielbetrieb.                                                            |
++| Datenschutz                       | Code lokal; mögliche externe Asset- und Fallback-Requests                  | Code lokal; externe Requests vollständig durch AIS.chat-Konfiguration bestimmbar | Runtime-/Asset-Download ist von Codeausführung zu unterscheiden.                                                   |
++| Browserunterstützung              | Offiziell Firefox/Chromium/Edge; Safari offen                              | Offiziell getestete Matrix enthält Firefox, Chrome und Safari                    | Reale AIS.chat-Zielbrowser müssen getestet werden.                                                                 |
++| Performance                       | Pyodide-Kosten plus Kernel-/Frontend-Overhead                              | Pyodide-Kosten; nur benötigte AIS.chat-Schicht                                   | Cold Start bleibt substanziell; Warm Start profitiert in beiden Fällen von Cache und Runtime-Wiederverwendung.     |
++| Runtime-Abbruch                   | Worker-Neustart bereits modelliert                                         | Worker-Terminierung einfach, feinere Interrupts selbst zu bauen                  | Direkte Option gibt AIS.chat die Kontrolle über Semantik und Lebenszyklus.                                         |
++| Zukünftiges Tool Calling          | Möglich, aber Basthon-Ereignisse müssen adaptiert werden                   | Sehr gut passend                                                                 | Strukturierte Inputs/Outputs können ohne fremde UI definiert werden.                                               |
++| Anpassbarkeit                     | Hoch durch Änderungen am Open-Source-Projekt, aber mit Fork-/Update-Kosten | Hoch an der schmalen Integrationsgrenze                                          | Keine Notebook-/Console-Konventionen erforderlich.                                                                 |
++| Lizenz                            | GPL-3.0-or-later plus Drittkomponenten                                     | MPL-2.0 plus Lizenzen aller ausgelieferten Wheels                                | Beide benötigen Notices und Review; Basthon erweitert den Copyleft-/Komponenten-Scope.                             |
++
++## Decision
++
++AIS.chat verwendet **Option B: Direct Pyodide Integration** als Runtime-Strategie.
++
++Basthon wird nicht als Runtime-, UI- oder Kernel-Abhängigkeit eingebettet. Es bleibt eine wertvolle Referenz für Worker-Isolation, Display-Ausgaben und Browser-Python im Bildungsbereich.
++
++Empfohlene Zielrichtung, ohne finale Komponentennamen oder Protokolle festzulegen:
++
++```text
++Assistant response
++       ↓
++assistant-only context in ChatBox
++       ↓
++MarkdownDisplay code renderer
++       ↓
++opt-in execution action
++       ↓
++AIS.chat browser-runtime boundary (lazy)
++       ↓
++module Web Worker
++       ↓
++self-hosted, version-pinned Pyodide
++       ↓
++structured stdout / stderr / error / image events
++       ↓
++AIS.chat-owned result UI
++```
++
++## Rationale
++
++Die Entscheidung folgt vor allem aus diesen Punkten:
++
++1. **Passende Abstraktionsgrenze:** AIS.chat benötigt zunächst Code hinein und strukturierte Ergebnisse heraus, nicht eine zweite Console- oder Notebook-Oberfläche.
++2. **UI- und Datenkontrolle:** `MarkdownDisplay` besitzt bereits Code und Sprachkennung. Direkter Pyodide-Zugriff erlaubt, bestehende Toolbar, Internationalisierung, Barrierefreiheit und Ergebnisdarstellung beizubehalten.
++3. **Tool-Calling-Perspektive:** Eine AIS.chat-eigene, UI-unabhängige Grenze lässt sich später leichter für deterministische Input-/Output-Strukturen verwenden.
++4. **Self-Hosting und Datenschutz:** Gleich-originige Runtime- und Paketassets können ohne Basthon-Fallbacks oder zusätzliche externe Betriebsannahmen ausgeliefert werden.
++5. **Worker-Zukunft:** Pyodide dokumentiert das Modul-Worker-Modell direkt. AIS.chat kann Lebenszyklus, Termination, erlaubte Bridge und Netzwerkpolicy selbst festlegen.
++6. **Weniger Versionskopplung:** Basthon kapselt Pyodide hilfreich, pinnt aber eine eigene Runtime-/Paketwelt. AIS.chat müsste sonst Basthon und Pyodide zugleich beobachten.
++7. **Browserabdeckung:** Pyodides geprüfte Matrix nennt Safari ausdrücklich; Basthons offizielle Aussage tut dies nicht.
++
++Basthon wird nicht gewählt, weil sein größter Vorteil — eine fertige pädagogische Console-/Notebook-Umgebung mit Rich Display — im Chat-Codeblock nicht benötigt wird. Wird nur der Basthon-Kernel verwendet, bleiben GPLv3+-Abhängigkeit, eigenes Ereignismodell, Paket-Lockfile, Worker-/Proxy-Schicht und Versionskopplung bestehen, während AIS.chat die sichtbare Integration weiterhin selbst bauen muss.
++
++## Consequences
++
++### Positive Consequences
++
++- AIS.chat kontrolliert UI, Zustände, Fehlerdarstellung, Internationalisierung und Accessibility vollständig.
++- Runtime und wissenschaftliche Pakete können unabhängig vom initialen App-Bundle geladen und gecacht werden.
++- Ein späteres Worker-Protokoll kann minimal und auf AIS.chat-Ergebnistypen zugeschnitten werden.
++- Self-Hosting ohne Drittanbieter-Requests ist architektonisch möglich.
++- Die Runtime-Grenze kann von der Codeblock-UI getrennt und später von einer Tool-Integration wiederverwendet werden.
++- Upgrades werden direkt gegen die Pyodide-API und nicht zusätzlich gegen eine Basthon-Kompatibilitätsschicht bewertet.
++
++### Negative Consequences
++
++- AIS.chat muss Lazy-Loading, Zustandsautomat, Stream-Capture, Fehlernormalisierung, Worker-Lebenszyklus und später Plot-Extraktion selbst bauen und testen.
++- Pyodide verursacht einen spürbaren Cold Start und Speicherbedarf; wissenschaftliche Pakete vergrößern Transfer und Initialisierungszeit.
++- Das Projekt muss Runtime- und Wheel-Assets reproduzierbar spiegeln, aktualisieren, auf Schwachstellen prüfen und lizenzieren.
++- Direkte Pyodide-Ausführung ist keine fertige Sicherheits-Sandbox. Netzwerk-, Bridge-, Ressourcen- und Abbruchregeln müssen separat entworfen werden.
++- Das Repository hat noch keinen Browser-Worker-Präzedenzfall. Turbopack, Produktions-Build und Standalone-Deployment müssen praktisch validiert werden.
++- Matplotlib- und Rich-Display-Verhalten ist nicht fertig vorhanden, sondern Teil späterer Arbeitspakete.
++
++## Self-Hosting Considerations
++
++Alle benötigten Pyodide-Ressourcen können grundsätzlich über AIS.chat-Infrastruktur ausgeliefert werden. Für den Zielbetrieb gelten folgende Leitplanken:
++
++- Pyodide-Version und zugehörige ABI werden exakt gepinnt; Core, Lockfile und Wheels stammen aus derselben kompatiblen Release-Linie.
++- Browser lädt Loader, Wasm, Standardbibliothek, Paketindex/Lockfile, ausgewählte Wheels und Matplotlib-Fonts ausschließlich von einer AIS.chat-kontrollierten, vorzugsweise gleichen Origin.
++- Nicht die gesamte 200+ MB große Distribution muss an jeden Browser übertragen werden. Ein kuratierter Spiegel kann nur die benötigten Dateien enthalten; die transitive Vollständigkeit ist jedoch reproduzierbar zu prüfen.
++- `apps/chat-bot/public` wird vom Standalone-Container bereits kopiert. Ob Assets dort eingecheckt, in einem kontrollierten Buildschritt bezogen oder von einem internen Assetservice bereitgestellt werden, bleibt offen.
++- Der Server muss `.wasm` korrekt ausliefern. Cache-Header, versionierte Pfade, Kompression und Integritätsprüfung sind festzulegen und im realen Deployment zu prüfen.
++- Das reine npm-Core-Paket ist nicht mit einer vollständigen Offline-Paketdistribution gleichzusetzen; ohne passende Konfiguration können fehlende Pakete weiterhin aus externen Quellen bezogen werden.
++
++## Worker Considerations
++
++- Ziel für produktive Ausführung ist ein dedizierter **Modul-Web-Worker**, nicht der Main Thread.
++- Der Worker wird erst bei der ersten Ausführung erzeugt und hält die Runtime für weitere Ausführungen vor. Die genaue Lebensdauer und Parallelität bleiben offen.
++- Nur serialisierbare, explizit erlaubte Daten passieren die Nachrichtengrenze. Pyodide-/Python-Proxies sollen nicht in UI-State gelangen.
++- Ein Worker verhindert direkten DOM-Zugriff, ist aber allein keine Security-Sandbox und verhindert Netzwerkzugriffe nicht automatisch.
++- Harter Abbruch erfolgt konzeptionell durch `terminate()` und anschließende Neuinitialisierung. Das verliert den Runtime-Zustand, ist aber unabhängig von kooperativem Python-Code.
++- Ein weicher `KeyboardInterrupt` würde `SharedArrayBuffer` sowie passende Cross-Origin-Isolation benötigen. Die Auswirkungen von COOP/COEP auf Auth, S3-Inhalte und andere Integrationen müssen vor Aktivierung geprüft werden.
++- Weil es im Repository noch kein Browser-Worker-Pattern gibt, muss ein späteres Arbeitspaket sowohl `next dev --turbo` als auch Produktions-Build und Standalone-Container testen. Die konkrete Worker-Dateistruktur wird hier nicht vorweggenommen.
++
++## Package Loading Considerations
++
++- Startzustand: nur Pyodide-Core und Standardbibliothek.
++- Wissenschaftliche Pakete werden erst bei tatsächlichem Bedarf geladen und anschließend in derselben Runtime wiederverwendet.
++- NumPy, Matplotlib, SymPy, pandas und SciPy sind in der geprüften offiziellen Distribution verfügbar; ihre exakten Versionen folgen der gewählten Pyodide-Version.
++- Für den Intranet-/Datenschutzmodus wird kein freier Runtime-Zugriff auf PyPI oder öffentliche CDNs vorgesehen. Erlaubte Pakete und transitive Abhängigkeiten werden kuratiert.
++- `loadPackagesFromImports()` ist bequem, kann aber unerwartete Downloads aus der Pyodide-Distribution auslösen. Ob Imports automatisch oder über eine Allowlist aufgelöst werden, bleibt eine spätere Produkt-/Sicherheitsentscheidung.
++- Große Pakete machen Lazy Loading und klare Lade-/Fehlerzustände unverzichtbar. Cold- und Warm-Start müssen im Zielbrowser gemessen werden; M2 legt keine Performancewerte fest.
++- Matplotlib-Ausgabe soll später explizit als Bildartefakt aus dem Worker zurückgegeben werden. PNG ist der bevorzugte erste Prüfpfad; SVG benötigt eine eigene Sicherheitsentscheidung.
++
++## Security Implications
++
++Pyodide basiert auf WebAssembly, ist für diesen Anwendungsfall aber **nicht als vertrauenswürdige Sandbox zu behandeln**. Die offizielle Dokumentation weist darauf hin, dass Python im Browser auf Web APIs zugreifen kann. Über die JavaScript-Bridge können zusätzlich explizit bereitgestellte JS-Objekte verwendet werden; HTTP-Anfragen laufen über Browser-APIs und deren CORS-Regeln ([Pyodide-Überblick](https://pyodide.org/en/stable/), [Python-Kompatibilität](https://pyodide.org/en/stable/usage/wasm-constraints.html)).
++
++Die direkte Option bietet die bessere Grundlage für eine spätere kontrollierte Umgebung, weil AIS.chat selbst festlegen kann:
++
++- welche JS-Objekte oder Funktionen registriert werden;
++- welche Nachrichten der Worker akzeptiert und zurückliefert;
++- welche CSP-`worker-src`-/`connect-src`-Regeln gelten;
++- wann Runtime und Worker beendet oder zurückgesetzt werden;
++- welche Paketquellen und Dateitypen zulässig sind;
++- welche Größen-, Laufzeit- und Ausgabelimits gelten.
++
++Diese Kontrollen werden erst in späteren Arbeitspaketen und im vollständigen Threat Model M13 spezifiziert. Insbesondere Worker-Isolation allein begrenzt weder CPU, Speicher noch Fetch-Zugriff zuverlässig.
++
++## Privacy Implications
++
++Es sind zwei Datenflüsse strikt zu unterscheiden:
++
++1. **Python-Code-Ausführung:** Sie findet bei beiden Optionen im Browser statt und benötigt keinen externen Execution-Service.
++2. **Runtime-/Asset-Download:** Loader, Wasm, Standardbibliothek und Wheels können je nach Konfiguration von externen CDNs geladen werden und dabei übliche Request-Metadaten offenlegen.
++
++Für die gewählte Option ist das Ziel: alle Runtime- und Paketassets selbst hosten, keine Telemetrie in der Runner-Schicht vorsehen und keine automatische PyPI-/CDN-Auflösung zulassen. Python-Code, `stdout`, Fehler oder Bilder verlassen den Browser nicht aufgrund der Runtime-Ausführung.
++
++Eine spätere Tool-Calling-Funktion könnte Ergebnisse bewusst an das AIS.chat-Backend und weiter an ein Modell senden. Das wäre ein eigener, sichtbarer Produktdatenfluss und darf nicht mit „lokaler Ausführung“ gleichgesetzt werden.
++
++## Licensing
++
++- **AIS.chat:** AGPL-3.0 laut [Repository-Lizenz](../../LICENSE).
++- **Pyodide:** MPL-2.0 laut [offizieller Lizenzdatei](https://github.com/pyodide/pyodide/blob/main/LICENSE). MPL-Notices und Pflichten für Änderungen an abgedeckten Dateien sind einzuhalten.
++- **Basthon:** GPL-3.0-or-later laut [offizieller Projektseite](https://basthon.fr/projet/) und Kernel-Lizenz. Bei einer Einbettung wären GPL-/Verteilungs- und Source-Pflichten zusätzlich zu bewerten.
++- **Python-Pakete:** NumPy, Matplotlib, SymPy und alle transitiven Wheels behalten ihre jeweils eigenen Lizenzen und Notice-Pflichten. Die Pyodide-Lizenz ersetzt diese nicht.
++
++Vor Verteilung eines Runtime-Assetsets sind SBOM beziehungsweise Assetmanifest, Lizenztexte, Third-Party-Notices und mögliche Copyleft-Wechselwirkungen zu prüfen: **needs legal/project review**. Diese ADR ist keine Rechtsberatung.
++
++## Future Tool-Calling Compatibility
++
++Direct Pyodide passt besser zu einer späteren AIS.chat-eigenen Runner-Grenze mit strukturierten Eingaben und Ausgaben. Dieselbe Runtime-Schicht könnte perspektivisch sowohl eine sichtbare Codeblock-Aktion als auch einen Tool-Auftrag bedienen, ohne Basthon-UI oder Basthon-Display-Events zum öffentlichen AIS.chat-Vertrag zu machen.
++
++Eine wesentliche Systemgrenze bleibt offen: Der heutige Modell-/Tool-Loop läuft serverseitig, Pyodide dagegen im Browser. Ein zukünftiges `python_execute` benötigt daher ein ausdrücklich entworfenes Client-/Server-Koordinationsmodell, einschließlich Zustimmung, Abbruch, Gesprächszustand und Rückübertragung der Ergebnisse. M2 entscheidet weder dieses Protokoll noch, ob Bilder oder Ausgaben automatisch an das Modell gesendet werden.
++
++## Open Questions
++
++- Welche konkrete Pyodide-Version wird in M3 gepinnt, und wie sieht der Upgrade-/Security-Patch-Prozess aus?
++- Welche minimalen Browser- und Geräteanforderungen gelten für AIS.chat, insbesondere für Safari, mobile Geräte, RAM und WebAssembly?
++- Werden Runtime-Assets eingecheckt, reproduzierbar im Build bezogen oder aus einem internen statischen Assetservice geliefert?
++- Funktioniert ein gebündelter TypeScript-Modul-Worker unverändert in Turbopack-Dev, Next-Produktions-Build und Standalone-Container, oder ist ein statischer Worker sinnvoller?
++- Welche Cache-, Kompressions-, Wasm-MIME- und CSP-Header stellt die reale Deployment-Kette bereit?
++- Welche Lebensdauer, Parallelität und Speicherobergrenze soll eine Runtime haben?
++- Reicht harte Worker-Terminierung oder werden später COOP/COEP und `SharedArrayBuffer` für weiche Interrupts benötigt?
++- Welche Netzwerk- und JavaScript-Bridge-Funktionen dürfen ausgeführte Programme verwenden?
++- Welche Paket-Allowlist, Größenlimits und Lizenzfreigaben gelten?
++- Wird für Plots zunächst ausschließlich PNG erlaubt, und wie wird SVG gegebenenfalls sicher behandelt?
++- Wie wird eine browserseitige Ausführung später mit dem serverseitigen Tool-Loop koordiniert, ohne lokale Ergebnisse unbemerkt hochzuladen?
++
++## Recommended Scope for M3
++
++Der kleinste sinnvolle M3-Proof-of-Concept ist eine isolierte, bewusst ausgelöste Client-Interaktion innerhalb von `apps/chat-bot`, die:
++
++1. vor der Nutzeraktion keine Python-Runtime lädt;
++2. bei der ersten Aktion eine exakt gepinnte Pyodide-Core-Runtime lazy lädt;
++3. die Core-Assets gleich-originig aus AIS.chat-kontrollierter Bereitstellung bezieht;
++4. nacheinander `print("Hallo aus Python")` und `print(2 + 3)` ausführt;
++5. beide Ausgaben im Browser sichtbar macht;
++6. bei einer zweiten Ausführung dieselbe bereits initialisierte Runtime verwendet;
++7. im Browser-Netzwerkpanel den Wasm-MIME-Type und das Ausbleiben unerwarteter Drittanbieter-Requests verifiziert.
++
++M3 integriert noch keine Assistant-Codeblöcke, keinen Worker, kein NumPy, kein Matplotlib, kein Tool Calling, kein finales Outputmodell und kein finales Security-Konzept. Der PoC soll ausschließlich die Runtime-, Lazy-Loading- und Self-Hosting-Grundannahmen im realen Next.js-/Turbopack-Kontext beweisen.
++
++## References
++
++### AIS.chat
++
++- [M1: Rendering-Analyse](./rendering-analysis.md)
++- [Chat-App-Paketdefinition](../../apps/chat-bot/package.json)
++- [Next-Konfiguration](../../apps/chat-bot/next.config.ts)
++- [Chat-App-Dockerfile](../../apps/chat-bot/Dockerfile)
++- [MarkdownDisplay](../../apps/chat-bot/src/components/chat/markdown-display.tsx)
++- [ChatBox](../../apps/chat-bot/src/components/chat/chat-box.tsx)
++
++### Pyodide
++
++- [Offizielle Pyodide-Dokumentation](https://pyodide.org/en/stable/)
++- [Browser und Web Worker](https://pyodide.org/en/stable/usage/index.html)
++- [Ausführung in einem Web Worker](https://pyodide.org/en/stable/usage/webworker.html)
++- [Download und Deployment](https://pyodide.org/en/stable/usage/downloading-and-deploying.html)
++- [Paketladen](https://pyodide.org/en/stable/usage/loading-packages.html)
++- [Pakete der Distribution](https://pyodide.org/en/stable/usage/packages-in-pyodide.html)
++- [Standard-Streams](https://pyodide.org/en/stable/usage/streams.html)
++- [Interrupts](https://pyodide.org/en/stable/usage/keyboard-interrupts.html)
++- [Python-/WebAssembly-Einschränkungen](https://pyodide.org/en/stable/usage/wasm-constraints.html)
++- [Pyodide-Lizenz](https://github.com/pyodide/pyodide/blob/main/LICENSE)
++
++### Basthon
++
++- [Offizielle Projektbeschreibung, Architektur, Datenschutz und Lizenz](https://basthon.fr/projet/)
++- [Offizielle Benutzerdokumentation](https://basthon.fr/pdf/Basthon_Documentation.pdf)
++- [Offizielles Basthon-Kernel-Repository](https://forge.apps.education.fr/basthon/basthon-kernel)
++- [Python-Kernel](https://forge.apps.education.fr/basthon/basthon-kernel/-/blob/91a36c5b222a81d304c41ff68c5a235244dbe1b2/packages/kernel-python3/src/kernel.ts)
++- [Python-Worker und Pyodide-Quellen](https://forge.apps.education.fr/basthon/basthon-kernel/-/blob/91a36c5b222a81d304c41ff68c5a235244dbe1b2/packages/kernel-python3/src/worker.ts)
++- [Worker-Lebenszyklus und Fallback-Kommunikation](https://forge.apps.education.fr/basthon/basthon-kernel/-/blob/91a36c5b222a81d304c41ff68c5a235244dbe1b2/packages/kernel-base/src/worker/kernel-main.ts)
++- [Basthon-Kernel-Lizenz](https://forge.apps.education.fr/basthon/basthon-kernel/-/blob/91a36c5b222a81d304c41ff68c5a235244dbe1b2/LICENSE)
+diff --git a/docs/python-runner/rendering-analysis.md b/docs/python-runner/rendering-analysis.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..dd2b5666ffc91a997807d1485a85d317f0743475
+--- /dev/null
++++ b/docs/python-runner/rendering-analysis.md
+@@ -0,0 +1,616 @@
++# AIS.chat Rendering Architecture Analysis
++
++## 1. Executive Summary
++
++The active chat frontend is `apps/chat-bot`, a Next.js application in the pnpm/Turborepo
++monorepo. The visible message path for a live assistant response is:
++
++```text
++provider stream
++  -> @ais-chat/ai-core runAgentLoop(...).onTextChunk
++  -> apps/chat-bot/src/app/api/chat/chat-service.ts update(delta)
++  -> ReadableStream<string> returned by sendChatMessageAction
++  -> useMainChat -> useAisChat -> ChatMessage.content state
++  -> toUIMessages
++  -> Chat -> Messages -> ChatBox
++  -> MarkdownDisplay
++  -> react-markdown custom code renderer
++  -> react-syntax-highlighter (Prism, nightOwl theme)
++  -> browser DOM
++```
++
++There is no separate `AssistantMessage` or `CodeBlock` component. `Messages` maps every visible
++`UIMessage` to `ChatBox`; `ChatBox` uses role checks for layout and assistant-only adornments, but
++passes the content of every visible role to the same `MarkdownDisplay` component.
++
++The cleanest existing integration point for a future Python action is the custom `code` renderer in
++`apps/chat-bot/src/components/chat/markdown-display.tsx` (approximately lines 217-255). At that
++point both values needed by a runner are present:
++
++- `sanitizedText`: the code as a string, with one final newline removed.
++- `language`: extracted from the React Markdown class `language-<identifier>`; for a fenced
++  `python` block it is exactly `python`.
++
++That renderer already owns the visible code-block header, language label, per-block copy action,
++and `SyntaxHighlighter`. A later change can add a second action beside the existing copy button only
++when `language === 'python'`. Because `MarkdownDisplay` is used outside assistant messages too, an
++assistant-only product requirement should additionally be expressed as an explicit prop passed by
++`ChatBox`, rather than inferred by parsing the raw Markdown at message level.
++
++No Python execution, runtime dependency, worker, runner, or UI action was added during this work.
++
++## 2. Relevant Repository Structure
++
++### Workspace and application ownership
++
++The root `pnpm-workspace.yaml` includes `apps/*`, `packages/*`, and `services/*`. Root scripts use
++Turborepo. The relevant boundaries are:
++
++| Path               | Responsibility relevant to this analysis                                                                                |
++| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
++| `apps/chat-bot`    | Next.js chat client and its server actions/services; this is the application that renders the AIS.chat conversation UI. |
++| `packages/ai-core` | Provider-independent model streaming, agent loop, message roles, and tool-call types.                                   |
++| `packages/shared`  | App/admin services and persistence types; includes the conversation-message schema and tool-message filtering helper.   |
++| `packages/ui`      | Shared shadcn-based AIS.chat UI components, imported as `@ais-chat/ui` or via the chat app's `@ui/*` alias.             |
++| `apps/admin`       | Configuration UI; not involved in chat-message Markdown rendering.                                                      |
++| `apps/api`         | Separate Fastify API; not the renderer used by the Next.js chat conversation.                                           |
++
++`apps/chat-bot/tsconfig.json` maps `@/*` to its own `src/*`, `@ui/*` to
++`packages/ui/src/*`, and `@shared/*` to `packages/shared/src/*`.
++
++### Rendering files
++
++| File                                                               | Relevant exports or symbols                                                                                                      |
++| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
++| `apps/chat-bot/src/components/chat/chat.tsx`                       | Default export `Chat`; owns the main chat hook and passes `uiMessages` to `Messages`.                                            |
++| `apps/chat-bot/src/components/shared-chat/generic-shared-chat.tsx` | Default export `GenericSharedChat`; shared-character/scenario equivalent that also renders `Messages`.                           |
++| `apps/chat-bot/src/components/chat/messages.tsx`                   | Named export `Messages`; maps the visible message array to `ChatBox`.                                                            |
++| `apps/chat-bot/src/components/chat/chat-box.tsx`                   | Named export `ChatBox`; role-aware message shell and the direct caller of `MarkdownDisplay`.                                     |
++| `apps/chat-bot/src/components/chat/markdown-display.tsx`           | Default export `MarkdownDisplay`; parser configuration, Markdown element renderers, code-block toolbar, and syntax highlighting. |
++| `apps/chat-bot/src/components/common/clipboard-button.tsx`         | Default export `CopyToClipboardButton`; used both for an entire assistant response and for each labeled code block.              |
++| `apps/chat-bot/src/hooks/use-chat-hooks.ts`                        | `useMainChat`, `useCharacterChat`, and `useLearningScenarioChat`; bind each chat surface to its server action.                   |
++| `apps/chat-bot/src/hooks/use-ais-chat.ts`                          | `useAisChat`; owns `ChatMessage[]`, consumes the response stream, and appends deltas to assistant content.                       |
++| `apps/chat-bot/src/types/chat.ts`                                  | `ChatMessage`, `UIMessage`, `ChatStatus`, `toUIMessages`, and `SendMessageResult`.                                               |
++| `apps/chat-bot/src/utils/streaming.ts`                             | `createTextStream`, `readTextStream`, and web-search stream-event encoding/decoding.                                             |
++| `apps/chat-bot/src/app/api/chat/actions.ts`                        | `sendChatMessageAction`; authenticated server-action entry point.                                                                |
++| `apps/chat-bot/src/app/api/chat/chat-service.ts`                   | `sendChatMessage`; creates the stream, invokes `runAgentLoop`, forwards text deltas, and persists the final response.            |
++| `packages/ai-core/src/chat/agent-loop.ts`                          | `runAgentLoop`; consumes provider stream events and calls `onTextChunk(event.delta)`.                                            |
++| `packages/ai-core/src/chat/types.ts`                               | `CONVERSATION_ROLES`, `ConversationRole`, `Message`, and `StreamEvent`.                                                          |
++| `packages/shared/src/utils/tool-related-message.ts`                | `isToolRelatedMessage`; identifies messages hidden from the normal transcript.                                                   |
++
++### Separate Markdown path that is not the browser renderer
++
++`apps/chat-bot/src/app/api/download-conversation/markdown.ts` uses `markdown-it` to create DOCX
++content for conversation downloads. It has its own code-block handling and tests. It does not render
++the browser chat and is not an integration point for an in-browser Python action.
++
++## 3. Relevant Dependencies
++
++The following direct dependencies are declared by `apps/chat-bot/package.json`:
++
++| Package                    | Declared version | Actual role                                                                                       |
++| -------------------------- | ---------------: | ------------------------------------------------------------------------------------------------- |
++| `next`                     |         `16.3.4` | App Router application and server-action transport.                                               |
++| `react` / `react-dom`      |         `19.2.8` | Client rendering.                                                                                 |
++| `react-markdown`           |         `10.1.0` | Actual chat Markdown parser/React renderer.                                                       |
++| `remark-gfm`               |          `4.0.1` | GitHub Flavored Markdown support (tables, task lists, strikethrough, autolinks).                  |
++| `remark-math`              |          `6.0.0` | Math syntax in the Markdown AST.                                                                  |
++| `rehype-katex`             |          `7.0.1` | KaTeX rendering in the rehype stage.                                                              |
++| `katex`                    |         `0.18.6` | Math rendering and stylesheet.                                                                    |
++| `react-syntax-highlighter` |         `16.1.1` | Visible fenced-code syntax highlighting.                                                          |
++| `markdown-it`              |         `15.0.1` | DOCX download conversion only, not browser chat rendering.                                        |
++| `@ais-chat/ui`             |        workspace | Shared `Button`, `Spinner`, `Tooltip`, `Card`, `Collapsible`, and other design-system components. |
++| `@phosphor-icons/react`    |         `2.1.10` | Main icon library used throughout the app and configured for the shared shadcn package.           |
++
++`MarkdownDisplay` imports the full Prism build as
++`Prism as SyntaxHighlighter` and imports the `nightOwl` Prism style. The installed full build is
++backed by Refractor's language set, which includes `python`; the app does not manually register
++languages.
++
++There is no MDX dependency in this path, and no `rehype-raw` or `rehype-sanitize` configuration.
++
++## 4. Assistant Message Rendering Pipeline
++
++### Live response path
++
++```mermaid
++flowchart TD
++    Provider[Provider-specific AgenticStreamFn] --> GAS[generateAgenticStream]
++    GAS --> GAWB[generateAgenticStreamWithBilling]
++    GAWB --> RAL[runAgentLoop]
++    RAL -->|onTextChunk delta| SCM[sendChatMessage]
++    SCM -->|createTextStream update| SCA[sendChatMessageAction]
++    SCA -->|SendMessageResult.stream| UMC[useMainChat]
++    UMC --> UAC[useAisChat]
++    UAC -->|readTextStream + setMessages| CMS[ChatMessage content]
++    CMS --> TUI[toUIMessages]
++    TUI --> CHAT[Chat / GenericSharedChat]
++    CHAT --> MSGS[Messages]
++    MSGS --> BOX[ChatBox]
++    BOX --> MD[MarkdownDisplay]
++    MD --> RM[react-markdown]
++    RM --> CR[custom code renderer]
++    CR --> COPY[CopyToClipboardButton]
++    CR --> SH[Prism SyntaxHighlighter]
++    SH --> DOM[visible code block]
++```
++
++The concrete steps are:
++
++1. `packages/ai-core/src/chat/agent-loop.ts` receives `text` `StreamEvent`s from
++   `generateAgenticStreamWithBilling`. `runAgentLoop` appends each `event.delta` to its current
++   iteration and calls `onTextChunk(event.delta)` (approximately lines 168-172).
++2. `apps/chat-bot/src/app/api/chat/chat-service.ts` creates a native stream with
++   `createTextStream()` (approximately line 421). Its `runAgentLoop` callback calls `update(delta)`
++   (approximately lines 612-614). The same service persists `fullText` as a database message with
++   role `assistant` after completion.
++3. `apps/chat-bot/src/app/api/chat/actions.ts` exposes the result as
++   `sendChatMessageAction(...) -> Promise<SendMessageResult>`.
++4. `useMainChat` in `apps/chat-bot/src/hooks/use-chat-hooks.ts` supplies that server action to
++   `useAisChat`.
++5. `useAisChat` creates a `ChatMessage` with `role: 'assistant'` and empty `content` on the first text
++   chunk, changes status to `streaming`, then appends every plain-text chunk to the last assistant
++   message's `content` (approximately lines 135-200).
++6. `useAisChat` returns `uiMessages: toUIMessages(messages)`. `Chat` passes that array to
++   `Messages` (approximately `chat.tsx` lines 333-348). `GenericSharedChat` uses the same `Messages`
++   component for shared character and learning-scenario chats.
++7. `Messages` maps each item to `<ChatBox>{message}</ChatBox>` (approximately lines 39-55).
++8. `ChatBox` constructs `<MarkdownDisplay>{children.content}</MarkdownDisplay>` (approximately line 190) and places it in the role-aware message shell.
++
++### Persisted response path
++
++On a conversation page load,
++`apps/chat-bot/src/app/(authed)/(chat-bot)/d/[conversationId]/page.tsx` reads database messages,
++passes them through `convertMessageModelToMessage`, and supplies the result to `Chat` as
++`initialMessages`. `useAisChat` seeds its `ChatMessage[]` state with those values. The rendering path
++then converges at `toUIMessages -> Chat -> Messages -> ChatBox -> MarkdownDisplay`.
++
++Character-, learning-scenario-, assistant-, and shared-chat entry pages supply different initial
++messages or hooks, but converge on the same rendering components.
++
++### Role handling
++
++`packages/ai-core/src/chat/types.ts` defines the possible roles as `system`, `user`, `assistant`, and
++`tool`.
++
++There is no component switch such as `UserMessage` versus `AssistantMessage`:
++
++- `toUIMessages` in `apps/chat-bot/src/types/chat.ts` removes messages for which
++  `isToolRelatedMessage` is true. That excludes role `tool`, messages with a `toolCallId`, and
++  assistant messages that contain non-empty `toolCalls`.
++- `Messages` renders every remaining item with `ChatBox`.
++- `ChatBox` checks `children.role` inline. User messages get the right-aligned bubble, user file/link
++  treatment, and no assistant icon. Assistant messages get the assistant icon, full-width layout,
++  and assistant web-search sources.
++- The content of both user and assistant messages is rendered by the same `MarkdownDisplay` call.
++- A non-tool `system` message is not explicitly filtered and would fall through to the generic
++  non-user layout without an assistant icon. In the normal request path, the server constructs the
++  system prompt separately in `convertToAiCoreMessages`; it is not a normal visible transcript
++  message.
++
++## 5. Markdown Rendering
++
++`apps/chat-bot/src/components/chat/markdown-display.tsx` is the browser Markdown implementation.
++Its public interface is intentionally small:
++
++```ts
++type MarkdownDisplayProps = {
++  children: string;
++};
++```
++
++The component performs these operations:
++
++1. `preprocessMathDelimiters` rewrites `\\(...\\)` to `$...$` and `\\[...\\]` to `$$...$$` on the
++   complete source string before Markdown parsing. This preprocessing is not code-fence-aware.
++2. The resulting string is passed to `react-markdown`'s `Markdown` component.
++3. `remarkPlugins` is `[RemarkMathPlugin, remarkGfm]`.
++4. `rehypePlugins` is `[[RehypeKatex, { strict: false }]]`.
++5. The `components` map provides custom React renderers for headings, links, `inlineMath`, horizontal
++   rules, tables, strong text, lists, paragraphs, and `code`.
++
++There is no custom `pre` renderer.
++
++There is no explicit sanitizer plugin. Raw HTML is also not enabled: no `rehype-raw` is configured,
++so `react-markdown`'s default behavior renders raw HTML source as text instead of inserting it as
++live DOM. The file's math renderer contains a separate KaTeX-specific
++`dangerouslySetInnerHTML` call; this is unrelated to code-block content.
++
++`MarkdownDisplay` is broader than the transcript. It is also used by initial chat content, floating
++exercise text, help-mode text, share-confirmation text, terms/conditions, and VIDIS disclaimer UI.
++Consequently, changing its code renderer without a capability prop changes code blocks on all those
++surfaces as well as in user and assistant messages.
++
++## 6. Code Block Rendering
++
++For this source:
++
++````markdown
++```python
++print("Hallo")
++```
++````
++
++the actual flow is:
++
++1. `react-markdown` parses the fence. The fence info string `python` becomes the generated code
++   element class `language-python`.
++2. The default React Markdown block structure is a `pre` element containing a `code` element.
++   Because `MarkdownDisplay` overrides only `code`, the default outer `pre` remains.
++3. The custom `code({ className, children, node, ...props })` callback receives:
++   - `className === 'language-python'`;
++   - `children`, whose string form is the code plus React Markdown's final newline;
++   - the HAST `node` (currently ignored);
++   - remaining element props.
++4. `String(children).replace(/\n$/, '')` removes one final newline and stores the result in the
++   locally named `sanitizedText`. Despite the name, this is newline trimming, not security
++   sanitization or source rewriting.
++5. `/language-(\w+)/.exec(className || '')` extracts `python` into `language`.
++6. Because `language` is defined, the renderer returns a wrapper with:
++   - a gray header;
++   - `<span>{language}</span>`;
++   - `CopyToClipboardButton` with `text={sanitizedText}`;
++   - `SyntaxHighlighter` with `language={language}` and the code string as its child.
++
++The current effective structure is conceptually:
++
++```text
++react-markdown default <pre>
++  custom code-renderer <div>
++    header
++      language label
++      CopyToClipboardButton
++    SyntaxHighlighter with PreTag="pre"
++      highlighted code/token spans
++```
++
++There is no named `CodeBlock` component. The custom `code` callback itself is the code-block UI
++layer.
++
++### Inline versus block behavior
++
++The implementation does not inspect an `inline` boolean or the HAST parent. It uses only the
++presence of a class matching `language-(\w+)`:
++
++- Inline code normally has no `language-*` class, so it takes the `language === undefined` branch
++  and renders a styled `<code>`.
++- A fenced block with a language takes the highlighted block branch.
++- A fenced or indented block without a language also has no matching class. It therefore takes the
++  inline-style branch, although React Markdown still supplies the surrounding default `<pre>`.
++
++This distinction is sufficient for a normal fenced `python` block, but it is not a semantic
++block/inline test.
++
++## 7. Language Detection
++
++Language detection occurs entirely inside the custom `code` renderer in
++`apps/chat-bot/src/components/chat/markdown-display.tsx`:
++
++```ts
++const match = /language-(\w+)/.exec(className || '');
++const language = match?.[1];
++```
++
++For a standard ` ```python ` fence:
++
++```text
++Markdown fence info: python
++  -> react-markdown className: language-python
++  -> regular-expression capture: python
++  -> language label: python
++  -> SyntaxHighlighter language prop: python
++```
++
++The identifier is case-sensitive at the application's conditional layer and is not normalized by
++`MarkdownDisplay`. The regular expression accepts word characters only. Identifiers containing
++punctuation can be truncated (for example, a hyphenated name is captured only up to the hyphen).
++This limitation does not affect the exact identifier `python`.
++
++The original info string is not stored separately in message state. The code renderer derives the
++language on every render from the class generated by React Markdown.
++
++## 8. Syntax Highlighting
++
++The chat uses `react-syntax-highlighter`, not Highlight.js, Shiki, or a custom tokenizer.
++
++| Aspect         | Current implementation                                                                          |
++| -------------- | ----------------------------------------------------------------------------------------------- |
++| Import         | `{ Prism as SyntaxHighlighter }` from `react-syntax-highlighter`                                |
++| Theme          | `nightOwl` from `react-syntax-highlighter/dist/cjs/styles/prism`                                |
++| Input code     | `sanitizedText: string`                                                                         |
++| Input language | The regular-expression capture from `className`                                                 |
++| Pre element    | `PreTag="pre"`                                                                                  |
++| Extra style    | `overflowX: 'auto'`, `margin: '0rem'`                                                           |
++| Output         | React elements for the Prism/Refractor-highlighted code and token spans, styled with `nightOwl` |
++
++Only code elements with a matching `language-*` class are sent to the highlighter. Unknown or
++unsupported identifiers are still passed through as the `language` prop; the application does not
++validate the value against `SyntaxHighlighter.supportedLanguages`.
++
++The `markdown-it` renderer in the DOCX download route is a separate implementation and provides no
++browser syntax highlighting.
++
++## 9. Existing Code Block Actions
++
++### Per-code-block action
++
++Labeled fenced code blocks already have a toolbar-like header in the custom `code` renderer. It
++contains the language and one `CopyToClipboardButton`. This is the natural place for a sibling
++future action.
++
++`apps/chat-bot/src/components/common/clipboard-button.tsx` implements the action:
++
++- Props: `text`, optional `className`, `children`, `variant`, `size`, `aria-label`, and
++  `defaultIcons`.
++- Defaults: `variant="ghost"`, `size="icon-round"`.
++- Design-system control: `Button` from `@ui/components/button`.
++- Icons: local `ClipboardLightIcon`, replaced by local `CheckIcon` for two seconds after success.
++- Handler: `navigator.clipboard.writeText(text)` inside `try/catch`.
++- Feedback: localized success/error messages through `useToast` and `useTranslations('common')`.
++- Accessibility/test hook: localized `aria-label` and `data-testid="copy-to-clipboard"`.
++
++The code-block call supplies `sanitizedText`, so it copies the code only, not the language header or
++surrounding Markdown fence.
++
++### Message-level actions
++
++`ChatBox` also renders an action row for the last non-user message once `status !== 'streaming'`.
++That row can contain:
++
++- a `CopyToClipboardButton` for the entire `children.content`;
++- `DownloadConversationMessageButton`;
++- the regenerate button;
++- web-search source controls.
++
++This row is not code-block-specific and does not receive individual code strings or language
++identifiers.
++
++No per-code-block download, collapse/expand, or edit action exists. No existing Python/run action
++exists.
++
++## 10. Relevant AIS.chat UI Components
++
++The shared package is explicitly shadcn-based (`packages/ui/components.json`, style `new-york`, icon
++library `@phosphor-icons/react`). Relevant reusable pieces are:
++
++| Component or pattern                                             | File                                                           | Relevance to a future action                                                                                                                                                                    |
++| ---------------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| `Button`                                                         | `packages/ui/src/components/button.tsx`                        | Existing copy button already uses it. Supports `default`, `outline`, `secondary`, `ghost`, `toggle`, `destructive`, and `link`, plus text and icon sizes. This is the primary button primitive. |
++| `CopyToClipboardButton`                                          | `apps/chat-bot/src/components/common/clipboard-button.tsx`     | Exact precedent for an asynchronous icon action in the code header, including toast and accessible label behavior.                                                                              |
++| `Spinner`                                                        | `packages/ui/src/components/spinner.tsx`                       | Shared loading indicator using `Loader2Icon`, `role="status"`, and spin animation. Preferable for a new shared-style loading state.                                                             |
++| Local `Spinner` icon                                             | `apps/chat-bot/src/components/icons/spinner.tsx`               | Older app-local SVG spinner already used in several chat components. It has no built-in status label.                                                                                           |
++| `Tooltip`, `TooltipTrigger`, `TooltipContent`, `TooltipProvider` | `packages/ui/src/components/tooltip.tsx`                       | Accessible shared tooltip pattern for an icon-only run button.                                                                                                                                  |
++| App-local tooltip wrappers                                       | `apps/chat-bot/src/components/ui/tooltip.tsx`                  | A second tooltip implementation used by citations; the shared `@ui` version is the repository-wide design-system choice for new general UI.                                                     |
++| `Card` family                                                    | `packages/ui/src/components/card.tsx`                          | Possible future output/result container if the product design needs one. Not currently part of code blocks.                                                                                     |
++| `Collapsible` family                                             | `packages/ui/src/components/collapsible.tsx`                   | Possible future expandable output/details behavior. Not currently part of code blocks.                                                                                                          |
++| `AlertDialog` family                                             | `packages/ui/src/components/alert-dialog.tsx`                  | Confirmation/dialog pattern; there is no general shared `Alert` component in the current component list.                                                                                        |
++| `ErrorChatPlaceholder`                                           | `apps/chat-bot/src/components/chat/error-chat-placeholder.tsx` | Existing chat error presentation, but it is message-stream-level and not directly reusable as an inline code-result error without adaptation.                                                   |
++| `useToast` / `ToastProvider`                                     | `apps/chat-bot/src/components/common/toast.tsx`                | Existing transient success/error feedback pattern already used by copy.                                                                                                                         |
++
++`@phosphor-icons/react` is available in both the chat app and shared UI package, and exports
++`PlayIcon`/`PlayCircleIcon`; neither is currently used for code execution. Any future user-visible
++text and accessible labels must be added to every locale under `apps/chat-bot/messages/` (`ar`,
++`de`, `en`, `fr`, and `it`).
++
++## 11. Streaming Considerations
++
++Streaming materially affects when and how a fenced block is parsed:
++
++1. `useAisChat` appends each text delta to the current assistant `ChatMessage.content` using
++   `setMessages`.
++2. `toUIMessages(messages)` runs on render and creates the `UIMessage[]` passed to the component
++   tree.
++3. `MarkdownDisplay` reparses the complete accumulated string on every React render. It does not
++   receive chunks directly and does not maintain a Markdown AST between chunks.
++4. Partial Markdown can therefore temporarily produce a different tree. An opening fenced block
++   may render before its closing fence arrives; later chunks can alter the parsed block boundary.
++5. The code-block copy action is inside `MarkdownDisplay` and has no `status` prop, so it can appear
++   and be clicked during streaming as soon as the parser yields a labeled code block.
++6. The message-level copy/download/regenerate row is different: `ChatBox` suppresses it while
++   `status === 'streaming'`.
++7. `Chat` and `GenericSharedChat` define their loading animation condition as
++   `status === 'submitted'`; once the first text chunk creates the assistant message, the status is
++   `streaming` and the incrementally rendered content replaces the waiting state.
++8. Shared chats deliberately avoid saving messages to local storage while status is `streaming`.
++
++For a future run action, the product must decide whether it is disabled/hidden until status returns
++to `ready`. If so, status or an explicit `canRunCode` capability must be passed down from `ChatBox`;
++the current `MarkdownDisplay` API cannot make that decision.
++
++## 12. Existing Tests
++
++There is no unit/component test for `MarkdownDisplay`, `ChatBox`, the `code` renderer, language
++detection, Prism output, inline-versus-block behavior, or the per-code-block copy toolbar.
++
++Related but non-equivalent coverage exists:
++
++| Test                                                               | What it covers                                                                            | What it does not cover                                       |
++| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
++| `apps/chat-bot/e2e/tests/generic-chat/chat.test.ts`                | Copies a complete assistant response via `data-testid="copy-to-clipboard"`.               | Fenced blocks, code-only copy, language label, highlighting. |
++| `apps/chat-bot/e2e/tests/character/create-character-chat.test.ts`  | Uses the same copy test id in a shared character flow.                                    | Code-block rendering.                                        |
++| `apps/chat-bot/src/app/api/chat/chat-service.test.ts`              | Agent-loop text reaches the returned stream and the final assistant message is persisted. | Client state and Markdown rendering.                         |
++| `apps/chat-bot/src/utils/streaming.test.ts`                        | Native stream transport, cancellation, timeouts, and stream-event encoding/decoding.      | React rendering of partial Markdown.                         |
++| `apps/chat-bot/src/app/api/download-conversation/markdown.test.ts` | `markdown-it`-based DOCX code-block conversion, including a Python fence.                 | Browser `react-markdown`/Prism path.                         |
++| `packages/ai-core/src/chat/agent-loop.test.ts`                     | Agent-loop streaming/tool behavior.                                                       | Browser rendering.                                           |
++
++A later rendering change should add focused component coverage before relying on the existing E2E
++copy test, because the current repeated `copy-to-clipboard` test id would become ambiguous when a
++response contains a code block as well as the message-level copy button.
++
++## 13. Candidate Integration Points
++
++### `ChatBox`
++
++**Why it is plausible:** `ChatBox` knows the message role and stream status, so it can decide whether
++assistant-only actions are allowed and whether a response is complete.
++
++**Why it is not sufficient:** It sees one raw Markdown string and does not know the parsed block
++boundaries, code string, or fence language. Detecting and rewriting fences here would duplicate the
++Markdown parser and violate its current message-shell responsibility.
++
++**Best use:** Pass an explicit capability/status prop to `MarkdownDisplay` if execution must be
++assistant-only or unavailable during streaming.
++
++### `MarkdownDisplay`
++
++**Why it is plausible:** It owns the `react-markdown` configuration and all custom element
++renderers. It is the narrowest existing named component through which every visible chat code block
++passes.
++
++**Trade-off:** It is reused on non-chat-content surfaces and for user messages. A global conditional
++on `language === 'python'` would show the action there too unless its API is extended.
++
++**Best use:** Host the code-block integration while making availability explicit through props.
++
++### The custom `code` renderer inside `MarkdownDisplay`
++
++**Why it is the strongest candidate:** It already owns code-block presentation and the toolbar, and
++simultaneously has the exact code string and extracted language. A conditional action can leave the
++existing non-Python branch byte-for-byte/conceptually unchanged.
++
++**Trade-off:** It is currently an inline callback rather than a named, independently testable
++component. Adding asynchronous run state and output directly to the callback would make
++`MarkdownDisplay` large. A later implementation may extract this existing branch into a dedicated
++local `CodeBlock` component without changing where parsing/detection occurs.
++
++### A custom `pre` renderer
++
++**Why it is plausible:** Fenced/indented block code is structurally inside `pre`, which could provide
++a semantic block-level interception point.
++
++**Why it is weaker in this repository:** No custom `pre` renderer exists. It would have to inspect
++and unwrap its code child to recover data already available in the current `code` callback, and
++would split responsibility with the established code toolbar/highlighter branch.
++
++### `SyntaxHighlighter`
++
++**Why it is plausible:** It receives both `language` and the code text.
++
++**Why it is the wrong responsibility:** It is a third-party presentation component whose role is
++tokenization/highlighting. Action state, localization, execution, and result UI belong in an
++AIS.chat wrapper, not in the syntax-highlighting layer.
++
++### Higher assistant-message or message-list layers
++
++`Messages` and the assistant-specific conditions inside `ChatBox` are too high in the tree to know
++individual code blocks. The repository has no separate `AssistantMessage` component to extend.
++
++## 14. Recommended Integration Point for Python Code Blocks
++
++The concrete existing layer to extend is:
++
++```text
++File: apps/chat-bot/src/components/chat/markdown-display.tsx
++Component: MarkdownDisplay
++Exact point: components.code callback, highlighted-block branch (approximately lines 217-255)
++Toolbar: header around the language label and CopyToClipboardButton (approximately lines 234-239)
++```
++
++This is supported by the present architecture because:
++
++- it is where React Markdown has already identified the fenced code and exposed the language class;
++- it has the executable source as a plain string;
++- it already owns code-specific UI and an action header;
++- no raw-Markdown re-parsing is needed;
++- `language === 'python'` can select Python without affecting `javascript` and other languages;
++- inline code does not enter this branch because it lacks a matching language class.
++
++For maintainability, a later implementation should consider extracting the highlighted branch into
++a focused `CodeBlock` component and passing it `code`, `language`, and an explicit execution
++capability. That would be a refactoring of the current integration point, not a competing parser
++layer.
++
++If the action is intended only for LLM responses, `ChatBox` should pass a prop derived from
++`children.role === 'assistant'` (and potentially `status === 'ready'`) into `MarkdownDisplay`.
++`MarkdownDisplay` should then combine that capability with `language === 'python'`. This avoids
++showing execution UI in user Markdown, terms, initial content, or other consumers.
++
++## 15. Expected Future Data Flow
++
++Conceptually, and without choosing a runtime architecture yet:
++
++```text
++assistant ChatMessage.content
++  -> ChatBox knows role/status
++  -> MarkdownDisplay receives Markdown plus execution capability
++  -> react-markdown parses fenced code
++  -> code renderer receives:
++       className = "language-python"
++       children = "print(\"Hallo\")\n"
++  -> renderer derives:
++       language = "python"
++       code = "print(\"Hallo\")"
++  -> existing code-block header
++       [CopyToClipboardButton]
++       [future Python action only if capability && language === "python"]
++  -> future browser-side runner
++  -> future output/error/loading UI associated with this code block
++```
++
++For a JavaScript fence, `language` is `javascript`, so the future Python condition is false and the
++current label, copy action, and syntax highlighting remain the whole code-block UI.
++
++The eventual runner should consume `sanitizedText`, not the original whole assistant message or a
++regular-expression extraction from raw Markdown. The language identifier is available alongside
++that string in the same render branch.
++
++## 16. Files Likely Relevant for M3/M4
++
++No changes to these files are part of M1. They are listed as a hand-off for later work.
++
++### Primary rendering and capability flow
++
++- `apps/chat-bot/src/components/chat/markdown-display.tsx` — current code renderer and toolbar.
++- `apps/chat-bot/src/components/chat/chat-box.tsx` — role/status context if the action must be
++  assistant-only or disabled during streaming.
++- `apps/chat-bot/src/components/common/clipboard-button.tsx` — adjacent action and async-feedback
++  precedent.
++
++### Reusable UI and localization
++
++- `packages/ui/src/components/button.tsx`
++- `packages/ui/src/components/spinner.tsx`
++- `packages/ui/src/components/tooltip.tsx`
++- `packages/ui/src/components/card.tsx`
++- `packages/ui/src/components/collapsible.tsx`
++- `apps/chat-bot/src/components/common/toast.tsx`
++- `apps/chat-bot/messages/ar.json`
++- `apps/chat-bot/messages/de.json`
++- `apps/chat-bot/messages/en.json`
++- `apps/chat-bot/messages/fr.json`
++- `apps/chat-bot/messages/it.json`
++
++### Streaming/context and future tests
++
++- `apps/chat-bot/src/hooks/use-ais-chat.ts` — source of `ChatStatus` and incremental content.
++- `apps/chat-bot/src/types/chat.ts` — message/status types.
++- A new focused component test near `markdown-display.tsx` would be needed because none exists.
++- `apps/chat-bot/e2e/tests/generic-chat/chat.test.ts` is the likely E2E area for final behavior, but
++  its copy-button locator will need scoping if multiple copy buttons are visible.
++
++Any future runtime dependency belongs to a later work package and should be evaluated independently;
++M1 did not add or select one.
++
++## 17. Open Questions
++
++1. **Surface scope:** Should execution be available only in assistant responses, or in every
++   `MarkdownDisplay` consumer? The stated LLM flow suggests assistant-only, but the component is
++   currently global.
++2. **Streaming policy:** Should a run action remain hidden/disabled until `status === 'ready'`, or may
++   users execute a block before the response is complete?
++3. **Accepted identifiers:** Is only the exact fence identifier `python` valid, or should aliases
++   such as `py`, `python3`, or case variants be normalized? Current detection does no normalization.
++4. **Unlabeled fences:** They currently use the non-highlighted fallback and expose no language.
++   Should they remain ineligible even if their content looks like Python? The safest architectural
++   answer is yes; content sniffing would introduce ambiguity.
++5. **Result ownership:** Should output live inside each code block, below the message, or in another
++   panel? This determines where per-block state should live after a `CodeBlock` extraction.
++6. **Stable block identity:** Streaming reparses Markdown and there is no persistent code-block ID.
++   A later design must decide how execution state survives rerenders and how multiple blocks in one
++   response are keyed.
++7. **Existing DOM structure:** The default React Markdown `pre` remains outside a custom renderer
++   that itself contains a `SyntaxHighlighter` `pre`. A future extraction is an opportunity to verify
++   and, if desired, normalize that structure without changing visual behavior unintentionally.
++8. **Runtime/security constraints:** Package loading, worker isolation, cancellation, output limits,
++   supported Python packages, persistence, and browser compatibility are deliberately outside M1
++   and remain decisions for later milestones.

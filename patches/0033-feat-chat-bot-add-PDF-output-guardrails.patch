@@ -1,0 +1,792 @@
+From 14ae7cf176fe1764ad2f8728325a047c5d3bbbda Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Mon, 28 Sep 2026 00:47:37 +0200
+Subject: feat(chat-bot): add PDF output guardrails
+
+
+diff --git a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+index 68b0535114633903871d80ac6543793fcc031b86..8089451c0f277166cd1d52b84f86a6b583b9fdde 100644
+--- a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+@@ -664,4 +664,95 @@ plt.close(fig2)
+     expect(result.pdfs![0]!.mimeType).toBe('application/pdf');
+     expect(result.pdfs![0]!.data.length).toBeGreaterThan(0);
+   });
++
++  it('Real Runtime Test 9: cleans up nested subdirectories, files, and symlinks without deleting outside files', async () => {
++    const outsideTarget = '/tmp/ais_outside_target_file.txt';
++    try {
++      pyodide.FS.writeFile(outsideTarget, 'do not delete me');
++
++      const code = `
++import os
++os.makedirs("nested/subfolder/deeper", exist_ok=True)
++with open("nested/subfolder/deeper/nested_data.txt", "w") as f:
++    f.write("inner data")
++os.symlink("${outsideTarget}", "symlink_to_outside")
++print("Nested structure created")
++`;
++      const result = await executePython(pyodide, code);
++      expect(result.status).toBe('success');
++      expect(result.stdout).toBe('Nested structure created');
++      expect(result.pdfs).toEqual([]);
++
++      // Verify the outside target file still exists
++      expect(pyodide.FS.analyzePath(outsideTarget).exists).toBe(true);
++      expect(new TextDecoder().decode(pyodide.FS.readFile(outsideTarget))).toBe('do not delete me');
++    } finally {
++      if (pyodide.FS.analyzePath(outsideTarget).exists) {
++        pyodide.FS.unlink(outsideTarget);
++      }
++    }
++  });
++
++  it('Real Runtime Test 10: ignores PDFs placed inside subdirectories (direct run-directory entries only)', async () => {
++    const code = `
++import os
++import matplotlib.pyplot as plt
++
++os.makedirs("subfolder", exist_ok=True)
++fig, ax = plt.subplots()
++ax.plot([0, 1], [0, 1])
++fig.savefig("subfolder/sub.pdf", format="pdf")
++plt.close(fig)
++`;
++    const result = await executePython(pyodide, code);
++    expect(result.status).toBe('success');
++    expect(result.pdfs).toEqual([]);
++  });
++
++  it('Real Runtime Test 11: enforces PDF count limit and atomically rejects 4 PDF candidates', async () => {
++    const code = `
++valid_pdf = b"%PDF-1.4\\n1 0 obj\\n<<>>\\nendobj\\n%%EOF\\n"
++for i in range(4):
++    with open(f"doc_{i + 1}.pdf", "wb") as f:
++        f.write(valid_pdf)
++`;
++    const result = await executePython(pyodide, code);
++
++    expect(result.status).toBe('error');
++    expect(result.pdfs).toEqual([]);
++    if (result.status === 'error') {
++      expect(result.error.kind).toBe('runtime');
++      if (result.error.kind === 'runtime') {
++        expect(result.error.message).toBe(
++          'PDF output limit exceeded: maximum 3 PDF files per execution.',
++        );
++      }
++    }
++  });
++
++  it('Real Runtime Test 12: ignores symlink pointing to valid PDF outside run directory', async () => {
++    const outsidePdf = '/tmp/ais_outside_valid_target.pdf';
++    try {
++      const validPdf = '%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n';
++      pyodide.FS.writeFile(outsidePdf, validPdf);
++
++      const code = `
++import os
++os.symlink("${outsidePdf}", "symlink_leak.pdf")
++print("symlink created")
++`;
++      const result = await executePython(pyodide, code);
++      expect(result.status).toBe('success');
++      expect(result.stdout).toBe('symlink created');
++      expect(result.pdfs).toEqual([]);
++
++      // Verify the outside target file still exists untouched
++      expect(pyodide.FS.analyzePath(outsidePdf).exists).toBe(true);
++      expect(new TextDecoder().decode(pyodide.FS.readFile(outsidePdf))).toBe(validPdf);
++    } finally {
++      if (pyodide.FS.analyzePath(outsidePdf).exists) {
++        pyodide.FS.unlink(outsidePdf);
++      }
++    }
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 76612e55027d0740dc1e4cebb2c57ab0510ff6f8..661e03ca82967c3e335ecd9993af6ca22d1a4b13 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -9,6 +9,9 @@ import {
+   executePython,
+   extractPngDimensions,
+   isValidPdfBytes,
++  MAX_PDF_FILES,
++  MAX_SINGLE_PDF_BYTES,
++  MAX_TOTAL_PDF_BYTES,
+   resetMatplotlibConfigured,
+   resetMatplotlibState,
+   resetWarningBridgeConfigured,
+@@ -37,6 +40,8 @@ type FakeExecution = (context: {
+   mkdirRunDir: (subdir: string) => void;
+   symlinkRunDir: (target: string, linkSubpath: string) => void;
+   getRunDir: () => string | undefined;
++  setFileSize: (filename: string, size: number) => void;
++  setGlobalFileSize: (path: string, size: number) => void;
+ }) => Promise<void> | void;
+ 
+ function createRuntime(
+@@ -62,6 +67,7 @@ function createRuntime(
+   const pendingWarnings = options.mockWarnings ? [...options.mockWarnings] : [];
+   const currentWarnings: PythonWarning[] = [];
+   const mockFilesMap = new Map<string, Uint8Array>();
++  const mockFileSizesMap = new Map<string, number>();
+   const mockSymlinksMap = new Map<string, string>();
+   const mockDirsSet = new Set<string>(['/home/pyodide', '/tmp']);
+   let activeRunDir: string | undefined;
+@@ -87,6 +93,7 @@ function createRuntime(
+         throw options.unlinkError;
+       }
+       mockFilesMap.delete(file);
++      mockFileSizesMap.delete(file);
+       mockSymlinksMap.delete(file);
+     }),
+     symlink: vi.fn((target: string, linkPath: string) => {
+@@ -103,8 +110,11 @@ function createRuntime(
+       if (mockSymlinksMap.has(path)) {
+         resolved = mockSymlinksMap.get(path)!;
+       }
+-      if (mockDirsSet.has(resolved)) return { mode: 0o040777 };
+-      if (mockFilesMap.has(resolved)) return { mode: 0o100644 };
++      if (mockDirsSet.has(resolved)) return { mode: 0o040777, size: 4096 };
++      if (mockFilesMap.has(resolved) || mockFileSizesMap.has(resolved)) {
++        const size = mockFileSizesMap.get(resolved) ?? mockFilesMap.get(resolved)?.length ?? 0;
++        return { mode: 0o100644, size };
++      }
+       throw new Error(`ENOENT: ${path}`);
+     }),
+     readdir: vi.fn((dir: string) => {
+@@ -139,7 +149,11 @@ function createRuntime(
+       exists: mockDirsSet.has(path) || mockFilesMap.has(path) || mockSymlinksMap.has(path),
+     })),
+     readFile: vi.fn((path: string) => {
+-      const file = mockFilesMap.get(path);
++      let resolved = path;
++      if (mockSymlinksMap.has(path)) {
++        resolved = mockSymlinksMap.get(path)!;
++      }
++      const file = mockFilesMap.get(resolved);
+       if (!file) throw new Error(`ENOENT: ${path}`);
+       return file;
+     }),
+@@ -301,6 +315,14 @@ function createRuntime(
+           }
+         },
+         getRunDir: () => activeRunDir,
++        setFileSize: (filename: string, size: number) => {
++          if (activeRunDir) {
++            mockFileSizesMap.set(`${activeRunDir}/${filename}`, size);
++          }
++        },
++        setGlobalFileSize: (path: string, size: number) => {
++          mockFileSizesMap.set(path, size);
++        },
+       });
+     }),
+   };
+@@ -308,6 +330,11 @@ function createRuntime(
+   return runtime as unknown as PyodideInterface;
+ }
+ 
++const validPdfBytes = Buffer.concat([
++  Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n'),
++  Buffer.from('%%EOF\n'),
++]);
++
+ describe('executePython', () => {
+   beforeEach(() => {
+     resetMatplotlibConfigured();
+@@ -1458,11 +1485,6 @@ describe('executePython', () => {
+   });
+ 
+   describe('PDF collection and run lifecycle in executePython', () => {
+-    const validPdfBytes = Buffer.concat([
+-      Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n'),
+-      Buffer.from('%%EOF\n'),
+-    ]);
+-
+     it('Scenario A: returns pdfs: [] when no PDF is written', async () => {
+       const runtime = createRuntime(({ writeStdout }) => writeStdout('hello'));
+       const result = await executePython(runtime, 'print("hello")');
+@@ -1666,4 +1688,366 @@ describe('executePython', () => {
+       }
+     });
+   });
++
++  describe('PDF resource guardrails and limit enforcement (M15C-2)', () => {
++    it('defines explicit product policy limits for PDF files and bytes', () => {
++      expect(MAX_PDF_FILES).toBe(3);
++      expect(MAX_SINGLE_PDF_BYTES).toBe(10 * 1024 * 1024);
++      expect(MAX_TOTAL_PDF_BYTES).toBe(20 * 1024 * 1024);
++    });
++
++    it('Requirement A: zero PDF candidates succeeds with empty pdfs array', async () => {
++      const runtime = createRuntime(() => undefined);
++      const result = await executePython(runtime, 'x = 1');
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toEqual([]);
++    });
++
++    it('Requirement B: one PDF candidate within limits succeeds', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('report.pdf', validPdfBytes);
++      });
++      const result = await executePython(runtime, 'write single');
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(1);
++      expect(result.pdfs![0]!.filename).toBe('report.pdf');
++    });
++
++    it('Requirement C: exactly 3 PDF candidates are accepted by the count guardrail', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('doc1.pdf', validPdfBytes);
++        writeRunFile('doc2.pdf', validPdfBytes);
++        writeRunFile('doc3.pdf', validPdfBytes);
++      });
++      const result = await executePython(runtime, 'write three');
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(3);
++      expect(result.pdfs!.map((p) => p.filename)).toEqual(['doc1.pdf', 'doc2.pdf', 'doc3.pdf']);
++    });
++
++    it('Requirement D: 4 candidates trigger count guardrail runtime error and pdfs [] without reading', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('doc1.pdf', validPdfBytes);
++        writeRunFile('doc2.pdf', validPdfBytes);
++        writeRunFile('doc3.pdf', validPdfBytes);
++        writeRunFile('doc4.pdf', validPdfBytes);
++      });
++      const result = await executePython(runtime, 'write four');
++      expect(result.status).toBe('error');
++      expect(result.pdfs).toEqual([]);
++      if (result.status === 'error') {
++        expect(result.error.kind).toBe('runtime');
++        if (result.error.kind === 'runtime') {
++          expect(result.error.message).toBe(
++            'PDF output limit exceeded: maximum 3 PDF files per execution.',
++          );
++        }
++      }
++      expect(runtime.FS.readFile).not.toHaveBeenCalled();
++    });
++
++    it('Requirement E: single PDF candidate of exactly 10 MiB is accepted by size budget', async () => {
++      const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
++        writeRunFile('exact10mb.pdf', validPdfBytes);
++        setFileSize('exact10mb.pdf', MAX_SINGLE_PDF_BYTES);
++      });
++      const result = await executePython(runtime, 'write 10mb');
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(1);
++      expect(result.pdfs![0]!.filename).toBe('exact10mb.pdf');
++      expect(runtime.FS.readFile).toHaveBeenCalledOnce();
++    });
++
++    it('Requirement F: single PDF candidate of 10 MiB + 1 byte triggers runtime error and pdfs [] without reading', async () => {
++      const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
++        writeRunFile('large.pdf', validPdfBytes);
++        setFileSize('large.pdf', MAX_SINGLE_PDF_BYTES + 1);
++      });
++      const result = await executePython(runtime, 'write large');
++      expect(result.status).toBe('error');
++      expect(result.pdfs).toEqual([]);
++      if (result.status === 'error') {
++        expect(result.error.kind).toBe('runtime');
++        if (result.error.kind === 'runtime') {
++          expect(result.error.message).toBe(
++            'PDF output limit exceeded: "large.pdf" is larger than 10 MiB.',
++          );
++        }
++      }
++      expect(runtime.FS.readFile).not.toHaveBeenCalled();
++    });
++
++    it('Requirement G: combined size of exactly 20 MiB is accepted by total budget', async () => {
++      const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
++        writeRunFile('part1.pdf', validPdfBytes);
++        setFileSize('part1.pdf', 10 * 1024 * 1024);
++        writeRunFile('part2.pdf', validPdfBytes);
++        setFileSize('part2.pdf', 10 * 1024 * 1024);
++      });
++      const result = await executePython(runtime, 'write two 10mb');
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(2);
++      expect(runtime.FS.readFile).toHaveBeenCalledTimes(2);
++    });
++
++    it('Requirement H: combined size of 20 MiB + 1 byte triggers total limit runtime error and pdfs [] without reading', async () => {
++      const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
++        writeRunFile('part1.pdf', validPdfBytes);
++        setFileSize('part1.pdf', 10 * 1024 * 1024);
++        writeRunFile('part2.pdf', validPdfBytes);
++        setFileSize('part2.pdf', 10 * 1024 * 1024);
++        writeRunFile('part3.pdf', validPdfBytes);
++        setFileSize('part3.pdf', 1);
++      });
++      const result = await executePython(runtime, 'write total exceeded');
++      expect(result.status).toBe('error');
++      expect(result.pdfs).toEqual([]);
++      if (result.status === 'error') {
++        expect(result.error.kind).toBe('runtime');
++        if (result.error.kind === 'runtime') {
++          expect(result.error.message).toBe(
++            'PDF output limit exceeded: total PDF output is larger than 20 MiB.',
++          );
++        }
++      }
++      expect(runtime.FS.readFile).not.toHaveBeenCalled();
++    });
++
++    it('Requirement I: candidates individually below 10 MiB but combined above 20 MiB trigger total limit without reading', async () => {
++      const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
++        const sevenMiB = 7 * 1024 * 1024;
++        writeRunFile('docA.pdf', validPdfBytes);
++        setFileSize('docA.pdf', sevenMiB);
++        writeRunFile('docB.pdf', validPdfBytes);
++        setFileSize('docB.pdf', sevenMiB);
++        writeRunFile('docC.pdf', validPdfBytes);
++        setFileSize('docC.pdf', sevenMiB);
++      });
++      const result = await executePython(runtime, 'write 3x7mb');
++      expect(result.status).toBe('error');
++      expect(result.pdfs).toEqual([]);
++      if (result.status === 'error') {
++        expect(result.error.kind).toBe('runtime');
++        if (result.error.kind === 'runtime') {
++          expect(result.error.message).toBe(
++            'PDF output limit exceeded: total PDF output is larger than 20 MiB.',
++          );
++        }
++      }
++      expect(runtime.FS.readFile).not.toHaveBeenCalled();
++    });
++
++    it('Requirement J: non-PDF files do not count toward count or size limits', async () => {
++      const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
++        writeRunFile('doc1.pdf', validPdfBytes);
++        writeRunFile('doc2.pdf', validPdfBytes);
++        writeRunFile('doc3.pdf', validPdfBytes);
++        writeRunFile('huge.csv', 'data,data,data');
++        setFileSize('huge.csv', 100 * 1024 * 1024);
++      });
++      const result = await executePython(runtime, '3 pdfs plus large csv');
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(3);
++    });
++
++    it('Requirement K: directories do not count toward count or size limits even if named with .pdf', async () => {
++      const runtime = createRuntime(({ writeRunFile, mkdirRunDir }) => {
++        writeRunFile('doc1.pdf', validPdfBytes);
++        writeRunFile('doc2.pdf', validPdfBytes);
++        writeRunFile('doc3.pdf', validPdfBytes);
++        mkdirRunDir('fake_dir.pdf');
++      });
++      const result = await executePython(runtime, '3 pdfs plus folder.pdf');
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(3);
++    });
++
++    it('Requirement L: nested PDFs do not count toward direct limits', async () => {
++      const runtime = createRuntime(({ writeRunFile, mkdirRunDir }) => {
++        writeRunFile('doc1.pdf', validPdfBytes);
++        writeRunFile('doc2.pdf', validPdfBytes);
++        writeRunFile('doc3.pdf', validPdfBytes);
++        mkdirRunDir('nested');
++        writeRunFile('nested/fourth.pdf', validPdfBytes);
++      });
++      const result = await executePython(runtime, '3 direct plus 1 nested');
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(3);
++    });
++
++    it('Requirement M: malformed .pdf candidate DOES count toward resource budget before byte validation', async () => {
++      const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
++        writeRunFile('corrupted.pdf', 'NOT_VALID_PDF_BYTES');
++        setFileSize('corrupted.pdf', 15 * 1024 * 1024);
++      });
++      const result = await executePython(runtime, 'write oversized malformed pdf');
++      expect(result.status).toBe('error');
++      expect(result.pdfs).toEqual([]);
++      if (result.status === 'error') {
++        expect(result.error.kind).toBe('runtime');
++        if (result.error.kind === 'runtime') {
++          expect(result.error.message).toBe(
++            'PDF output limit exceeded: "corrupted.pdf" is larger than 10 MiB.',
++          );
++        }
++      }
++      expect(runtime.FS.readFile).not.toHaveBeenCalled();
++    });
++
++    it('Requirement N: guardrail violation still performs full run directory cleanup', async () => {
++      let createdDir = '';
++      const runtime = createRuntime(({ writeRunFile, getRunDir }) => {
++        createdDir = getRunDir() ?? '';
++        writeRunFile('doc1.pdf', validPdfBytes);
++        writeRunFile('doc2.pdf', validPdfBytes);
++        writeRunFile('doc3.pdf', validPdfBytes);
++        writeRunFile('doc4.pdf', validPdfBytes);
++      });
++      const result = await executePython(runtime, '4 pdfs cleanup check');
++      expect(result.status).toBe('error');
++      expect(runtime.FS.rmdir).toHaveBeenCalledWith(createdDir);
++      expect(runtime.FS.unlink).toHaveBeenCalledWith(`${createdDir}/doc1.pdf`);
++      expect(runtime.FS.unlink).toHaveBeenCalledWith(`${createdDir}/doc2.pdf`);
++      expect(runtime.FS.unlink).toHaveBeenCalledWith(`${createdDir}/doc3.pdf`);
++      expect(runtime.FS.unlink).toHaveBeenCalledWith(`${createdDir}/doc4.pdf`);
++    });
++
++    it('Requirement O: when guardrail limit is violated and cleanup also fails, guardrail error remains primary', async () => {
++      const cleanupError = new Error('Disk unmount failure');
++      const runtime = createRuntime(
++        ({ writeRunFile }) => {
++          writeRunFile('doc1.pdf', validPdfBytes);
++          writeRunFile('doc2.pdf', validPdfBytes);
++          writeRunFile('doc3.pdf', validPdfBytes);
++          writeRunFile('doc4.pdf', validPdfBytes);
++        },
++        '',
++        { rmdirError: cleanupError },
++      );
++      const result = await executePython(runtime, 'guardrail error plus cleanup error');
++      expect(result.status).toBe('error');
++      expect(result.pdfs).toEqual([]);
++      if (result.status === 'error') {
++        expect(result.error.kind).toBe('runtime');
++        if (result.error.kind === 'runtime') {
++          expect(result.error.message).toBe(
++            'PDF output limit exceeded: maximum 3 PDF files per execution.',
++          );
++        }
++      }
++    });
++
++    it('Requirement P: FS.readFile is not called for candidates rejected by count, single-size, or total-size limits', async () => {
++      // 1) count rejected:
++      const runtimeCount = createRuntime(({ writeRunFile }) => {
++        for (let i = 1; i <= 4; i++) writeRunFile(`f${i}.pdf`, validPdfBytes);
++      });
++      await executePython(runtimeCount, 'count check');
++      expect(runtimeCount.FS.readFile).not.toHaveBeenCalled();
++
++      // 2) single size rejected:
++      const runtimeSingle = createRuntime(({ writeRunFile, setFileSize }) => {
++        writeRunFile('oversized.pdf', validPdfBytes);
++        setFileSize('oversized.pdf', 11 * 1024 * 1024);
++      });
++      await executePython(runtimeSingle, 'single size check');
++      expect(runtimeSingle.FS.readFile).not.toHaveBeenCalled();
++
++      // 3) total size rejected:
++      const runtimeTotal = createRuntime(({ writeRunFile, setFileSize }) => {
++        writeRunFile('a.pdf', validPdfBytes);
++        setFileSize('a.pdf', 10 * 1024 * 1024);
++        writeRunFile('b.pdf', validPdfBytes);
++        setFileSize('b.pdf', 10 * 1024 * 1024);
++        writeRunFile('c.pdf', validPdfBytes);
++        setFileSize('c.pdf', 1 * 1024 * 1024);
++      });
++      await executePython(runtimeTotal, 'total size check');
++      expect(runtimeTotal.FS.readFile).not.toHaveBeenCalled();
++    });
++  });
++
++  describe('Symlink publication-boundary hardening', () => {
++    it('Requirement A: ignores PDF symlink pointing to valid PDF outside run directory', async () => {
++      const runtime = createRuntime(({ writeGlobalFile, symlinkRunDir }) => {
++        writeGlobalFile('/tmp/outside_valid.pdf', validPdfBytes);
++        symlinkRunDir('/tmp/outside_valid.pdf', 'leak.pdf');
++      });
++
++      const result = await executePython(runtime, 'symlink outside test');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toEqual([]);
++      expect(runtime.FS.unlink).not.toHaveBeenCalledWith('/tmp/outside_valid.pdf');
++      expect(runtime.FS.readFile).not.toHaveBeenCalledWith(expect.stringContaining('leak.pdf'));
++    });
++
++    it('Requirement B: PDF symlinks do not count toward candidate-count limit', async () => {
++      const runtime = createRuntime(({ writeRunFile, writeGlobalFile, symlinkRunDir }) => {
++        writeGlobalFile('/tmp/outside_dummy.pdf', validPdfBytes);
++        writeRunFile('real1.pdf', validPdfBytes);
++        writeRunFile('real2.pdf', validPdfBytes);
++        writeRunFile('real3.pdf', validPdfBytes);
++        symlinkRunDir('/tmp/outside_dummy.pdf', 'link1.pdf');
++        symlinkRunDir('/tmp/outside_dummy.pdf', 'link2.pdf');
++        symlinkRunDir('/tmp/outside_dummy.pdf', 'link3.pdf');
++      });
++
++      const result = await executePython(runtime, '3 real plus 3 symlinks');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(3);
++      expect(result.pdfs!.map((p) => p.filename)).toEqual(['real1.pdf', 'real2.pdf', 'real3.pdf']);
++    });
++
++    it('Requirement C: oversized symlink target does not count toward single-file or total byte limits', async () => {
++      const runtime = createRuntime(
++        ({ writeGlobalFile, setGlobalFileSize, writeRunFile, symlinkRunDir }) => {
++          writeGlobalFile('/tmp/huge_outside.pdf', 'oversized payload');
++          setGlobalFileSize('/tmp/huge_outside.pdf', 50 * 1024 * 1024);
++          writeRunFile('normal.pdf', validPdfBytes);
++          symlinkRunDir('/tmp/huge_outside.pdf', 'huge_link.pdf');
++        },
++      );
++
++      const result = await executePython(runtime, 'symlink to 50mb outside file');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(1);
++      expect(result.pdfs![0]!.filename).toBe('normal.pdf');
++      expect(runtime.FS.readFile).not.toHaveBeenCalledWith(
++        expect.stringContaining('huge_link.pdf'),
++      );
++    });
++
++    it('Requirement D: FS.readFile is never called on any symlink path', async () => {
++      const runtime = createRuntime(({ writeGlobalFile, symlinkRunDir }) => {
++        writeGlobalFile('/tmp/target_only.pdf', validPdfBytes);
++        symlinkRunDir('/tmp/target_only.pdf', 'symlink_only.pdf');
++      });
++
++      const result = await executePython(runtime, 'readFile check on symlink');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toEqual([]);
++      expect(runtime.FS.readFile).not.toHaveBeenCalledWith(
++        expect.stringContaining('symlink_only.pdf'),
++      );
++      expect(runtime.FS.readFile).not.toHaveBeenCalledWith('/tmp/target_only.pdf');
++    });
++
++    it('Requirement E: discovery uses FS.lstat exclusively and never calls FS.stat', async () => {
++      const runtime = createRuntime(({ writeGlobalFile, symlinkRunDir }) => {
++        writeGlobalFile('/tmp/outside_valid.pdf', validPdfBytes);
++        symlinkRunDir('/tmp/outside_valid.pdf', 'leak.pdf');
++      });
++
++      const result = await executePython(runtime, 'lstat exclusively check');
++
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toEqual([]);
++      expect(runtime.FS.lstat).toHaveBeenCalledWith(expect.stringContaining('leak.pdf'));
++      expect(runtime.FS.stat).not.toHaveBeenCalled();
++    });
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index a1d16404db72dd02efd6c88667a62cf7bc6c9f0d..a1b6aeb2d241ae0d9605e2d7f298819804815b9e 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -1,4 +1,4 @@
+-import type { PyodideInterface } from 'pyodide';
++simport type { PyodideInterface } from 'pyodide';
+ import type { PyProxy } from 'pyodide/ffi';
+ import pyodidePackage from 'pyodide/package.json';
+ import {
+@@ -368,40 +368,125 @@ export function isValidPdfBytes(data: Uint8Array): boolean {
+   return false;
+ }
+ 
++export const MAX_PDF_FILES = 3;
++export const MAX_SINGLE_PDF_BYTES = 10 * 1024 * 1024;
++export const MAX_TOTAL_PDF_BYTES = 20 * 1024 * 1024;
++
++type PdfCandidate = {
++  entry: string;
++  fullPath: string;
++  sanitizedFilename: string;
++  size: number;
++};
++
+ function collectDiscoveredPdfs(runtime: PyodideInterface, runDir: string): PythonPdf[] {
+-  try {
+-    if (!runtime.FS) {
+-      return [];
++  if (!runtime.FS) {
++    return [];
++  }
++  const rawEntries = runtime.FS.readdir(runDir).filter(
++    (entry: string) => entry !== '.' && entry !== '..',
++  );
++  rawEntries.sort();
++
++  const candidates: PdfCandidate[] = [];
++  for (const entry of rawEntries) {
++    if (!entry.toLowerCase().endsWith('.pdf')) {
++      continue;
+     }
+-    const rawEntries = runtime.FS.readdir(runDir).filter(
+-      (entry: string) => entry !== '.' && entry !== '..',
+-    );
+-    rawEntries.sort();
+-
+-    const pdfs: PythonPdf[] = [];
+-    for (const entry of rawEntries) {
+-      if (!entry.toLowerCase().endsWith('.pdf')) {
++    const fullPath = `${runDir}/${entry}`;
++    try {
++      const stat = runtime.FS.lstat(fullPath);
++      if (runtime.FS.isLink(stat.mode)) {
+         continue;
+       }
+-      const fullPath = `${runDir}/${entry}`;
+-      const stat = runtime.FS.stat(fullPath);
+       if (!runtime.FS.isFile(stat.mode)) {
+         continue;
+       }
+-      const data = runtime.FS.readFile(fullPath) as Uint8Array<ArrayBuffer>;
++      candidates.push({
++        entry,
++        fullPath,
++        sanitizedFilename: sanitizePdfFilename(entry),
++        size: typeof stat.size === 'number' ? stat.size : 0,
++      });
++    } catch {
++      continue;
++    }
++  }
++
++  if (candidates.length > MAX_PDF_FILES) {
++    throw new Error(`PDF output limit exceeded: maximum ${MAX_PDF_FILES} PDF files per execution.`);
++  }
++
++  let totalBytes = 0;
++  for (const candidate of candidates) {
++    if (candidate.size > MAX_SINGLE_PDF_BYTES) {
++      throw new Error(
++        `PDF output limit exceeded: "${candidate.sanitizedFilename}" is larger than 10 MiB.`,
++      );
++    }
++    totalBytes += candidate.size;
++  }
++
++  if (totalBytes > MAX_TOTAL_PDF_BYTES) {
++    throw new Error('PDF output limit exceeded: total PDF output is larger than 20 MiB.');
++  }
++
++  const pdfs: PythonPdf[] = [];
++  for (const candidate of candidates) {
++    try {
++      const data = runtime.FS.readFile(candidate.fullPath) as Uint8Array<ArrayBuffer>;
+       if (!isValidPdfBytes(data)) {
+         continue;
+       }
+       pdfs.push({
+-        filename: sanitizePdfFilename(entry),
++        filename: candidate.sanitizedFilename,
+         mimeType: 'application/pdf',
+         data,
+       });
++    } catch {
++      continue;
+     }
+-    return pdfs;
+-  } catch {
+-    return [];
+   }
++  return pdfs;
++}
++
++export function removeRunDirectoryRecursive(runtime: PyodideInterface, dirPath: string): void {
++  if (!runtime.FS) {
++    return;
++  }
++  if (typeof runtime.FS.analyzePath === 'function') {
++    const analysis = runtime.FS.analyzePath(dirPath);
++    if (!analysis.exists) {
++      return;
++    }
++  }
++
++  const entries = runtime.FS.readdir(dirPath).filter(
++    (name: string) => name !== '.' && name !== '..',
++  );
++
++  for (const entry of entries) {
++    const entryPath = `${dirPath}/${entry}`;
++    try {
++      const stat = runtime.FS.lstat(entryPath);
++      const isLink = runtime.FS.isLink(stat.mode);
++      const isDir = runtime.FS.isDir(stat.mode);
++
++      if (isDir && !isLink) {
++        removeRunDirectoryRecursive(runtime, entryPath);
++      } else {
++        runtime.FS.unlink(entryPath);
++      }
++    } catch {
++      try {
++        runtime.FS.unlink(entryPath);
++      } catch {
++        // Ignore individual deletion errors so remaining entries can be attempted
++      }
++    }
++  }
++
++  runtime.FS.rmdir(dirPath);
+ }
+ 
+ export type ExecutePythonOptions = {
+@@ -542,41 +627,20 @@ export async function executePython(
+ 
+       if (isRunDirCreated && runtime.FS) {
+         try {
+-          const entries = runtime.FS.readdir(runDir).filter(
+-            (name: string) => name !== '.' && name !== '..',
+-          );
+-          for (const entry of entries) {
+-            const entryPath = `${runDir}/${entry}`;
+-            try {
+-              const stat = runtime.FS.stat(entryPath);
+-              if (runtime.FS.isDir(stat.mode)) {
+-                runtime.FS.rmdir(entryPath);
+-              } else {
+-                runtime.FS.unlink(entryPath);
+-              }
+-            } catch {
+-              // ignore individual deletion errors to attempt deleting remaining entries
+-            }
+-          }
+-          runtime.FS.rmdir(runDir);
++          removeRunDirectoryRecursive(runtime, runDir);
+         } catch (error) {
+           executionError ??= error;
+         }
+       }
+     }
+ 
+-    const capturedOutput = {
+-      stdout: stdout.join('\n'),
+-      stderr: stderr.join('\n'),
+-      warnings,
+-      plots,
+-      pdfs,
+-    };
+-
+     if (executionError !== undefined) {
+       return {
+         status: 'error' as const,
+-        ...capturedOutput,
++        stdout: stdout.join('\n'),
++        stderr: stderr.join('\n'),
++        warnings,
++        plots,
+         pdfs: [],
+         error: normalizeExecutionError(runtime, executionError),
+       };
+@@ -584,7 +648,11 @@ export async function executePython(
+ 
+     return {
+       status: 'success' as const,
+-      ...capturedOutput,
++      stdout: stdout.join('\n'),
++      stderr: stderr.join('\n'),
++      warnings,
++      plots,
++      pdfs,
+     };
+   });
+ 

@@ -1,0 +1,408 @@
+From 551d6c855d71afa8cdf722982507524c00a1dffc Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 7 Oct 2026 01:11:50 +0200
+Subject: fix(python-runner): report PDF download failures
+
+
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index b5b08106db3e80eb2fc81e1f0755bc4bc895bee7..6eee9b4cef90cda5508400b52d80b44ea475181c 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -53,6 +53,7 @@
+     }
+   },
+   "python-code-block": {
++    "pdf-download-error": "تعذّر بدء تنزيل ملف PDF. يُرجى المحاولة مرة أخرى.",
+     "artifact-diagnostics": {
+       "png-count-limit": "تم تجاوز حد مخرجات PNG: بحد أقصى {limit} مخططات لكل تنفيذ.",
+       "png-pixel-limit": "تم تجاوز حد مخرجات PNG: بحد أقصى {limit} بكسل لكل مخطط.",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 9fde755af7255c609b3a4725ac384a598d71152e..a8030be191676fb0c60df5d7838da635bc60d658 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -861,6 +861,7 @@
+     }
+   },
+   "python-code-block": {
++    "pdf-download-error": "Der PDF-Download konnte nicht gestartet werden. Bitte versuche es erneut.",
+     "artifact-diagnostics": {
+       "png-count-limit": "PNG-Ausgabelimit überschritten: maximal {limit} Diagramme pro Ausführung.",
+       "png-pixel-limit": "PNG-Ausgabelimit überschritten: maximal {limit} Pixel pro Diagramm.",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index 390c6efb93d24884e80224867e61ac2ee9860192..8f354b239c8bdfa4e31643a0f174d9d6b4ae60f2 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -53,6 +53,7 @@
+     }
+   },
+   "python-code-block": {
++    "pdf-download-error": "The PDF download could not be started. Please try again.",
+     "artifact-diagnostics": {
+       "png-count-limit": "PNG output limit exceeded: maximum {limit} plots per execution.",
+       "png-pixel-limit": "PNG output limit exceeded: maximum {limit} pixels per plot.",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index 5e8f42f587e48782833816416f3fbe0810bbbef6..caa3528edb03318ef0c15d2e85d133c38b53aa95 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -53,6 +53,7 @@
+     }
+   },
+   "python-code-block": {
++    "pdf-download-error": "Le téléchargement du PDF n’a pas pu démarrer. Veuillez réessayer.",
+     "artifact-diagnostics": {
+       "png-count-limit": "Limite de sortie PNG dépassée : au maximum {limit} graphiques par exécution.",
+       "png-pixel-limit": "Limite de sortie PNG dépassée : au maximum {limit} pixels par graphique.",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index 2c6f3bd20b34f2c0bef36a3c74d40f2be0863efb..1d13adc9b364b1e8a25940a07bdc330e4fff41b4 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -53,6 +53,7 @@
+     }
+   },
+   "python-code-block": {
++    "pdf-download-error": "Non è stato possibile avviare il download del PDF. Riprova.",
+     "artifact-diagnostics": {
+       "png-count-limit": "Limite di output PNG superato: massimo {limit} grafici per esecuzione.",
+       "png-pixel-limit": "Limite di output PNG superato: massimo {limit} pixel per grafico.",
+diff --git a/apps/chat-bot/src/components/chat/code-block-pdf-download.test.ts b/apps/chat-bot/src/components/chat/code-block-pdf-download.test.ts
+index 662ab382778a345164b3a8a8715cbe4f0000fa84..ec4539116b6982aa473b4b768dc827a34b42b1f5 100644
+--- a/apps/chat-bot/src/components/chat/code-block-pdf-download.test.ts
++++ b/apps/chat-bot/src/components/chat/code-block-pdf-download.test.ts
+@@ -36,7 +36,7 @@ describe('code-block-pdf-download', () => {
+       downloadedHref = this.href;
+     });
+ 
+-    triggerPdfDownload(samplePdf, 500);
++    expect(triggerPdfDownload(samplePdf, 500)).toBe(true);
+ 
+     // Verify Blob creation & URL.createObjectURL
+     expect(createObjectURLMock).toHaveBeenCalledTimes(1);
+@@ -111,13 +111,33 @@ describe('code-block-pdf-download', () => {
+     expect(revokeObjectURLMock).toHaveBeenCalledTimes(2);
+   });
+ 
+-  it('resilience: handles createObjectURL exception without crashing', () => {
++  it('reports click failure and removes the anchor and revokes the allocated URL', () => {
++    window.URL.createObjectURL = vi.fn().mockReturnValue('blob:failed-download');
++    const revoke = vi.fn();
++    window.URL.revokeObjectURL = revoke;
++    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {
++      throw new Error('download initiation failed');
++    });
++
++    expect(triggerPdfDownload(samplePdf)).toBe(false);
++    expect(document.querySelector('a[download]')).toBeNull();
++    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:failed-download');
++    vi.runAllTimers();
++    expect(revoke).toHaveBeenCalledTimes(1);
++  });
++
++  it('reports createObjectURL failure without creating an anchor or scheduling cleanup', () => {
++    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click');
++    const revoke = vi.fn();
++    window.URL.revokeObjectURL = revoke;
+     window.URL.createObjectURL = vi.fn().mockImplementation(() => {
+       throw new Error('createObjectURL not supported');
+     });
+ 
+-    expect(() => {
+-      triggerPdfDownload(samplePdf);
+-    }).not.toThrow();
++    expect(triggerPdfDownload(samplePdf)).toBe(false);
++    expect(click).not.toHaveBeenCalled();
++    expect(document.querySelector('a[download]')).toBeNull();
++    vi.runAllTimers();
++    expect(revoke).not.toHaveBeenCalled();
+   });
+ });
+diff --git a/apps/chat-bot/src/components/chat/code-block-pdf-download.ts b/apps/chat-bot/src/components/chat/code-block-pdf-download.ts
+index f3703cdbdc7c1dbcc1446c60eacec5a5f1b36d2f..e8619f6ff3225bef21d02576a54ad2d3e8e494f0 100644
+--- a/apps/chat-bot/src/components/chat/code-block-pdf-download.ts
++++ b/apps/chat-bot/src/components/chat/code-block-pdf-download.ts
+@@ -6,25 +6,38 @@ import type { PythonPdf } from '@/services/python-runtime/python-runtime-types';
+  * initiates the download via a hidden anchor, and promptly cleans up DOM
+  * and revokes the URL after initiation.
+  */
+-export function triggerPdfDownload(pdf: PythonPdf, revokeDelayMs = 1000): void {
++export function triggerPdfDownload(pdf: PythonPdf, revokeDelayMs = 1000): boolean {
++  let url: string | undefined;
++  let anchor: HTMLAnchorElement | undefined;
++  let initiated = false;
+   try {
+     const blob = new Blob([pdf.data], { type: 'application/pdf' });
+-    const url = URL.createObjectURL(blob);
+-    const anchor = document.createElement('a');
++    url = URL.createObjectURL(blob);
++    anchor = document.createElement('a');
+     anchor.href = url;
+     anchor.download = pdf.filename;
+     document.body.appendChild(anchor);
+     anchor.click();
+-    document.body.removeChild(anchor);
+-
+-    setTimeout(() => {
+-      try {
+-        URL.revokeObjectURL(url);
+-      } catch {
+-        // Ignore revocation errors
+-      }
+-    }, revokeDelayMs);
++    initiated = true;
+   } catch {
+-    // Non-fatal resilience: browser environment issues should not crash the component
++    return false;
++  } finally {
++    anchor?.remove();
++    if (url !== undefined) {
++      const downloadUrl = url;
++      const revokeUrl = () => {
++        try {
++          URL.revokeObjectURL(downloadUrl);
++        } catch {
++          // Ignore revocation errors.
++        }
++      };
++      if (initiated) {
++        setTimeout(revokeUrl, revokeDelayMs);
++      } else {
++        revokeUrl();
++      }
++    }
+   }
++  return true;
+ }
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index 64ac8698b132ffff3ad70dc489adab4f80c1b85a..556a9a41acc4ae71c606f54ca5039457cbec783a 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -35,6 +35,7 @@ vi.mock('next-intl', async (importOriginal) => {
+   return {
+     useTranslations: () => {
+       const t = (key: string, params?: Record<string, unknown>) => {
++        if (key === 'pdf-download-error') return actual('pdf-download-error');
+         if (key === 'warning-location') {
+           mockWarningLocationTranslation(key, params);
+           return `(Zeile ${params?.lineNumber})`;
+@@ -1246,7 +1247,7 @@ describe('CodeBlock output UI integration', () => {
+   it('Requirement B: renders single PDF output element with filename, human-readable size, and accessible download button', async () => {
+     const triggerPdfDownloadSpy = vi
+       .spyOn(pdfDownloadModule, 'triggerPdfDownload')
+-      .mockImplementation(() => {});
++      .mockReturnValue(true);
+ 
+     await renderAndRun({
+       status: 'success',
+@@ -1283,6 +1284,8 @@ describe('CodeBlock output UI integration', () => {
+     expect(downloadBtn.getAttribute('aria-label')).toBe('report.pdf herunterladen');
+     expect(downloadBtn.textContent).toContain('Herunterladen');
+ 
++    expect(container.querySelector('[data-testid="pdf-download-error-0"]')).toBeNull();
++
+     // Requirement E: verify merely rendering does not invoke download
+     expect(triggerPdfDownloadSpy).not.toHaveBeenCalled();
+ 
+@@ -1291,6 +1294,7 @@ describe('CodeBlock output UI integration', () => {
+       downloadBtn.click();
+     });
+ 
++    expect(container.querySelector('[data-testid="pdf-download-error-0"]')).toBeNull();
+     expect(triggerPdfDownloadSpy).toHaveBeenCalledTimes(1);
+     expect(triggerPdfDownloadSpy).toHaveBeenCalledWith(
+       expect.objectContaining({
+@@ -1300,6 +1304,101 @@ describe('CodeBlock output UI integration', () => {
+     );
+   });
+ 
++  function pdfDownloadResult(): Extract<PythonExecutionResult, { status: 'success' }> {
++    return {
++      status: 'success',
++      stdout: 'PDF execution succeeded',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      pdfs: [0, 1].map(() => ({
++        filename: 'report.pdf',
++        mimeType: 'application/pdf',
++        data: dummyPdfBytes,
++      })),
++    };
++  }
++
++  async function clickPdfDownload(index: number) {
++    const button = container.querySelector<HTMLButtonElement>(
++      `[data-testid="download-pdf-button-${index}"]`,
++    )!;
++    expect(button.disabled).toBe(false);
++    await act(async () => button.click());
++  }
++
++  it('shows localized feedback for a failed PDF download and clears it after successful retry', async () => {
++    const download = vi
++      .spyOn(pdfDownloadModule, 'triggerPdfDownload')
++      .mockReturnValueOnce(false)
++      .mockReturnValueOnce(true);
++    const result = pdfDownloadResult();
++    await renderAndRun(result);
++    expect(container.querySelector('[data-testid="pdf-download-error-0"]')).toBeNull();
++    await clickPdfDownload(0);
++    const alert = container.querySelector('[data-testid="pdf-download-error-0"]');
++    expect(alert?.getAttribute('role')).toBe('alert');
++    expect(alert?.textContent).toBe(
++      'Der PDF-Download konnte nicht gestartet werden. Bitte versuche es erneut.',
++    );
++    expect(container.querySelector('[data-testid="python-pdf-item-0"]')).not.toBeNull();
++    expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++      'PDF execution succeeded',
++    );
++    expect(container.querySelector('[data-testid="python-code-error"]')).toBeNull();
++    expect(result.status).toBe('success');
++    await clickPdfDownload(0);
++    expect(download).toHaveBeenCalledTimes(2);
++    expect(container.querySelector('[data-testid="pdf-download-error-0"]')).toBeNull();
++  });
++
++  it('isolates failures and retries between PDFs with identical filenames', async () => {
++    const download = vi.spyOn(pdfDownloadModule, 'triggerPdfDownload').mockReturnValue(false);
++    await renderAndRun(pdfDownloadResult());
++    await clickPdfDownload(0);
++    expect(container.querySelector('[data-testid="pdf-download-error-0"]')).not.toBeNull();
++    expect(container.querySelector('[data-testid="pdf-download-error-1"]')).toBeNull();
++    await clickPdfDownload(1);
++    download.mockReturnValue(true);
++    await clickPdfDownload(1);
++    expect(container.querySelector('[data-testid="pdf-download-error-0"]')).not.toBeNull();
++    expect(container.querySelector('[data-testid="pdf-download-error-1"]')).toBeNull();
++    await clickPdfDownload(0);
++    expect(container.querySelector('[data-testid="pdf-download-error-0"]')).toBeNull();
++  });
++
++  it('clears download feedback when a new execution starts and does not restore it with the next result', async () => {
++    vi.spyOn(pdfDownloadModule, 'triggerPdfDownload').mockReturnValue(false);
++    await renderAndRun(pdfDownloadResult());
++    await clickPdfDownload(0);
++    expect(container.querySelector('[data-testid="pdf-download-error-0"]')).not.toBeNull();
++    let finish!: (result: PythonExecutionResult) => void;
++    mockExecutePython.mockReturnValueOnce(
++      new Promise<PythonExecutionResult>((resolve) => {
++        finish = resolve;
++      }),
++    );
++    await clickRun();
++    expect(container.querySelector('[data-testid="pdf-download-error-0"]')).toBeNull();
++    await act(async () => finish(pdfDownloadResult()));
++    await flushAnimationFrame();
++    expect(container.querySelector('[data-testid="python-pdf-item-0"]')).not.toBeNull();
++    expect(container.querySelector('[data-testid="pdf-download-error-0"]')).toBeNull();
++  });
++
++  it('clears PDF download feedback when code changes, including when the original code returns', async () => {
++    vi.spyOn(pdfDownloadModule, 'triggerPdfDownload').mockReturnValue(false);
++    await renderAndRun(pdfDownloadResult());
++    await clickPdfDownload(0);
++    expect(container.querySelector('[data-testid="pdf-download-error-0"]')).not.toBeNull();
++    for (const code of ['print("changed")', 'import matplotlib']) {
++      await act(async () =>
++        root.render(<CodeBlock code={code} language="python" enablePythonExecution />),
++      );
++      expect(container.querySelector('[data-testid="pdf-download-error-0"]')).toBeNull();
++    }
++  });
++
+   it('Requirement C: renders multiple PDF elements independently', async () => {
+     await renderAndRun({
+       status: 'success',
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 72a97214e76df2bbd3c212e635859bc558271f28..6ac680a143e625a124ffdd6b0f18e99770bd2f45 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -46,6 +46,17 @@ export default function CodeBlock({
+   const sourceRegionId = useId();
+   const [status, setStatus] = useState<ExecutionStatus>('idle');
+   const [result, setResult] = useState<PythonExecutionResult>();
++  const [pdfDownloadErrors, setPdfDownloadErrors] = useState<{
++    result: PythonExecutionResult;
++    code: string;
++    keys: Set<string>;
++  }>();
++  if (
++    pdfDownloadErrors &&
++    (pdfDownloadErrors.result !== result || pdfDownloadErrors.code !== code)
++  ) {
++    setPdfDownloadErrors(undefined);
++  }
+   const [plotUrls, setPlotUrls] = useState<string[]>([]);
+   const [animationPreview, setAnimationPreview] = useState<{
+     result: PythonExecutionResult;
+@@ -106,6 +117,7 @@ export default function CodeBlock({
+     isRunningRef.current = true;
+     setStatus('loading');
+     setResult(undefined);
++    setPdfDownloadErrors(undefined);
+ 
+     try {
+       await loadPythonRuntime();
+@@ -444,22 +456,48 @@ export default function CodeBlock({
+                     </span>
+                   </div>
+                 </div>
+-                <Button
+-                  type="button"
+-                  variant="outline"
+-                  size="sm"
+-                  onClick={() => triggerPdfDownload(pdf)}
+-                  aria-label={t('download-pdf-aria', { filename: pdf.filename })}
+-                  title={t('download-pdf-aria', { filename: pdf.filename })}
+-                  data-testid={`download-pdf-button-${index}`}
+-                >
+-                  <DownloadSimpleIcon
+-                    className="size-4"
+-                    data-icon="inline-start"
+-                    aria-hidden="true"
+-                  />
+-                  {t('download')}
+-                </Button>
++                <div className="flex flex-col items-end gap-2">
++                  <Button
++                    type="button"
++                    variant="outline"
++                    size="sm"
++                    onClick={() => {
++                      const ok = triggerPdfDownload(pdf);
++                      setPdfDownloadErrors((previous) => {
++                        const keys = new Set(
++                          previous?.result === result && previous.code === code
++                            ? previous.keys
++                            : [],
++                        );
++                        const key = `${pdf.filename}-${index}`;
++                        if (ok) keys.delete(key);
++                        else keys.add(key);
++                        return { result, code, keys };
++                      });
++                    }}
++                    aria-label={t('download-pdf-aria', { filename: pdf.filename })}
++                    title={t('download-pdf-aria', { filename: pdf.filename })}
++                    data-testid={`download-pdf-button-${index}`}
++                  >
++                    <DownloadSimpleIcon
++                      className="size-4"
++                      data-icon="inline-start"
++                      aria-hidden="true"
++                    />
++                    {t('download')}
++                  </Button>
++                  {pdfDownloadErrors?.result === result &&
++                    pdfDownloadErrors.code === code &&
++                    pdfDownloadErrors.keys.has(`${pdf.filename}-${index}`) && (
++                      <p
++                        role="alert"
++                        className="text-sm text-destructive"
++                        data-testid={`pdf-download-error-${index}`}
++                      >
++                        {t('pdf-download-error')}
++                      </p>
++                    )}
++                </div>
+               </div>
+             ))}
+           </div>

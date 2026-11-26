@@ -1,0 +1,78 @@
+From 93ecfec117077fb61d202744845a40a64d9ee238 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 30 Sep 2026 00:42:54 +0200
+Subject: fix(chat-bot): contain Python runner within message width
+
+
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index 972721a363268e51786237cfabf1c8e10103c776..60272571d834833426ec1d8bfae972556f739e96 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -4,6 +4,7 @@ import { createRoot, Root } from 'react-dom/client';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ import type { PythonExecutionResult } from '@/services/python-runtime/python-runtime-types';
+ import CodeBlock from './code-block';
++import MarkdownDisplay from './markdown-display';
+ import * as pdfDownloadModule from './code-block-pdf-download';
+ 
+ // Mock next-intl
+@@ -38,7 +39,13 @@ vi.mock('next-intl', () => ({
+ 
+ // Mock react-syntax-highlighter
+ vi.mock('react-syntax-highlighter', () => ({
+-  Prism: ({ children }: { children: React.ReactNode }) => <pre>{children}</pre>,
++  Prism: ({
++    children,
++    customStyle,
++  }: {
++    children: React.ReactNode;
++    customStyle: React.CSSProperties;
++  }) => <pre style={customStyle}>{children}</pre>,
+ }));
+ vi.mock('react-syntax-highlighter/dist/cjs/styles/prism', () => ({
+   nightOwl: {},
+@@ -105,6 +112,31 @@ describe('CodeBlock PDF UI integration', () => {
+ 
+   const dummyPdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]); // 8 bytes
+ 
++  it('keeps a long Python source line in a scrollable code area within the Markdown width', async () => {
++    const longLine = `very_long_text = "${'x'.repeat(500)}"`;
++
++    await act(async () => {
++      root.render(
++        <MarkdownDisplay enablePythonExecution>
++          {'```python\n' + longLine + '\n```'}
++        </MarkdownDisplay>,
++      );
++    });
++
++    const markdown = container.firstElementChild as HTMLElement;
++    const source = Array.from(markdown.querySelectorAll('pre')).find(
++      (element) => element.style.overflowX === 'auto',
++    );
++    const runButton = markdown.querySelector('[data-testid="run-python-code"]');
++
++    expect(markdown.classList.contains('w-full')).toBe(true);
++    expect(markdown.classList.contains('min-w-0')).toBe(true);
++    expect(source?.textContent).toBe(longLine);
++    expect(source?.style.whiteSpace).not.toBe('pre-wrap');
++    expect(runButton).not.toBeNull();
++    expect(source?.contains(runButton)).toBe(false);
++  });
++
+   it('Requirement A: renders no PDF download UI when result.pdfs is empty', async () => {
+     await renderAndRun({
+       status: 'success',
+diff --git a/apps/chat-bot/src/components/chat/markdown-display.tsx b/apps/chat-bot/src/components/chat/markdown-display.tsx
+index 99125bdf0daf9492d40460bb45071f7b4d24fc94..5db7c314b5060d618cada164b9229e4c2d6071ec 100644
+--- a/apps/chat-bot/src/components/chat/markdown-display.tsx
++++ b/apps/chat-bot/src/components/chat/markdown-display.tsx
+@@ -67,7 +67,7 @@ export default function MarkdownDisplay({
+   const removeTopPaddingAfterHrClass = '[&>hr+*]:pt-0';
+ 
+   return (
+-    <div className={cn('wrap-break-word text-base', removeTopPaddingAfterHrClass)}>
++    <div className={cn('w-full min-w-0 wrap-break-word text-base', removeTopPaddingAfterHrClass)}>
+       <Markdown
+         remarkPlugins={[RemarkMathPlugin, remarkGfm]}
+         rehypePlugins={[[RehypeKatex, KATEX_RENDER_OPTIONS]]}

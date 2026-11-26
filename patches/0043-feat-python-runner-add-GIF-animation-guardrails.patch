@@ -1,0 +1,224 @@
+From cc892f43403eda28d983b65a460f5eab2bbc012e Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Fri, 2 Oct 2026 00:31:03 +0200
+Subject: feat(python-runner): add GIF animation guardrails
+
+
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 0d339090e76cc7511024743d45462c7e93d020b5..7ebaf94b2e6800c17ae536f8d0775c18af7aff25 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -9,6 +9,11 @@ import {
+   executePython,
+   extractPngDimensions,
+   isValidPdfBytes,
++  MAX_ANIMATIONS_PER_RUN,
++  MAX_ANIMATION_GIF_BYTES,
++  MAX_ANIMATION_GIF_HEIGHT,
++  MAX_ANIMATION_GIF_PIXELS,
++  MAX_ANIMATION_GIF_WIDTH,
+   MAX_PDF_FILES,
+   MAX_SINGLE_PDF_BYTES,
+   MAX_TOTAL_PDF_BYTES,
+@@ -338,6 +343,16 @@ const validGif89aBytes = new Uint8Array([
+   0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x40, 0x01, 0xf0, 0x00, 0x00, 0x00, 0x00,
+ ]);
+ 
++function gifHeaderBytes(width: number, height: number, byteLength = 13): Uint8Array {
++  const data = new Uint8Array(byteLength);
++  data.set(validGif89aBytes);
++  data[6] = width & 0xff;
++  data[7] = width >> 8;
++  data[8] = height & 0xff;
++  data[9] = height >> 8;
++  return data;
++}
++
+ describe('executePython', () => {
+   beforeEach(() => {
+     resetMatplotlibConfigured();
+@@ -2232,17 +2247,112 @@ describe('executePython', () => {
+         expect(runtime.FS.rmdir).toHaveBeenCalledWith(runDir);
+       });
+ 
+-      it('checks the provisional byte limit before reading a GIF', async () => {
++      it('defines the final M16 v1 GIF guardrail constants', () => {
++        expect(MAX_ANIMATIONS_PER_RUN).toBe(1);
++        expect(MAX_ANIMATION_GIF_BYTES).toBe(8_388_608);
++        expect(MAX_ANIMATION_GIF_WIDTH).toBe(1600);
++        expect(MAX_ANIMATION_GIF_HEIGHT).toBe(1200);
++        expect(MAX_ANIMATION_GIF_PIXELS).toBe(1_048_576);
++      });
++
++      it('accepts an 8 MiB GIF at both the stat and read byte boundaries', async () => {
++        const bytes = gifHeaderBytes(320, 240, MAX_ANIMATION_GIF_BYTES);
++        const runtime = createRuntime(({ writeRunFile }) => writeRunFile('limit.gif', bytes));
++        const result = await executePython(runtime, 'write boundary GIF');
++        expect(result.status).toBe('success');
++        expect(result).toMatchObject({
++          animations: [{ mimeType: 'image/gif', width: 320, height: 240 }],
++        });
++        expect(runtime.FS.readFile).toHaveBeenCalledOnce();
++        if (result.status !== 'success') throw new Error('Expected successful GIF execution');
++        expect(result.animations?.[0]?.data.byteLength).toBe(MAX_ANIMATION_GIF_BYTES);
++      });
++
++      it('rejects a GIF one byte over 8 MiB before reading it', async () => {
+         const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
+           writeRunFile('huge.gif', validGif89aBytes);
+-          setFileSize('huge.gif', 10 * 1024 * 1024 + 1);
++          setFileSize('huge.gif', MAX_ANIMATION_GIF_BYTES + 1);
+         });
+         const result = await executePython(runtime, 'write oversized GIF');
+         expect(result.status).toBe('error');
+         expect(result).toMatchObject({
+-          error: { kind: 'runtime', message: expect.stringContaining('provisional 10 MiB') },
++          error: { kind: 'runtime', message: expect.stringContaining('maximum 8 MiB') },
+         });
++        expect(result).not.toHaveProperty('animations');
+         expect(runtime.FS.readFile).not.toHaveBeenCalled();
++        expect(runtime.FS.rmdir).toHaveBeenCalledOnce();
++      });
++
++      it('rejects oversized bytes even when the stat size is within 8 MiB', async () => {
++        const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
++          writeRunFile('huge.gif', gifHeaderBytes(320, 240, MAX_ANIMATION_GIF_BYTES + 1));
++          setFileSize('huge.gif', MAX_ANIMATION_GIF_BYTES);
++        });
++        const result = await executePython(runtime, 'write GIF with stale stat size');
++        expect(runtime.FS.readFile).toHaveBeenCalledOnce();
++        expect(result.status).toBe('error');
++        expect(result).toMatchObject({
++          error: { kind: 'runtime', message: expect.stringContaining('maximum 8 MiB') },
++        });
++        expect(result).not.toHaveProperty('animations');
++        expect(runtime.FS.rmdir).toHaveBeenCalledOnce();
++      });
++
++      it.each([
++        [1600, 1],
++        [1, 1200],
++        [1024, 768],
++        [1280, 720],
++        [1024, 1024],
++        [1600, 655],
++      ])('accepts a GIF header of %i × %i pixels', async (width, height) => {
++        const runtime = createRuntime(({ writeRunFile }) => {
++          writeRunFile('animation.gif', gifHeaderBytes(width, height));
++        });
++        const result = await executePython(runtime, 'write bounded GIF');
++        expect(result.status).toBe('success');
++        expect(result).toMatchObject({ animations: [{ width, height }] });
++      });
++
++      it.each([
++        [1601, 1, 'width must be at most 1600'],
++        [1, 1201, 'height must be at most 1200'],
++        [1600, 656, 'pixel area must be at most 1048576'],
++      ])('rejects a GIF header of %i × %i pixels', async (width, height, message) => {
++        const runtime = createRuntime(({ writeRunFile }) => {
++          writeRunFile('animation.gif', gifHeaderBytes(width, height));
++        });
++        const result = await executePython(runtime, 'write over-limit GIF');
++        expect(result.status).toBe('error');
++        expect(result).toMatchObject({
++          error: { kind: 'runtime', message: expect.stringContaining(message) },
++        });
++        expect(result).not.toHaveProperty('animations');
++        expect(runtime.FS.rmdir).toHaveBeenCalledOnce();
++      });
++
++      it('keeps PDF and GIF atomic, cleans up, and permits a next run after a pixel-area error', async () => {
++        let runDir: string | undefined;
++        let runNumber = 0;
++        const runtime = createRuntime(({ writeRunFile, getRunDir }) => {
++          runNumber++;
++          if (runNumber === 1) {
++            runDir = getRunDir();
++            writeRunFile('report.pdf', validPdfBytes);
++            writeRunFile('animation.gif', gifHeaderBytes(1600, 656));
++          }
++        });
++        const first = await executePython(runtime, 'write PDF and oversized GIF');
++        expect(first.status).toBe('error');
++        expect(first).not.toHaveProperty('animations');
++        expect(first.pdfs).toEqual([]);
++        expect(runtime.FS.unlink).toHaveBeenCalledWith(`${runDir}/animation.gif`);
++        expect(runtime.FS.unlink).toHaveBeenCalledWith(`${runDir}/report.pdf`);
++        expect(runtime.FS.rmdir).toHaveBeenCalledWith(runDir);
++
++        const second = await executePython(runtime, 'next run');
++        expect(second.status).toBe('success');
++        expect(second).not.toHaveProperty('animations');
+       });
+ 
+       it('does not publish a GIF after a later Python exception', async () => {
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index 7a7dadde99244e7fcf08066e6099af92eba10277..fc5f502bea7ebaa9e3cbeaf7133f5522898ab42d 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -451,8 +451,11 @@ function collectDiscoveredPdfs(runtime: PyodideInterface, runDir: string): Pytho
+   return pdfs;
+ }
+ 
+-// Provisional safety limit for M16E; M16F will define the product guardrails.
+-const MAX_PROVISIONAL_GIF_BYTES = 10 * 1024 * 1024;
++export const MAX_ANIMATIONS_PER_RUN = 1;
++export const MAX_ANIMATION_GIF_BYTES = 8 * 1024 * 1024;
++export const MAX_ANIMATION_GIF_WIDTH = 1600;
++export const MAX_ANIMATION_GIF_HEIGHT = 1200;
++export const MAX_ANIMATION_GIF_PIXELS = 1_048_576;
+ 
+ function collectDiscoveredAnimation(runtime: PyodideInterface, runDir: string): PythonAnimation[] {
+   if (!runtime.FS) {
+@@ -476,23 +479,23 @@ function collectDiscoveredAnimation(runtime: PyodideInterface, runDir: string):
+     }
+   }
+ 
+-  if (candidates.length > 1) {
++  if (candidates.length > MAX_ANIMATIONS_PER_RUN) {
+     throw new Error('GIF output limit exceeded: maximum one GIF per execution.');
+   }
+   const candidate = candidates[0];
+   if (!candidate) {
+     return [];
+   }
+-  if (candidate.size > MAX_PROVISIONAL_GIF_BYTES) {
+-    throw new Error('GIF output exceeds the provisional 10 MiB safety limit.');
++  if (candidate.size > MAX_ANIMATION_GIF_BYTES) {
++    throw new Error('GIF output limit exceeded: maximum 8 MiB per animation.');
+   }
+ 
+   const data = runtime.FS.readFile(candidate.path);
+   if (!(data instanceof Uint8Array)) {
+     throw new Error('Invalid GIF output: expected binary bytes.');
+   }
+-  if (data.byteLength > MAX_PROVISIONAL_GIF_BYTES) {
+-    throw new Error('GIF output exceeds the provisional 10 MiB safety limit.');
++  if (data.byteLength > MAX_ANIMATION_GIF_BYTES) {
++    throw new Error('GIF output limit exceeded: maximum 8 MiB per animation.');
+   }
+   if (
+     data.byteLength < 13 ||
+@@ -511,6 +514,21 @@ function collectDiscoveredAnimation(runtime: PyodideInterface, runDir: string):
+   if (width === 0 || height === 0) {
+     throw new Error('Invalid GIF output: zero width or height.');
+   }
++  if (width > MAX_ANIMATION_GIF_WIDTH) {
++    throw new Error(
++      `GIF output limit exceeded: width must be at most ${MAX_ANIMATION_GIF_WIDTH} pixels.`,
++    );
++  }
++  if (height > MAX_ANIMATION_GIF_HEIGHT) {
++    throw new Error(
++      `GIF output limit exceeded: height must be at most ${MAX_ANIMATION_GIF_HEIGHT} pixels.`,
++    );
++  }
++  if (width * height > MAX_ANIMATION_GIF_PIXELS) {
++    throw new Error(
++      `GIF output limit exceeded: pixel area must be at most ${MAX_ANIMATION_GIF_PIXELS}.`,
++    );
++  }
+ 
+   return [{ mimeType: 'image/gif', data: data as Uint8Array<ArrayBuffer>, width, height }];
+ }

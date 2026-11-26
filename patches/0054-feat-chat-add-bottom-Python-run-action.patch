@@ -1,0 +1,345 @@
+From 6c5cee8c5bc2525cb5939b263ea5cac7e83ad853 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Mon, 5 Oct 2026 00:00:13 +0200
+Subject: feat(chat): add bottom Python run action
+
+
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index b78a9fe83bfc1a9d9a9a6996dd1d4f39cf1a8ff1..ee69faa29c9ffa3c3bc1da9b66e3df5551bb3395 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -169,6 +169,158 @@ describe('CodeBlock output UI integration', () => {
+     return container.querySelector<HTMLImageElement>('[data-testid="python-animation-0"]');
+   }
+ 
++  function buttonsByName(name: string) {
++    return Array.from(
++      container.querySelectorAll<HTMLButtonElement>(`button[aria-label="${name}"]`),
++    );
++  }
++
++  function expectActionIds(buttons: HTMLButtonElement[], action: 'run' | 'stop') {
++    const topId = `${action}-python-code`;
++    const bottomId = `${topId}-bottom`;
++    expect(buttons.map((button) => button.dataset.testid)).toEqual([topId, bottomId]);
++    expect(container.querySelectorAll(`[data-testid="${topId}"]`)).toHaveLength(1);
++    expect(container.querySelectorAll(`[data-testid="${bottomId}"]`)).toHaveLength(1);
++  }
++
++  it.each(['top', 'bottom'])(
++    'executes once from the %s action and replaces output on rerun',
++    async (position) => {
++      const code = 'print("hello")';
++      const result: PythonExecutionResult = {
++        status: 'success',
++        stdout: 'hello',
++        stderr: '',
++        warnings: [],
++        plots: [],
++      };
++      mockExecutePython.mockResolvedValueOnce(result);
++      await act(async () =>
++        root.render(<CodeBlock code={code} language="python" enablePythonExecution />),
++      );
++
++      const buttons = buttonsByName('Python ausführen');
++      expect(buttons).toHaveLength(2);
++      expectActionIds(buttons, 'run');
++      for (const button of buttons) {
++        expect(button.type).toBe('button');
++        expect(button.disabled).toBe(false);
++        expect(button.textContent).toBe('Python ausführen');
++      }
++      expect(container.querySelector('pre')?.nextElementSibling).toBe(buttons[1]!.parentElement);
++      expect(mockLoadPythonRuntime).not.toHaveBeenCalled();
++      expect(mockExecutePython).not.toHaveBeenCalled();
++
++      const index = position === 'top' ? 0 : 1;
++      await act(async () => buttons[index]!.click());
++      expect(mockLoadPythonRuntime).toHaveBeenCalledTimes(1);
++      expect(mockExecutePython).toHaveBeenCalledExactlyOnceWith(
++        code,
++        expect.objectContaining({ onPhaseChange: expect.any(Function) }),
++      );
++      expect(container.querySelectorAll('[data-testid="python-code-output"]')).toHaveLength(1);
++      expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++        'hello',
++      );
++      expect(buttonsByName('Python ausführen')[1]!.parentElement?.nextElementSibling).toBe(
++        container.querySelector('[data-testid="python-code-output"]'),
++      );
++
++      mockExecutePython.mockResolvedValueOnce({ ...result, stdout: 'rerun' });
++      await act(async () => buttonsByName('Python ausführen')[1 - index]!.click());
++      expect(mockExecutePython).toHaveBeenCalledTimes(2);
++      expect(container.querySelectorAll('[data-testid="python-code-output"]')).toHaveLength(1);
++      expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++        'rerun',
++      );
++      expect(
++        container.querySelector('[data-testid="python-code-output"]')?.textContent,
++      ).not.toContain('hello');
++      expect(buttonsByName('Python ausführen')).toHaveLength(2);
++      expectActionIds(buttonsByName('Python ausführen'), 'run');
++    },
++  );
++
++  it('shares every busy phase and prevents concurrent execution across both actions', async () => {
++    let finishLoading!: () => void;
++    let finishRun!: (result: PythonExecutionResult) => void;
++    mockLoadPythonRuntime.mockImplementationOnce(
++      () =>
++        new Promise<void>((resolve) => {
++          finishLoading = resolve;
++        }),
++    );
++    mockExecutePython.mockImplementationOnce(
++      () =>
++        new Promise<PythonExecutionResult>((resolve) => {
++          finishRun = resolve;
++        }),
++    );
++    await act(async () =>
++      root.render(<CodeBlock code="print(1)" language="python" enablePythonExecution />),
++    );
++    const [top, bottom] = buttonsByName('Python ausführen');
++
++    await act(async () => {
++      bottom!.click();
++      top!.click();
++      bottom!.click();
++    });
++    expect(mockLoadPythonRuntime).toHaveBeenCalledTimes(1);
++    expect(mockExecutePython).not.toHaveBeenCalled();
++
++    function expectBusy(text: string) {
++      expect(buttonsByName('Python ausführen')).toHaveLength(0);
++      const stopButtons = buttonsByName('Ausführung stoppen');
++      expect(stopButtons).toHaveLength(2);
++      expectActionIds(stopButtons, 'stop');
++      for (const button of stopButtons) {
++        expect(button.textContent).toBe(text);
++        expect(button.disabled).toBe(false);
++      }
++    }
++    expectBusy('Python wird gestartet …');
++    await act(async () => finishLoading());
++    expect(mockExecutePython).toHaveBeenCalledTimes(1);
++    const options = mockExecutePython.mock.calls[0]![1] as {
++      onPhaseChange: (phase: string) => void;
++    };
++    await act(async () => options.onPhaseChange('loading-packages'));
++    expectBusy('Pakete werden geladen …');
++    await act(async () => options.onPhaseChange('executing'));
++    expectBusy('Wird ausgeführt …');
++    await act(async () => buttonsByName('Ausführung stoppen')[1]!.click());
++    expect(mockCancelCurrentExecution).toHaveBeenCalledTimes(1);
++    expect(mockExecutePython).toHaveBeenCalledTimes(1);
++
++    await act(async () =>
++      finishRun({ status: 'success', stdout: '1', stderr: '', warnings: [], plots: [] }),
++    );
++    expect(buttonsByName('Python ausführen')).toHaveLength(2);
++    expectActionIds(buttonsByName('Python ausführen'), 'run');
++    expect(buttonsByName('Ausführung stoppen')).toHaveLength(0);
++    expect(container.querySelectorAll('[data-testid="python-code-output"]')).toHaveLength(1);
++  });
++
++  it.each([
++    { language: 'javascript', code: 'print(1)', enablePythonExecution: true },
++    { language: 'Python', code: 'print(1)', enablePythonExecution: true },
++    { language: 'PYTHON', code: 'print(1)', enablePythonExecution: true },
++    { language: 'py', code: 'print(1)', enablePythonExecution: true },
++    { language: 'python3', code: 'print(1)', enablePythonExecution: true },
++    { language: 'python-extra', code: 'print(1)', enablePythonExecution: true },
++    { language: 'python', code: '', enablePythonExecution: true },
++    { language: 'python', code: ' \n\t ', enablePythonExecution: true },
++    { language: 'python', code: ' Python ', enablePythonExecution: true },
++    { language: 'python', code: 'print(1)', enablePythonExecution: false },
++  ])('renders neither action for ineligible code: %j', async (props) => {
++    await act(async () => root.render(<CodeBlock {...props} />));
++    expect(buttonsByName('Python ausführen')).toHaveLength(0);
++    expect(buttonsByName('Ausführung stoppen')).toHaveLength(0);
++    expect(container.querySelector('pre')?.nextElementSibling).toBeNull();
++    expect(mockExecutePython).not.toHaveBeenCalled();
++  });
++
+   it('renders one GIF Blob with unchanged bytes, dimensions and a responsive accessible image', async () => {
+     const result = gifResult();
+     await renderAndRun(result);
+@@ -371,14 +523,17 @@ describe('CodeBlock output UI integration', () => {
+     const source = Array.from(markdown.querySelectorAll('pre')).find(
+       (element) => element.style.overflowX === 'auto',
+     );
+-    const runButton = markdown.querySelector('[data-testid="run-python-code"]');
++    const runButtons = buttonsByName('Python ausführen');
+ 
+     expect(markdown.classList.contains('w-full')).toBe(true);
+     expect(markdown.classList.contains('min-w-0')).toBe(true);
+     expect(source?.textContent).toBe(longLine);
+     expect(source?.style.whiteSpace).not.toBe('pre-wrap');
+-    expect(runButton).not.toBeNull();
+-    expect(source?.contains(runButton)).toBe(false);
++    expect(runButtons).toHaveLength(2);
++    for (const runButton of runButtons) {
++      expect(source?.contains(runButton)).toBe(false);
++    }
++    expect(source?.nextElementSibling).toBe(runButtons[1]!.parentElement);
+   });
+ 
+   it('Requirement A: renders no PDF download UI when result.pdfs is empty', async () => {
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 112cd24456f12c13e9b6a286258f0e9c8533279a..7b8de51ba6274b005a75e68455b984e4fc2b2106 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -147,6 +147,71 @@ export default function CodeBlock({
+     cancelCurrentExecution();
+   }
+ 
++  function renderPythonAction(placement: 'top' | 'bottom') {
++    const testIdSuffix = placement === 'bottom' ? '-bottom' : '';
++    return (
++      isPythonExecutable && (
++        <>
++          {status === 'loading' && (
++            <Button
++              type="button"
++              variant="ghost"
++              size="sm"
++              onClick={stopPython}
++              aria-label={t('stop')}
++              title={t('stop')}
++              data-testid={`stop-python-code${testIdSuffix}`}
++            >
++              <Spinner aria-label={t('loading')} />
++              {t('loading')}
++            </Button>
++          )}
++          {status === 'loading-packages' && (
++            <Button
++              type="button"
++              variant="ghost"
++              size="sm"
++              onClick={stopPython}
++              aria-label={t('stop')}
++              title={t('stop')}
++              data-testid={`stop-python-code${testIdSuffix}`}
++            >
++              <Spinner aria-label={t('loading-packages')} />
++              {t('loading-packages')}
++            </Button>
++          )}
++          {status === 'running' && (
++            <Button
++              type="button"
++              variant="ghost"
++              size="sm"
++              onClick={stopPython}
++              aria-label={t('stop')}
++              title={t('stop')}
++              data-testid={`stop-python-code${testIdSuffix}`}
++            >
++              <StopIcon className="w-4 h-4" data-icon="inline-start" />
++              {t('running')}
++            </Button>
++          )}
++          {!isBusy && (
++            <Button
++              type="button"
++              variant="ghost"
++              size="sm"
++              onClick={runPython}
++              aria-label={t('run')}
++              data-testid={`run-python-code${testIdSuffix}`}
++            >
++              <PlayIcon data-icon="inline-start" />
++              {t('run')}
++            </Button>
++          )}
++        </>
++      )
++    );
++  }
++
+   return (
+     <div className="flex flex-col py-2 text-sm max-w-full">
+       <div className="flex items-center justify-center bg-gray-300 py-2 px-2">
+@@ -154,65 +219,7 @@ export default function CodeBlock({
+         <div className="grow" />
+         <div className="flex items-center gap-1">
+           <CopyToClipboardButton text={code} />
+-          {isPythonExecutable && (
+-            <>
+-              {status === 'loading' && (
+-                <Button
+-                  type="button"
+-                  variant="ghost"
+-                  size="sm"
+-                  onClick={stopPython}
+-                  aria-label={t('stop')}
+-                  title={t('stop')}
+-                  data-testid="stop-python-code"
+-                >
+-                  <Spinner aria-label={t('loading')} />
+-                  {t('loading')}
+-                </Button>
+-              )}
+-              {status === 'loading-packages' && (
+-                <Button
+-                  type="button"
+-                  variant="ghost"
+-                  size="sm"
+-                  onClick={stopPython}
+-                  aria-label={t('stop')}
+-                  title={t('stop')}
+-                  data-testid="stop-python-code"
+-                >
+-                  <Spinner aria-label={t('loading-packages')} />
+-                  {t('loading-packages')}
+-                </Button>
+-              )}
+-              {status === 'running' && (
+-                <Button
+-                  type="button"
+-                  variant="ghost"
+-                  size="sm"
+-                  onClick={stopPython}
+-                  aria-label={t('stop')}
+-                  title={t('stop')}
+-                  data-testid="stop-python-code"
+-                >
+-                  <StopIcon className="w-4 h-4" data-icon="inline-start" />
+-                  {t('running')}
+-                </Button>
+-              )}
+-              {!isBusy && (
+-                <Button
+-                  type="button"
+-                  variant="ghost"
+-                  size="sm"
+-                  onClick={runPython}
+-                  aria-label={t('run')}
+-                  data-testid="run-python-code"
+-                >
+-                  <PlayIcon data-icon="inline-start" />
+-                  {t('run')}
+-                </Button>
+-              )}
+-            </>
+-          )}
++          {renderPythonAction('top')}
+         </div>
+       </div>
+       <SyntaxHighlighter
+@@ -228,6 +235,11 @@ export default function CodeBlock({
+       >
+         {code}
+       </SyntaxHighlighter>
++      {isPythonExecutable && (
++        <div className="flex justify-end border-x border-b bg-muted py-2 px-2">
++          {renderPythonAction('bottom')}
++        </div>
++      )}
+       {isPythonExecutable && result?.stdout && (
+         <div className="border-x border-b bg-muted p-3" data-testid="python-code-output">
+           <div className="mb-2 font-medium">{t('output')}</div>

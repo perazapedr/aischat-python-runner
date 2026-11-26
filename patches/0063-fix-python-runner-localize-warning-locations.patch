@@ -1,0 +1,178 @@
+From ecffdadaf4e9674f3847b4d08648ec8534384408 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 6 Oct 2026 19:46:21 +0200
+Subject: fix(python-runner): localize warning locations
+
+
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index 5e71b99265955701eedb4587516859c17286427a..575b24c15e87f0e741cf8a456abe6055750e2793 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -53,6 +53,7 @@
+     }
+   },
+   "python-code-block": {
++    "warning-location": "(السطر {lineNumber})",
+     "stdout-truncated": "تم اختصار المخرجات (stdout). تم الاحتفاظ بالبداية والنهاية.",
+     "stderr-truncated": "تم اختصار المخرجات التشخيصية (stderr). تم الاحتفاظ بالبداية والنهاية.",
+     "warnings-omitted": "لم يتم عرض بعض التحذيرات الإضافية (العدد: {count}).",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 00626543e15264dd483d3b3fed4bbe6cb591c835..847646061c3de0e76fc5494878efd556006433a4 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -861,6 +861,7 @@
+     }
+   },
+   "python-code-block": {
++    "warning-location": "(Zeile {lineNumber})",
+     "stdout-truncated": "Die Ausgabe (stdout) wurde gekürzt. Anfang und Ende bleiben erhalten.",
+     "stderr-truncated": "Die Diagnoseausgabe (stderr) wurde gekürzt. Anfang und Ende bleiben erhalten.",
+     "warnings-omitted": "{count, plural, one {# weitere Warnung wurde nicht angezeigt.} other {# weitere Warnungen wurden nicht angezeigt.}}",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index cd857b77e81726c0944e1a921f5ab69d56257520..f344c201666f54ab47d3539dc3ec3b85bf1c3b8a 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -53,6 +53,7 @@
+     }
+   },
+   "python-code-block": {
++    "warning-location": "(line {lineNumber})",
+     "stdout-truncated": "Output (stdout) was shortened. The beginning and end are retained.",
+     "stderr-truncated": "Diagnostic output (stderr) was shortened. The beginning and end are retained.",
+     "warnings-omitted": "{count, plural, one {# additional warning was not displayed.} other {# additional warnings were not displayed.}}",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index 042405dc7180ca5b66cbc5709c6b94fab08726cb..f007bc25bf1347c0ab6f3d491dc14bdba6e68f09 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -53,6 +53,7 @@
+     }
+   },
+   "python-code-block": {
++    "warning-location": "(ligne {lineNumber})",
+     "stdout-truncated": "La sortie (stdout) a été raccourcie. Le début et la fin sont conservés.",
+     "stderr-truncated": "La sortie de diagnostic (stderr) a été raccourcie. Le début et la fin sont conservés.",
+     "warnings-omitted": "{count, plural, one {# avertissement supplémentaire n’a pas été affiché.} other {# avertissements supplémentaires n’ont pas été affichés.}}",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index d4b7214ba4ef910b9b8ff561f520b7b36a655189..fd0fd1477d251aeed92456aebfa70626809d4f3c 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -53,6 +53,7 @@
+     }
+   },
+   "python-code-block": {
++    "warning-location": "(riga {lineNumber})",
+     "stdout-truncated": "L’output (stdout) è stato abbreviato. L’inizio e la fine sono conservati.",
+     "stderr-truncated": "L’output diagnostico (stderr) è stato abbreviato. L’inizio e la fine sono conservati.",
+     "warnings-omitted": "{count, plural, one {# ulteriore avviso non è stato visualizzato.} other {# ulteriori avvisi non sono stati visualizzati.}}",
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index 819e07aa18bd28f1dc762984baf2a5dc151d9d42..fcf559a8446509db60f32e36f964a06068ba84b3 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -12,10 +12,16 @@ import CodeBlock from './code-block';
+ import MarkdownDisplay from './markdown-display';
+ import * as pdfDownloadModule from './code-block-pdf-download';
+ 
++const mockWarningLocationTranslation = vi.hoisted(() => vi.fn());
++
+ // Mock next-intl
+ vi.mock('next-intl', () => ({
+   useTranslations: () => {
+     const t = (key: string, params?: Record<string, unknown>) => {
++      if (key === 'warning-location') {
++        mockWarningLocationTranslation(key, params);
++        return `(Zeile ${params?.lineNumber})`;
++      }
+       if (key === 'warnings-omitted') return `warnings-omitted:${params?.count}`;
+       if (key === 'download-pdf-aria' && params?.filename) {
+         return `${params.filename} herunterladen`;
+@@ -116,6 +122,7 @@ describe('CodeBlock output UI integration', () => {
+       })),
+     );
+     mockExecutePython.mockReset();
++    mockWarningLocationTranslation.mockClear();
+     mockLoadPythonRuntime.mockClear();
+     mockCancelCurrentExecution.mockClear();
+     mockWriteText.mockClear();
+@@ -249,6 +256,42 @@ describe('CodeBlock output UI integration', () => {
+     await act(async () => disclosureButton().click());
+   }
+ 
++  it.each([22, 0])(
++    'localizes warning line %i while preserving native warning content',
++    async (lineNumber) => {
++      await renderAndRun({
++        status: 'success',
++        stdout: '',
++        stderr: '',
++        warnings: [{ category: 'UserWarning', message: 'ORIGINAL_WARNING', lineNumber }],
++        plots: [],
++      });
++
++      expect(mockWarningLocationTranslation).toHaveBeenCalledWith('warning-location', {
++        lineNumber: String(lineNumber),
++      });
++      const warning = container.querySelector('[data-testid="python-code-warnings"] .font-mono');
++      expect(warning?.querySelector('.font-semibold')?.textContent).toBe('UserWarning');
++      expect(warning?.querySelector('span:last-child')?.textContent).toBe('ORIGINAL_WARNING');
++      expect(warning?.textContent).toBe(`UserWarning (Zeile ${lineNumber}): ORIGINAL_WARNING`);
++    },
++  );
++
++  it('omits warning location when the line number is absent', async () => {
++    await renderAndRun({
++      status: 'success',
++      stdout: '',
++      stderr: '',
++      warnings: [{ category: 'UserWarning', message: 'ORIGINAL_WARNING' }],
++      plots: [],
++    });
++
++    expect(mockWarningLocationTranslation).not.toHaveBeenCalled();
++    const warning = container.querySelector('[data-testid="python-code-warnings"] .font-mono');
++    expect(warning?.querySelector('.text-muted-foreground')).toBeNull();
++    expect(warning?.textContent).toBe('UserWarning: ORIGINAL_WARNING');
++  });
++
+   it.each(['stdout', 'stderr'] as const)(
+     'shows only the %s truncation notice for independent overflow',
+     async (stream) => {
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 5832cdcef579133be5bcf9120eb08e6bfc188d8b..6c711d0d3e9a6553de22bc9982011a6abafe099d 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -311,7 +311,10 @@ export default function CodeBlock({
+                     {warning.category}
+                   </span>
+                   {warning.lineNumber !== undefined && (
+-                    <span className="text-muted-foreground"> (line {warning.lineNumber})</span>
++                    <span className="text-muted-foreground">
++                      {' '}
++                      {t('warning-location', { lineNumber: String(warning.lineNumber) })}
++                    </span>
+                   )}
+                   : <span>{warning.message}</span>
+                 </div>
+diff --git a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+index 99fe851227010aee1b4d88c47695503c23017886..93fd0d59ab804771cdcdaf735cd27d2e77d6f35c 100644
+--- a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
++++ b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+@@ -48,6 +48,7 @@ print("Berechnung trotz Warnung erfolgreich")`;
+ 
+ export function PythonRuntimePoc() {
+   const t = useTranslations('python-runtime-poc');
++  const tCodeBlock = useTranslations('python-code-block');
+   const [status, setStatus] = useState<ExecutionStatus>('idle');
+   const [result, setResult] = useState<PythonExecutionResult>();
+   const [plotUrls, setPlotUrls] = useState<string[]>([]);
+@@ -195,7 +196,10 @@ export function PythonRuntimePoc() {
+                     {w.category}
+                   </span>
+                   {w.lineNumber !== undefined && (
+-                    <span className="text-muted-foreground"> (line {w.lineNumber})</span>
++                    <span className="text-muted-foreground">
++                      {' '}
++                      {tCodeBlock('warning-location', { lineNumber: String(w.lineNumber) })}
++                    </span>
+                   )}
+                   : <span>{w.message}</span>
+                 </div>

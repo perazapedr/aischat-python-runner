@@ -1,0 +1,583 @@
+From 7cea6999b70d856ad4cec28727c2205c5de9d2d1 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Thu, 8 Oct 2026 01:23:52 +0200
+Subject: feat(python-runner): improve code block UX and accessibility
+
+
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index effe7155d02a17812b47fca244610804b117cf51..4ba25c0e46a9da9d3b498f3bff73bc37b2c28211 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -53,6 +53,8 @@
+     }
+   },
+   "python-code-block": {
++    "generating": "جارٍ إنشاء كود Python…",
++    "execution-completed": "اكتمل تنفيذ Python.",
+     "pdf-rejections": {
+       "title": "تعذّر إتاحة بعض مخرجات PDF.",
+       "invalid-pdf": "لم يجتز هذا الملف فحوصات مخرجات PDF في AIS.chat. تأكّد من حفظ ملف PDF وإغلاقه بالكامل.",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 1b283dc0259a0870577f3b6328e921cab62d9034..bc7fd19643798fa868299f8f2d488f0f21e356fc 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -861,6 +861,8 @@
+     }
+   },
+   "python-code-block": {
++    "generating": "Python-Code wird erstellt …",
++    "execution-completed": "Python-Ausführung abgeschlossen.",
+     "pdf-rejections": {
+       "title": "Einige PDF-Ausgaben konnten nicht bereitgestellt werden.",
+       "invalid-pdf": "Diese Datei hat die PDF-Ausgabeprüfung von AIS.chat nicht bestanden. Speichere und schließe das PDF vollständig.",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index 7936765d96c3b89f68543b2afde6b44e94291ad8..5a08994ef82285008b4ae7fa1aef515ef928beb3 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -53,6 +53,8 @@
+     }
+   },
+   "python-code-block": {
++    "generating": "Python code is being generated…",
++    "execution-completed": "Python execution completed.",
+     "pdf-rejections": {
+       "title": "Some PDF output could not be made available.",
+       "invalid-pdf": "This file did not pass AIS.chat’s PDF output checks. Make sure the PDF is fully saved and closed.",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index 477405997fb499e6a6828b4801efdb37096f917e..ad4fcc3d8eb70009833e9bd4fe4c5b70238602b6 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -53,6 +53,8 @@
+     }
+   },
+   "python-code-block": {
++    "generating": "Génération du code Python…",
++    "execution-completed": "Exécution Python terminée.",
+     "pdf-rejections": {
+       "title": "Certaines sorties PDF n’ont pas pu être mises à disposition.",
+       "invalid-pdf": "Ce fichier n’a pas passé les vérifications de sortie PDF d’AIS.chat. Veillez à enregistrer et à fermer complètement le PDF.",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index 02c7f58a35f513926fdc7d1acf199e08e1165ad0..229dd39d58b0431267ac5d3337a91e1a4f4e9373 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -53,6 +53,8 @@
+     }
+   },
+   "python-code-block": {
++    "generating": "Generazione del codice Python…",
++    "execution-completed": "Esecuzione Python completata.",
+     "pdf-rejections": {
+       "title": "Non è stato possibile rendere disponibili alcuni output PDF.",
+       "invalid-pdf": "Questo file non ha superato i controlli di output PDF di AIS.chat. Assicurati che il PDF sia stato salvato e chiuso completamente.",
+diff --git a/apps/chat-bot/src/components/chat/chat-box.tsx b/apps/chat-bot/src/components/chat/chat-box.tsx
+index 5168fe1d080a56aca94c91a852bd0380fde41411..34fe8521cd8a7e2bef1c7459ce3a7ed2db9fb0c0 100644
+--- a/apps/chat-bot/src/components/chat/chat-box.tsx
++++ b/apps/chat-bot/src/components/chat/chat-box.tsx
+@@ -187,10 +187,11 @@ export function ChatBox({
+       </div>
+     ) : null;
+ 
++  const isStreaming = children.role === 'assistant' && isLastNonUser && status === 'streaming';
+   const enablePythonExecution =
+     children.role === 'assistant' && !(isLastNonUser && status === 'streaming');
+   const messageContent = (
+-    <MarkdownDisplay enablePythonExecution={enablePythonExecution}>
++    <MarkdownDisplay enablePythonExecution={enablePythonExecution} isStreaming={isStreaming}>
+       {children.content}
+     </MarkdownDisplay>
+   );
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index ad3ec034a113e0741e72696f33251f2635802a95..922bb316a5ed19a70373de78c2cd00b9c527fe8a 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -42,6 +42,8 @@ vi.mock('next-intl', async (importOriginal) => {
+           );
+         }
+         if (
++          key === 'generating' ||
++          key === 'execution-completed' ||
+           key === 'pdf-download-error' ||
+           key === 'plot-preview-failed' ||
+           key === 'animation-preview-failed'
+@@ -642,36 +644,248 @@ describe('CodeBlock output UI integration', () => {
+     expect(mockExecutePython).not.toHaveBeenCalled();
+   });
+ 
+-  it('keeps streaming source visible until the existing renderer switch mounts an initially collapsed block', async () => {
+-    await act(async () => root.render(<MarkdownDisplay>{'```python\nprint('}</MarkdownDisplay>));
+-    expect(container.querySelector('button[aria-controls]')).toBeNull();
+-    expect(container.querySelector('[hidden]')).toBeNull();
+-    expect(buttonsByName('Python ausführen')).toHaveLength(0);
+-
+-    const completed = '```python\nprint(1)\n```';
+-    await act(async () => root.render(<MarkdownDisplay>{completed}</MarkdownDisplay>));
+-    expect(container.querySelector('button[aria-controls]')).toBeNull();
++  it('conceals Python through streaming updates and closed fences, then permits explicit inspection', async () => {
++    const otherControl = document.createElement('button');
++    document.body.appendChild(otherControl);
++    otherControl.focus();
++    let shell: Element | null = null;
++    for (const code of ['print(', 'print("hello")', 'print("hello")\n# more code']) {
++      await act(async () =>
++        root.render(<MarkdownDisplay isStreaming>{'```python\n' + code}</MarkdownDisplay>),
++      );
++      expect(container.textContent).toBe('Python-Code wird erstellt …');
++      expect(container.querySelector('code, button, [aria-controls]')).toBeNull();
++      expect(container.textContent).not.toContain(code);
++      expect(mockExecutePython).not.toHaveBeenCalled();
++      expect(document.activeElement).toBe(otherControl);
++      if (shell) expect(container.querySelector('span')).toBe(shell);
++      shell = container.querySelector('span');
++    }
++    const completed = '```python\nprint("hello")\n# more code\n```';
++    await act(async () =>
++      root.render(
++        <MarkdownDisplay isStreaming enablePythonExecution>
++          {completed}
++        </MarkdownDisplay>,
++      ),
++    );
++    expect(container.textContent).toBe('Python-Code wird erstellt …');
++    expect(container.querySelector('button, code')).toBeNull();
+     await act(async () =>
+       root.render(<MarkdownDisplay enablePythonExecution>{completed}</MarkdownDisplay>),
+     );
++    expect(container.textContent).not.toContain('Python-Code wird erstellt');
+     expect(sourceRegion().hidden).toBe(true);
++    expect(disclosureButton().getAttribute('aria-expanded')).toBe('false');
++    expect(buttonsByName('Python ausführen')).toHaveLength(1);
++    expect(document.activeElement).toBe(otherControl);
++    otherControl.remove();
+     await toggleSource();
+     const region = sourceRegion();
++    expect(region.hidden).toBe(false);
++    expect(region.querySelector('pre')?.textContent).toBe('print("hello")\n# more code');
+     await act(async () =>
+       root.render(<MarkdownDisplay enablePythonExecution>{completed}</MarkdownDisplay>),
+     );
+     expect(sourceRegion()).toBe(region);
+     expect(region.hidden).toBe(false);
++    await toggleSource();
++    expect(region.hidden).toBe(true);
++  });
+ 
+-    await act(async () => root.render(<MarkdownDisplay>{completed}</MarkdownDisplay>));
++  it('guards streaming Python even if execution is enabled, and clears generation on completion', async () => {
+     await act(async () =>
+-      root.render(<MarkdownDisplay enablePythonExecution>{completed}</MarkdownDisplay>),
++      root.render(
++        <CodeBlock isStreaming enablePythonExecution language="python" code="print(1)" />,
++      ),
++    );
++    expect(container.textContent).toBe('Python-Code wird erstellt …');
++    expect(container.querySelector('pre, button')).toBeNull();
++    await act(async () =>
++      root.render(<CodeBlock enablePythonExecution language="python" code="print(2)" />),
+     );
+-    expect(sourceRegion()).not.toBe(region);
+     expect(sourceRegion().hidden).toBe(true);
+-    expect(mockExecutePython).not.toHaveBeenCalled();
++    await toggleSource();
++    expect(sourceRegion().textContent).toBe('print(2)');
++  });
++
++  it.each(['javascript', 'py', 'python3', 'Python', ''])(
++    'preserves ordinary streaming and finished source for %s',
++    async (language) => {
++      const markdown = 'Prose `inline`\n\n```' + language + '\nSOURCE\n```';
++      for (const isStreaming of [true, false]) {
++        await act(async () =>
++          root.render(
++            <MarkdownDisplay isStreaming={isStreaming} enablePythonExecution>
++              {markdown}
++            </MarkdownDisplay>,
++          ),
++        );
++        expect(container.textContent).toContain('Prose inline');
++        expect(container.querySelector('pre')?.textContent).toContain('SOURCE');
++        expect(container.querySelector('pre')?.closest('[hidden]')).toBeNull();
++        expect(container.querySelector('button[aria-controls]')).toBeNull();
++        expect(buttonsByName('Python ausführen')).toHaveLength(0);
++      }
++    },
++  );
++
++  const emptySuccess: PythonExecutionResult = {
++    status: 'success',
++    stdout: '',
++    stderr: '',
++    warnings: [],
++    plots: [],
++  };
++
++  function completionStatus() {
++    return container.querySelector('[data-testid="python-execution-completion"]')!;
++  }
++
++  it.each(['top', 'bottom'] as const)(
++    'preserves the focused %s execution button through every phase and success',
++    async (placement) => {
++      let finishLoading!: () => void;
++      let finishRun!: (result: PythonExecutionResult) => void;
++      mockLoadPythonRuntime.mockReturnValueOnce(
++        new Promise<void>((resolve) => {
++          finishLoading = resolve;
++        }),
++      );
++      mockExecutePython.mockReturnValueOnce(
++        new Promise<PythonExecutionResult>((resolve) => {
++          finishRun = resolve;
++        }),
++      );
++      await act(async () =>
++        root.render(<CodeBlock language="python" code="print(1)" enablePythonExecution />),
++      );
++      if (placement === 'bottom') await toggleSource();
++      const index = placement === 'bottom' ? 1 : 0;
++      const button = buttonsByName('Python ausführen')[index]!;
++      button.focus();
++      await act(async () => button.click());
++      expect(buttonsByName('Ausführung stoppen')[index]).toBe(button);
++      expect(document.activeElement).toBe(button);
++      await act(async () => finishLoading());
++      const options = mockExecutePython.mock.calls[0]![1] as {
++        onPhaseChange: (phase: string) => void;
++      };
++      for (const phase of ['loading-packages', 'executing']) {
++        await act(async () => options.onPhaseChange(phase));
++        expect(buttonsByName('Ausführung stoppen')[index]).toBe(button);
++        expect(document.activeElement).toBe(button);
++      }
++      await act(async () => finishRun(emptySuccess));
++      expect(buttonsByName('Python ausführen')[index]).toBe(button);
++      expect(document.activeElement).toBe(button);
++      expect(sourceRegion().hidden).toBe(placement === 'top');
++    },
++  );
++
++  it('leaves focus on the user-selected disclosure after execution', async () => {
++    let finishRun!: (result: PythonExecutionResult) => void;
++    mockExecutePython.mockReturnValueOnce(
++      new Promise<PythonExecutionResult>((resolve) => {
++        finishRun = resolve;
++      }),
++    );
++    await act(async () =>
++      root.render(<CodeBlock language="python" code="print(1)" enablePythonExecution />),
++    );
++    buttonsByName('Python ausführen')[0]!.focus();
++    await clickRun();
++    const disclosure = disclosureButton();
++    disclosure.focus();
++    await act(async () => finishRun(emptySuccess));
++    expect(document.activeElement).toBe(disclosure);
+   });
+ 
++  it('preserves focused Stop through cancellation and returns to the same Run button', async () => {
++    let finishRun!: (result: PythonExecutionResult) => void;
++    mockExecutePython.mockReturnValueOnce(
++      new Promise<PythonExecutionResult>((resolve) => {
++        finishRun = resolve;
++      }),
++    );
++    mockCancelCurrentExecution.mockImplementationOnce(() =>
++      finishRun({
++        ...emptySuccess,
++        status: 'error',
++        error: createPythonCancelledError(),
++      }),
++    );
++    await act(async () =>
++      root.render(<CodeBlock language="python" code="print(1)" enablePythonExecution />),
++    );
++    const button = buttonsByName('Python ausführen')[0]!;
++    button.focus();
++    await clickRun();
++    await act(async () => button.click());
++    expect(mockCancelCurrentExecution).toHaveBeenCalledTimes(1);
++    expect(buttonsByName('Python ausführen')[0]).toBe(button);
++    expect(document.activeElement).toBe(button);
++    expect(completionStatus().textContent).toBe('');
++    expect(container.querySelector('[data-testid="python-code-error"]')?.textContent).toContain(
++      'gestoppt',
++    );
++  });
++
++  it.each(['hello', ''])('announces success once, including stdout=%j', async (stdout) => {
++    await renderAndRun({ ...emptySuccess, stdout });
++    const region = completionStatus();
++    expect(region.getAttribute('role')).toBe('status');
++    expect(region.getAttribute('aria-live')).toBe('polite');
++    expect(region.getAttribute('aria-atomic')).toBe('true');
++    expect(region.textContent).toBe('Python-Ausführung abgeschlossen.');
++    expect(container.querySelectorAll('[data-testid="python-execution-completion"]')).toHaveLength(
++      1,
++    );
++    expect(sourceRegion().hidden).toBe(true);
++  });
++
++  it('clears the same completion region at each start and announces both successful runs', async () => {
++    await act(async () =>
++      root.render(<CodeBlock language="python" code="print(1)" enablePythonExecution />),
++    );
++    const region = completionStatus();
++    expect(region.textContent).toBe('');
++    for (let run = 0; run < 2; run++) {
++      let finishRun!: (result: PythonExecutionResult) => void;
++      mockExecutePython.mockReturnValueOnce(
++        new Promise<PythonExecutionResult>((resolve) => {
++          finishRun = resolve;
++        }),
++      );
++      await clickRun();
++      expect(completionStatus()).toBe(region);
++      expect(region.textContent).toBe('');
++      await act(async () => finishRun(emptySuccess));
++      expect(completionStatus()).toBe(region);
++      expect(region.textContent).toBe('Python-Ausführung abgeschlossen.');
++      await toggleSource();
++      expect(completionStatus()).toBe(region);
++    }
++  });
++
++  it.each([
++    { kind: 'python', type: 'ValueError', message: 'bad', traceback: 'trace' },
++    createPythonTimeoutError(),
++    createPythonCancelledError(),
++    createPythonRuntimeError(new Error('runtime failure')),
++  ] satisfies PythonExecutionError[])(
++    'clears prior success and never announces success for $kind',
++    async (error) => {
++      await renderAndRun(emptySuccess);
++      expect(completionStatus().textContent).toBe('Python-Ausführung abgeschlossen.');
++      mockExecutePython.mockResolvedValueOnce({ ...emptySuccess, status: 'error', error });
++      await clickRun();
++      expect(completionStatus().textContent).toBe('');
++      expect(container.querySelector('[data-testid="python-code-error"]')).not.toBeNull();
++      expect(sourceRegion().hidden).toBe(true);
++    },
++  );
++
+   it.each(['top', 'bottom'])(
+     'executes once from the %s action and replaces output on rerun',
+     async (position) => {
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 1792cd31d8279e1cc5c33f371d2e428ce1f772a3..da2b1fbfb04fec217c327c6b1a175983b0843fd5 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -31,6 +31,7 @@ type CodeBlockProps = Omit<React.ComponentProps<'code'>, 'children' | 'className
+   code: string;
+   language: string;
+   enablePythonExecution: boolean;
++  isStreaming?: boolean;
+ };
+ 
+ type ExecutionStatus = 'idle' | 'loading' | 'loading-packages' | 'running' | 'success' | 'error';
+@@ -53,6 +54,7 @@ export default function CodeBlock({
+   code,
+   language,
+   enablePythonExecution,
++  isStreaming = false,
+   ...props
+ }: CodeBlockProps) {
+   const t = useTranslations('python-code-block');
+@@ -79,11 +81,14 @@ export default function CodeBlock({
+     result: PythonExecutionResult;
+     previews: ImagePreview[];
+   }>();
+-  const isPythonExecutable = isExecutablePythonCodeBlock({
+-    code,
+-    language,
+-    enablePythonExecution,
+-  });
++  const isPythonGenerating = isStreaming && language === 'python';
++  const isPythonExecutable =
++    !isStreaming &&
++    isExecutablePythonCodeBlock({
++      code,
++      language,
++      enablePythonExecution,
++    });
+   const isBusy = status === 'loading' || status === 'loading-packages' || status === 'running';
+   const rejectedPdfs = result?.status === 'success' ? (result.rejectedPdfs ?? []) : [];
+   const rejectedPdfsOmitted = result?.status === 'success' ? result.rejectedPdfsOmitted : undefined;
+@@ -213,69 +218,47 @@ export default function CodeBlock({
+ 
+   function renderPythonAction(placement: 'top' | 'bottom') {
+     const testIdSuffix = placement === 'bottom' ? '-bottom' : '';
++    const label = t(isBusy ? 'stop' : 'run');
++    const busyLabel = status === 'loading-packages' ? 'loading-packages' : 'loading';
+     return (
+       isPythonExecutable && (
+-        <>
+-          {status === 'loading' && (
+-            <Button
+-              type="button"
+-              variant="ghost"
+-              size="sm"
+-              onClick={stopPython}
+-              aria-label={t('stop')}
+-              title={t('stop')}
+-              data-testid={`stop-python-code${testIdSuffix}`}
+-            >
+-              <Spinner aria-label={t('loading')} />
+-              {t('loading')}
+-            </Button>
+-          )}
+-          {status === 'loading-packages' && (
+-            <Button
+-              type="button"
+-              variant="ghost"
+-              size="sm"
+-              onClick={stopPython}
+-              aria-label={t('stop')}
+-              title={t('stop')}
+-              data-testid={`stop-python-code${testIdSuffix}`}
+-            >
+-              <Spinner aria-label={t('loading-packages')} />
+-              {t('loading-packages')}
+-            </Button>
+-          )}
+-          {status === 'running' && (
+-            <Button
+-              type="button"
+-              variant="ghost"
+-              size="sm"
+-              onClick={stopPython}
+-              aria-label={t('stop')}
+-              title={t('stop')}
+-              data-testid={`stop-python-code${testIdSuffix}`}
+-            >
+-              <StopIcon className="w-4 h-4" data-icon="inline-start" />
+-              {t('running')}
+-            </Button>
+-          )}
+-          {!isBusy && (
+-            <Button
+-              type="button"
+-              variant="ghost"
+-              size="sm"
+-              onClick={runPython}
+-              aria-label={t('run')}
+-              data-testid={`run-python-code${testIdSuffix}`}
+-            >
+-              <PlayIcon data-icon="inline-start" />
+-              {t('run')}
+-            </Button>
++        <Button
++          type="button"
++          variant="ghost"
++          size="sm"
++          onClick={isBusy ? stopPython : runPython}
++          aria-label={label}
++          title={isBusy ? label : undefined}
++          data-testid={`${isBusy ? 'stop' : 'run'}-python-code${testIdSuffix}`}
++        >
++          {isBusy ? (
++            status === 'running' ? (
++              <StopIcon data-icon="inline-start" />
++            ) : (
++              <Spinner aria-label={t(busyLabel)} />
++            )
++          ) : (
++            <PlayIcon data-icon="inline-start" />
+           )}
+-        </>
++          {isBusy ? t(status === 'running' ? 'running' : busyLabel) : label}
++        </Button>
+       )
+     );
+   }
+ 
++  if (isPythonGenerating) {
++    return (
++      <div className="flex flex-col py-2 text-sm max-w-full">
++        <div className="flex flex-wrap items-center bg-gray-300 py-2 px-2">
++          <span className="inline-flex min-h-10 items-center gap-2">
++            <Spinner aria-hidden="true" />
++            {t('generating')}
++          </span>
++        </div>
++      </div>
++    );
++  }
++
+   return (
+     <div className="flex flex-col py-2 text-sm max-w-full">
+       <div className="flex flex-wrap items-center justify-center bg-gray-300 py-2 px-2">
+@@ -630,6 +613,17 @@ export default function CodeBlock({
+           )}
+         </div>
+       )}
++      {isPythonExecutable && (
++        <div
++          role="status"
++          aria-live="polite"
++          aria-atomic="true"
++          className="sr-only"
++          data-testid="python-execution-completion"
++        >
++          {status === 'success' ? t('execution-completed') : ''}
++        </div>
++      )}
+     </div>
+   );
+ }
+diff --git a/apps/chat-bot/src/components/chat/markdown-display.tsx b/apps/chat-bot/src/components/chat/markdown-display.tsx
+index 5db7c314b5060d618cada164b9229e4c2d6071ec..5055cf9ec733a4001b95ded034fae87a296ba875 100644
+--- a/apps/chat-bot/src/components/chat/markdown-display.tsx
++++ b/apps/chat-bot/src/components/chat/markdown-display.tsx
+@@ -12,6 +12,7 @@ import { extractCodeBlockLanguage } from './python-code-block-eligibility';
+ type MarkdownDisplayProps = {
+   children: string;
+   enablePythonExecution?: boolean;
++  isStreaming?: boolean;
+ };
+ 
+ const KATEX_RENDER_OPTIONS = {
+@@ -28,7 +29,10 @@ function preprocessMathDelimiters(markdown: string) {
+   );
+ }
+ 
+-function createCodeRenderer(enablePythonExecution: boolean): NonNullable<Components['code']> {
++function createCodeRenderer(
++  enablePythonExecution: boolean,
++  isStreaming = false,
++): NonNullable<Components['code']> {
+   // eslint-disable-next-line @typescript-eslint/no-unused-vars
+   return function MarkdownCodeRenderer({ className, children, node, ...props }) {
+     const sanitizedText =
+@@ -48,6 +52,7 @@ function createCodeRenderer(enablePythonExecution: boolean): NonNullable<Compone
+         code={sanitizedText}
+         language={language}
+         enablePythonExecution={enablePythonExecution}
++        isStreaming={isStreaming}
+         {...props}
+       />
+     );
+@@ -56,10 +61,12 @@ function createCodeRenderer(enablePythonExecution: boolean): NonNullable<Compone
+ 
+ const codeRenderer = createCodeRenderer(false);
+ const pythonEnabledCodeRenderer = createCodeRenderer(true);
++const streamingCodeRenderer = createCodeRenderer(false, true);
+ 
+ export default function MarkdownDisplay({
+   children: _children,
+   enablePythonExecution = false,
++  isStreaming = false,
+ }: MarkdownDisplayProps) {
+   const children = preprocessMathDelimiters(_children);
+ 
+@@ -245,7 +252,11 @@ export default function MarkdownDisplay({
+               </p>
+             );
+           },
+-          code: enablePythonExecution ? pythonEnabledCodeRenderer : codeRenderer,
++          code: isStreaming
++            ? streamingCodeRenderer
++            : enablePythonExecution
++              ? pythonEnabledCodeRenderer
++              : codeRenderer,
+         }}
+       >
+         {children}

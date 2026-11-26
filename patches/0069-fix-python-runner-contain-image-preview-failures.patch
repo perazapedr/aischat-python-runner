@@ -1,0 +1,528 @@
+From a06d511772e500cc6049f4b6aaf042a7ebe7016d Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Thu, 8 Oct 2026 00:47:30 +0200
+Subject: fix(python-runner): contain image preview failures
+
+
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index ae7c2a2d1c0ff6150dbbab292c7a48fb72f29ddb..effe7155d02a17812b47fca244610804b117cf51 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -105,6 +105,7 @@
+     "traceback": "تتبّع الخطأ",
+     "unknown-error": "خطأ غير معروف",
+     "plot-alt": "مخطط بايثون {index}",
++    "plot-preview-failed": "تعذّر عرض معاينة المخطط.",
+     "animation-alt": "رسوم بايثون المتحركة",
+     "show-animation": "إظهار الرسوم المتحركة",
+     "hide-animation": "إخفاء الرسوم المتحركة",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 58fa0e75dbb31556d88e35437c20aaf5d05f2457..1b283dc0259a0870577f3b6328e921cab62d9034 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -913,6 +913,7 @@
+     "traceback": "Traceback",
+     "unknown-error": "Unbekannter Fehler",
+     "plot-alt": "Python-Plot {index}",
++    "plot-preview-failed": "Die Diagrammvorschau konnte nicht angezeigt werden.",
+     "animation-alt": "Python-Animation",
+     "show-animation": "Animation anzeigen",
+     "hide-animation": "Animation ausblenden",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index 0449e616d9afc30f59f2007fb26c63b5a1d70da4..7936765d96c3b89f68543b2afde6b44e94291ad8 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -105,6 +105,7 @@
+     "traceback": "Traceback",
+     "unknown-error": "Unknown error",
+     "plot-alt": "Python plot {index}",
++    "plot-preview-failed": "The plot preview could not be displayed.",
+     "animation-alt": "Python animation",
+     "show-animation": "Show animation",
+     "hide-animation": "Hide animation",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index 3d46d4cbb48605744be5c0fad412b506c8a73c64..477405997fb499e6a6828b4801efdb37096f917e 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -105,6 +105,7 @@
+     "traceback": "Traceback",
+     "unknown-error": "Erreur inconnue",
+     "plot-alt": "Graphique Python {index}",
++    "plot-preview-failed": "L’aperçu du graphique n’a pas pu être affiché.",
+     "animation-alt": "Animation Python",
+     "show-animation": "Afficher l’animation",
+     "hide-animation": "Masquer l’animation",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index 9c5a51abb9556f2d0f58f257eb6ab39ee0bf7715..02c7f58a35f513926fdc7d1acf199e08e1165ad0 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -105,6 +105,7 @@
+     "traceback": "Traceback",
+     "unknown-error": "Errore sconosciuto",
+     "plot-alt": "Grafico Python {index}",
++    "plot-preview-failed": "Non è stato possibile visualizzare l’anteprima del grafico.",
+     "animation-alt": "Animazione Python",
+     "show-animation": "Mostra animazione",
+     "hide-animation": "Nascondi animazione",
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index bce5989f7d9090bef532e5fb87c1581545a63c4f..ad3ec034a113e0741e72696f33251f2635802a95 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -41,7 +41,13 @@ vi.mock('next-intl', async (importOriginal) => {
+             params as Parameters<typeof actual>[1],
+           );
+         }
+-        if (key === 'pdf-download-error') return actual('pdf-download-error');
++        if (
++          key === 'pdf-download-error' ||
++          key === 'plot-preview-failed' ||
++          key === 'animation-preview-failed'
++        ) {
++          return actual(key);
++        }
+         if (key === 'warning-location') {
+           mockWarningLocationTranslation(key, params);
+           return `(Zeile ${params?.lineNumber})`;
+@@ -72,7 +78,6 @@ vi.mock('next-intl', async (importOriginal) => {
+           'animation-alt': 'Python-Animation',
+           'show-animation': 'Animation anzeigen',
+           'hide-animation': 'Animation ausblenden',
+-          'animation-preview-failed': 'Die Animation konnte nicht angezeigt werden.',
+           'pdf-badge': 'PDF',
+           download: 'Herunterladen',
+         };
+@@ -179,7 +184,10 @@ describe('CodeBlock output UI integration', () => {
+     await unmount();
+     expect(motionListeners.size).toBe(0);
+     expect(mockRevokeObjectURL.mock.calls.map(([url]) => url).sort()).toEqual(
+-      mockCreateObjectURL.mock.results.map(({ value }) => value).sort(),
++      mockCreateObjectURL.mock.results
++        .filter(({ type }) => type === 'return')
++        .map(({ value }) => value)
++        .sort(),
+     );
+     container.remove();
+     vi.restoreAllMocks();
+@@ -853,6 +861,233 @@ describe('CodeBlock output UI integration', () => {
+     expect(mockExecutePython).not.toHaveBeenCalled();
+   });
+ 
++  function mixedPreviewResult(
++    plotCount = 1,
++  ): Extract<PythonExecutionResult, { status: 'success' }> {
++    return {
++      ...gifResult(),
++      stdout: 'PREVIEW_STDOUT',
++      stderr: 'PREVIEW_STDERR',
++      warnings: [{ category: 'UserWarning', message: 'PREVIEW_WARNING' }],
++      plots: Array.from({ length: plotCount }, (_, index) => ({
++        mimeType: 'image/png' as const,
++        data: new Uint8Array([0x89, index]),
++        width: 320,
++        height: 240,
++      })),
++      pdfs: [{ mimeType: 'application/pdf', filename: 'preview.pdf', data: dummyPdfBytes }],
++    };
++  }
++
++  function expectSuccessfulMixedOutput(result: PythonExecutionResult) {
++    expect(result.status).toBe('success');
++    expect(container.querySelector('[data-testid="python-code-error"]')).toBeNull();
++    expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++      'PREVIEW_STDOUT',
++    );
++    expect(container.querySelector('[data-testid="python-code-stderr"]')?.textContent).toContain(
++      'PREVIEW_STDERR',
++    );
++    expect(container.querySelector('[data-testid="python-code-warnings"]')?.textContent).toContain(
++      'PREVIEW_WARNING',
++    );
++    expect(container.querySelector('[data-testid="python-pdf-filename-0"]')?.textContent).toBe(
++      'preview.pdf',
++    );
++    expect(
++      container.querySelector<HTMLButtonElement>('[data-testid="run-python-code"]')?.disabled,
++    ).toBe(false);
++  }
++
++  it('contains a PNG URL failure locally and recovers on the next explicit rerun', async () => {
++    const result = mixedPreviewResult();
++    const original = JSON.stringify(result);
++    mockCreateObjectURL.mockImplementationOnce(() => {
++      throw new Error('INTERNAL_URL_FAILURE');
++    });
++    await expect(renderAndRun(result)).resolves.toBeUndefined();
++    const alert = container.querySelector('[data-testid="python-plot-error-0"]');
++    expect(alert?.getAttribute('role')).toBe('alert');
++    expect(alert?.textContent).toBe('Die Diagrammvorschau konnte nicht angezeigt werden.');
++    expect(container.querySelector('[data-testid="python-plot-0"]')).toBeNull();
++    expect(animationImage()).not.toBeNull();
++    expectSuccessfulMixedOutput(result);
++    expect(JSON.stringify(result)).toBe(original);
++    expect(container.textContent).not.toContain('INTERNAL_URL_FAILURE');
++    await toggleSource();
++    expect(sourceRegion().hidden).toBe(false);
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(2);
++
++    await renderAndRun(mixedPreviewResult());
++    expect(container.querySelector('[data-testid="python-plot-error-0"]')).toBeNull();
++    expect(container.querySelector('[data-testid="python-plot-0"]')).not.toBeNull();
++  });
++
++  it.each(['replacement', 'unmount'] as const)(
++    'preserves PNG order and revokes allocations before and after a failed sibling on %s',
++    async (cleanup) => {
++      mockCreateObjectURL
++        .mockReturnValueOnce('blob:first')
++        .mockImplementationOnce(() => {
++          throw new Error('second allocation failed');
++        })
++        .mockReturnValueOnce('blob:third');
++      const result = mixedPreviewResult(3);
++      await expect(renderAndRun(result)).resolves.toBeUndefined();
++      const plots = container.querySelector('[data-testid="python-code-plots"]')!;
++      expect(Array.from(plots.children, (child) => child.getAttribute('data-testid'))).toEqual([
++        'python-plot-0',
++        'python-plot-error-1',
++        'python-plot-2',
++      ]);
++      expect(plots.querySelector('img')?.alt).toBe('Python-Plot 1');
++      expect(plots.querySelector<HTMLImageElement>('[data-testid="python-plot-2"]')?.alt).toBe(
++        'Python-Plot 3',
++      );
++      expect(plots.querySelector('[data-testid="python-plot-0"]')?.getAttribute('src')).toBe(
++        'blob:first',
++      );
++      expect(plots.querySelector('[data-testid="python-plot-2"]')?.getAttribute('src')).toBe(
++        'blob:third',
++      );
++      expect(plots.querySelector('[data-testid="python-plot-error-1"]')?.textContent).toBe(
++        'Die Diagrammvorschau konnte nicht angezeigt werden.',
++      );
++      expect(animationImage()).not.toBeNull();
++      expectSuccessfulMixedOutput(result);
++      expect(mockRevokeObjectURL).not.toHaveBeenCalled();
++
++      if (cleanup === 'unmount') await unmount();
++      else {
++        await renderAndRun({
++          status: 'success',
++          stdout: 'NEXT',
++          stderr: '',
++          warnings: [],
++          plots: [],
++        });
++        expect(container.querySelector('[data-testid="python-code-plots"]')).toBeNull();
++      }
++      expect(mockRevokeObjectURL.mock.calls).toEqual([
++        ['blob:first'],
++        ['blob:third'],
++        ['blob:output-4'],
++      ]);
++    },
++  );
++
++  it('removes only a failed PNG decode, retains URL ownership and resets on rerun', async () => {
++    const result = mixedPreviewResult(2);
++    const original = JSON.stringify(result);
++    await renderAndRun(result);
++    const image = container.querySelector<HTMLImageElement>('[data-testid="python-plot-0"]')!;
++    const sibling = container.querySelector('[data-testid="python-plot-1"]');
++    const run = container.querySelector<HTMLButtonElement>('[data-testid="run-python-code"]')!;
++    run.focus();
++    await act(async () => image.dispatchEvent(new Event('error')));
++    expect(container.querySelector('[data-testid="python-plot-0"]')).toBeNull();
++    const alert = container.querySelector('[data-testid="python-plot-error-0"]');
++    expect(alert?.getAttribute('role')).toBe('alert');
++    expect(alert?.textContent).toBe('Die Diagrammvorschau konnte nicht angezeigt werden.');
++    expect(container.querySelector('[data-testid="python-plot-1"]')).toBe(sibling);
++    expect(animationImage()).not.toBeNull();
++    expectSuccessfulMixedOutput(result);
++    expect(JSON.stringify(result)).toBe(original);
++    expect(document.activeElement).toBe(run);
++    expect(mockRevokeObjectURL).not.toHaveBeenCalled();
++    await toggleSource();
++    expect(container.querySelector('[data-testid="python-plot-error-0"]')).toBe(alert);
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(3);
++
++    let finish!: (result: PythonExecutionResult) => void;
++    mockExecutePython.mockReturnValueOnce(
++      new Promise<PythonExecutionResult>((resolve) => {
++        finish = resolve;
++      }),
++    );
++    await clickRun();
++    expect(container.querySelector('[data-testid="python-code-plots"]')).toBeNull();
++    expect(mockRevokeObjectURL.mock.calls).toEqual([
++      ['blob:output-1'],
++      ['blob:output-2'],
++      ['blob:output-3'],
++    ]);
++    await act(async () => finish(mixedPreviewResult()));
++    expect(container.querySelector('[data-testid="python-plot-0"]')).toBeNull();
++    await flushAnimationFrame();
++    expect(container.querySelector('[data-testid="python-plot-error-0"]')).toBeNull();
++    expect(container.querySelector('[data-testid="python-plot-0"]')?.getAttribute('src')).toBe(
++      'blob:output-4',
++    );
++    await unmount();
++    expect(mockRevokeObjectURL).toHaveBeenCalledWith('blob:output-4');
++    expect(mockRevokeObjectURL).toHaveBeenCalledWith('blob:output-5');
++  });
++
++  it('contains GIF URL failure, preserves mixed output and recovers on rerun', async () => {
++    mockCreateObjectURL.mockReturnValueOnce('blob:plot').mockImplementationOnce(() => {
++      throw new Error('INTERNAL_GIF_FAILURE');
++    });
++    const result = mixedPreviewResult();
++    const original = JSON.stringify(result);
++    await expect(renderAndRun(result)).resolves.toBeUndefined();
++    const alert = container.querySelector('[data-testid="python-animation-error-0"]');
++    expect(alert?.getAttribute('role')).toBe('alert');
++    expect(alert?.textContent).toBe('Die Animation konnte nicht angezeigt werden.');
++    expect(animationImage()).toBeNull();
++    expect(container.querySelector('[data-testid="python-plot-0"]')?.getAttribute('src')).toBe(
++      'blob:plot',
++    );
++    expectSuccessfulMixedOutput(result);
++    expect(JSON.stringify(result)).toBe(original);
++    expect(container.textContent).not.toContain('INTERNAL_GIF_FAILURE');
++    await toggleSource();
++    expect(sourceRegion().hidden).toBe(false);
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(2);
++    await renderAndRun(mixedPreviewResult());
++    expect(container.querySelector('[data-testid="python-animation-error-0"]')).toBeNull();
++    expect(animationImage()).not.toBeNull();
++    expect(mockRevokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:plot');
++  });
++
++  it.each(['image/png', 'image/gif'])(
++    'contains %s Blob construction failure at the same allocation boundary',
++    async (mimeType) => {
++      const NativeBlob = Blob;
++      vi.stubGlobal(
++        'Blob',
++        class extends NativeBlob {
++          constructor(parts?: BlobPart[], options?: BlobPropertyBag) {
++            if (options?.type === mimeType) throw new Error('INTERNAL_BLOB_FAILURE');
++            super(parts, options);
++          }
++        },
++      );
++      const result = mixedPreviewResult();
++      await expect(renderAndRun(result)).resolves.toBeUndefined();
++      expectSuccessfulMixedOutput(result);
++      const failed = mimeType === 'image/png' ? 'plot' : 'animation';
++      expect(
++        container.querySelector(`[data-testid="python-${failed}-error-0"]`)?.getAttribute('role'),
++      ).toBe('alert');
++      expect(container.textContent).not.toContain('INTERNAL_BLOB_FAILURE');
++      expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
++    },
++  );
++
++  it('revokes PNG URLs on unmount before the publication frame runs', async () => {
++    await act(async () =>
++      root.render(<CodeBlock code="import matplotlib" language="python" enablePythonExecution />),
++    );
++    mockExecutePython.mockResolvedValueOnce(mixedPreviewResult(2));
++    await clickRun();
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(3);
++    await unmount();
++    await flushAnimationFrame();
++    expect(container.querySelector('[data-testid="python-code-plots"]')).toBeNull();
++    expect(mockRevokeObjectURL).toHaveBeenCalledTimes(3);
++  });
++
+   it('renders one GIF Blob with unchanged bytes, dimensions and a responsive accessible image', async () => {
+     const result = gifResult();
+     await renderAndRun(result);
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index ee47826af8c83a35228ddb4220cb86f002e476c7..1792cd31d8279e1cc5c33f371d2e428ce1f772a3 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -34,6 +34,19 @@ type CodeBlockProps = Omit<React.ComponentProps<'code'>, 'children' | 'className
+ };
+ 
+ type ExecutionStatus = 'idle' | 'loading' | 'loading-packages' | 'running' | 'success' | 'error';
++type ImagePreview = { status: 'ready'; url: string } | { status: 'failed' };
++
++function createImagePreview(image: { data: BlobPart; mimeType: string }): ImagePreview {
++  try {
++    return {
++      status: 'ready',
++      url: URL.createObjectURL(new Blob([image.data], { type: image.mimeType })),
++    };
++  } catch {
++    return { status: 'failed' };
++  }
++}
++
+ const PDF_REJECTION_REASONS = ['invalid-pdf', 'inspection-failed', 'read-failed'] as const;
+ 
+ export default function CodeBlock({
+@@ -58,10 +71,13 @@ export default function CodeBlock({
+   ) {
+     setPdfDownloadErrors(undefined);
+   }
+-  const [plotUrls, setPlotUrls] = useState<string[]>([]);
++  const [plotPreview, setPlotPreview] = useState<{
++    result: PythonExecutionResult;
++    previews: ImagePreview[];
++  }>();
+   const [animationPreview, setAnimationPreview] = useState<{
+     result: PythonExecutionResult;
+-    urls: string[];
++    previews: ImagePreview[];
+   }>();
+   const isPythonExecutable = isExecutablePythonCodeBlock({
+     code,
+@@ -78,24 +94,23 @@ export default function CodeBlock({
+ 
+   useEffect(() => {
+     if (!result?.plots || result.plots.length === 0) {
+-      const animationFrame = requestAnimationFrame(() => setPlotUrls([]));
++      const animationFrame = requestAnimationFrame(() => setPlotPreview(undefined));
+       return () => {
+         cancelAnimationFrame(animationFrame);
+       };
+     }
+ 
+-    const urls = result.plots.map((plot) =>
+-      URL.createObjectURL(new Blob([plot.data], { type: plot.mimeType })),
+-    );
+-    const animationFrame = requestAnimationFrame(() => setPlotUrls(urls));
++    const previews = result.plots.map(createImagePreview);
++    const animationFrame = requestAnimationFrame(() => setPlotPreview({ result, previews }));
+ 
+     return () => {
+       cancelAnimationFrame(animationFrame);
+-      for (const url of urls) {
+-        URL.revokeObjectURL(url);
++      // Keep ownership of every allocated URL, including images that later fail to decode.
++      for (const preview of previews) {
++        if (preview.status === 'ready') URL.revokeObjectURL(preview.url);
+       }
+     };
+-  }, [result?.plots]);
++  }, [result]);
+ 
+   useEffect(() => {
+     if (result?.status !== 'success' || !result.animations?.length) {
+@@ -103,15 +118,13 @@ export default function CodeBlock({
+       return () => cancelAnimationFrame(animationFrame);
+     }
+ 
+-    const urls = result.animations.map((animation) =>
+-      URL.createObjectURL(new Blob([animation.data], { type: animation.mimeType })),
+-    );
+-    const animationFrame = requestAnimationFrame(() => setAnimationPreview({ result, urls }));
++    const previews = result.animations.map(createImagePreview);
++    const animationFrame = requestAnimationFrame(() => setAnimationPreview({ result, previews }));
+ 
+     return () => {
+       cancelAnimationFrame(animationFrame);
+-      for (const url of urls) {
+-        URL.revokeObjectURL(url);
++      for (const preview of previews) {
++        if (preview.status === 'ready') URL.revokeObjectURL(preview.url);
+       }
+     };
+   }, [result]);
+@@ -388,41 +401,68 @@ export default function CodeBlock({
+           )}
+         </div>
+       )}
+-      {isPythonExecutable && plotUrls.length > 0 && (
+-        <div
+-          className="border-x border-b bg-background p-3 flex flex-col items-center gap-3"
+-          data-testid="python-code-plots"
+-        >
+-          {plotUrls.map((url, index) => (
+-            /* eslint-disable-next-line @next/next/no-img-element */
+-            <img
+-              key={url}
+-              src={url}
+-              alt={t('plot-alt', { index: index + 1 })}
+-              className="max-w-full h-auto rounded border"
+-              data-testid={`python-plot-${index}`}
+-              width={result?.plots[index]?.width}
+-              height={result?.plots[index]?.height}
+-            />
+-          ))}
+-        </div>
+-      )}
++      {isPythonExecutable &&
++        result &&
++        plotPreview?.result === result &&
++        plotPreview.previews.length > 0 && (
++          <div
++            className="border-x border-b bg-background p-3 flex flex-col items-center gap-3"
++            data-testid="python-code-plots"
++          >
++            {plotPreview.previews.map((preview, index) =>
++              preview.status === 'failed' ? (
++                <p key={index} role="alert" data-testid={`python-plot-error-${index}`}>
++                  {t('plot-preview-failed')}
++                </p>
++              ) : (
++                /* eslint-disable-next-line @next/next/no-img-element */
++                <img
++                  key={preview.url}
++                  src={preview.url}
++                  alt={t('plot-alt', { index: index + 1 })}
++                  className="max-w-full h-auto rounded border"
++                  data-testid={`python-plot-${index}`}
++                  width={result?.plots[index]?.width}
++                  height={result?.plots[index]?.height}
++                  onError={() => {
++                    setPlotPreview((previous) =>
++                      previous?.result === result
++                        ? {
++                            result,
++                            previews: previous.previews.map((item, itemIndex) =>
++                              itemIndex === index ? { status: 'failed' } : item,
++                            ),
++                          }
++                        : previous,
++                    );
++                  }}
++                />
++              ),
++            )}
++          </div>
++        )}
+       {isPythonExecutable &&
+         result?.status === 'success' &&
+         animationPreview?.result === result &&
+-        animationPreview.urls.length > 0 && (
++        animationPreview.previews.length > 0 && (
+           <div
+             className="border-x border-b bg-background p-3 flex flex-col items-center gap-3"
+             data-testid="python-code-animations"
+           >
+-            {animationPreview.urls.map((url, index) => (
+-              <PythonAnimationPreview
+-                key={url}
+-                url={url}
+-                animation={result.animations![index]!}
+-                index={index}
+-              />
+-            ))}
++            {animationPreview.previews.map((preview, index) =>
++              preview.status === 'failed' ? (
++                <p key={index} role="alert" data-testid={`python-animation-error-${index}`}>
++                  {t('animation-preview-failed')}
++                </p>
++              ) : (
++                <PythonAnimationPreview
++                  key={preview.url}
++                  url={preview.url}
++                  animation={result.animations![index]!}
++                  index={index}
++                />
++              ),
++            )}
+           </div>
+         )}
+       {isPythonExecutable &&

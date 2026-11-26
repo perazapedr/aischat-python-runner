@@ -1,0 +1,66 @@
+From 4c52212ea968565669129097292c8de46f3e139c Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 30 Sep 2026 00:14:47 +0200
+Subject: fix(chat-bot): harden unsupported Python dependency guidance
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index 9b6f00f8afdf5bd620c978f07e9118508f06f4b0..b125e55bcfbb7c3936a6a4b7c1ee6dbacfe2ebe8 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -486,4 +486,42 @@ describe('constructChatSystemPrompt', () => {
+     expect(prompt).toContain('Lernszenario Physik');
+     expect(prompt).not.toContain('## Lokale Python-Ausführung');
+   });
++
++  it('strictly prohibits conditional or dynamic probing of unsupported libraries and requires supported alternatives', () => {
++    const prompt = constructChatSystemPrompt({
++      isTeacher: true,
++      federalState: mockFederalState,
++    });
++
++    // A. Supported package allowlist
++    expect(prompt).toContain(
++      'Verbindliche Paketgrenze: Unterstützt werden ausschließlich die Standardbibliothek, NumPy und Matplotlib.',
++    );
++
++    // B. Unsupported packages must not be imported inside runnable code
++    expect(prompt).toContain('Importiere oder prüfe keine weiteren externen Bibliotheken');
++
++    // C. Unsupported imports must not be attempted conditionally via try/except
++    expect(prompt).toContain('weder direkt noch bedingt über `try/except`');
++
++    // D. Unsupported packages must not be probed dynamically
++    expect(prompt).toContain('dynamische Ladeversuche (`importlib`, `__import__`)');
++
++    // E. No package installation attempts
++    expect(prompt).toContain('Paketinstallationen (`pip`, `micropip`)');
++    expect(prompt).toContain('Installiere keine Pakete und erfinde keine nicht vorhandenen APIs.');
++
++    // F. When an unsupported library is requested, use supported alternative when feasible and explain in prose
++    expect(prompt).toContain(
++      'Wenn eine Aufgabe oder Nutzeranfrage ein nicht unterstütztes Paket nennt oder üblicherweise voraussetzt, importiere es keinesfalls',
++    );
++    expect(prompt).toContain(
++      'Erkläre die Einschränkung kurz im Fließtext und löse die Aufgabe, sofern fachlich machbar, stattdessen vollständig mit Standard-Python, NumPy oder Matplotlib.',
++    );
++
++    // G. pandas and others are representative examples of unsupported packages
++    expect(prompt).toContain(
++      'insbesondere kein SciPy, SymPy, pandas, seaborn, scikit-learn, plotly oder mpmath sowie kein ReportLab oder PyPDF',
++    );
++  });
+ });
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index 2687283fe9031541860d88b9621d67fcc1c98634..b357da03e6ee857b862a1f3cc30abe87bc0b9c1c 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -28,7 +28,7 @@ Die lokale Umgebung unterstützt:
+ 
+ Bekannte Runtime-Kompatibilität: Verwende für die Trapezregel ausschließlich \`np.trapezoid(y, x)\`. \`np.trapz\` ist in der bereitgestellten NumPy-Version nicht verfügbar und darf nicht erzeugt werden.
+ 
+-Verwende keine weiteren externen Bibliotheken, insbesondere kein SciPy, SymPy, pandas, seaborn, scikit-learn, plotly oder mpmath sowie kein ReportLab oder PyPDF. Installiere keine Pakete und erfinde keine nicht vorhandenen APIs. Wenn eine Aufgabe üblicherweise eine nicht verfügbare Bibliothek benötigt, verwende nur dann eine einfache robuste Alternative mit Python oder NumPy, wenn sie fachlich zuverlässig ist. Erkläre andernfalls knapp die Einschränkung.
++Verbindliche Paketgrenze: Unterstützt werden ausschließlich die Standardbibliothek, NumPy und Matplotlib. Importiere oder prüfe keine weiteren externen Bibliotheken, insbesondere kein SciPy, SymPy, pandas, seaborn, scikit-learn, plotly oder mpmath sowie kein ReportLab oder PyPDF – weder direkt noch bedingt über \`try/except\`, dynamische Ladeversuche (\`importlib\`, \`__import__\`) oder Paketinstallationen (\`pip\`, \`micropip\`). Installiere keine Pakete und erfinde keine nicht vorhandenen APIs. Wenn eine Aufgabe oder Nutzeranfrage ein nicht unterstütztes Paket nennt oder üblicherweise voraussetzt, importiere es keinesfalls: Erkläre die Einschränkung kurz im Fließtext und löse die Aufgabe, sofern fachlich machbar, stattdessen vollständig mit Standard-Python, NumPy oder Matplotlib.
+ 
+ Der Code darf nicht:
+ 

@@ -1,0 +1,578 @@
+From a0c4c12bbd9ec6dba0265f6711f87c95749b869b Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 6 Oct 2026 18:10:43 +0200
+Subject: feat(python-runner): improve GIF accessibility
+
+
+diff --git a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+index cfc531efc0b4c19a8dd5f2dfa404d7b7186f1a32..f5e6bbe50547cef20c1b6aa867d8ea979b923554 100644
+--- a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
++++ b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+@@ -2,7 +2,7 @@ import { expect, type Locator, test } from '@playwright/test';
+ import { AUTH_FILES } from '../../utils/const';
+ import { deleteChat, selectDifferentModel, sendMessage } from '../../utils/chat';
+ 
+-test.use({ storageState: AUTH_FILES.teacher });
++test.use({ storageState: AUTH_FILES.teacher, reducedMotion: 'no-preference' });
+ test.describe.configure({ timeout: 180_000 });
+ 
+ const MOCK_LLM_MODEL = 'Mock LLM';
+@@ -452,7 +452,9 @@ print("GIF_PREVIEW_READY")
+     await expect(block.getByTestId('python-plot-0')).toBeVisible();
+     await expect(block.getByTestId('python-pdf-filename-0')).toHaveText('together.pdf');
+     await expect(block.getByTestId('download-pdf-button-0')).toBeVisible();
+-    await expect(block.getByTestId('python-code-animations').getByRole('button')).toHaveCount(0);
++    await expect(
++      block.getByRole('button', { name: 'Animation ausblenden', exact: true }),
++    ).toBeVisible();
+     const previews = block.getByTestId('python-code-animations');
+     const desktopScreenshot = testInfo.outputPath('gif-preview-desktop.png');
+     await previews.screenshot({ path: desktopScreenshot });
+@@ -485,6 +487,135 @@ print("GIF_PREVIEW_READY")
+     });
+   });
+ 
++  test('withholds GIF under reduced motion and supports keyboard reveal, hide and preference changes', async ({
++    page,
++  }, testInfo) => {
++    await page.emulateMedia({ reducedMotion: 'reduce' });
++    const markdown = `\`\`\`python
++import matplotlib.pyplot as plt
++from matplotlib.animation import FuncAnimation, PillowWriter
++
++fig, ax = plt.subplots(figsize=(2.4, 1.6), dpi=100)
++ax.set(xlim=(0, 2), ylim=(0, 2))
++point, = ax.plot([], [], "o")
++def update(frame):
++    point.set_data([frame], [frame])
++    return (point,)
++animation = FuncAnimation(fig, update, frames=3)
++animation.save("animation.gif", writer=PillowWriter(fps=5))
++plt.close(fig)
++print("REDUCED_MOTION_READY")
++\`\`\``;
++    await sendMessage(page, markdown);
++    const block = pythonBlockContaining(
++      page.getByLabel('assistant message 1'),
++      'REDUCED_MOTION_READY',
++    );
++    await block.getByTestId('run-python-code').click();
++    await expect(block.getByTestId('python-code-output')).toContainText('REDUCED_MOTION_READY', {
++      timeout: 90_000,
++    });
++    const gif = block.getByTestId('python-animation-0');
++    const show = block.getByRole('button', { name: 'Animation anzeigen', exact: true });
++    const hide = block.getByRole('button', { name: 'Animation ausblenden', exact: true });
++    await expect(gif).toHaveCount(0);
++    await expect(show).toHaveAttribute('aria-expanded', 'false');
++    await block.screenshot({ path: testInfo.outputPath('gif-reduced-motion.png') });
++
++    await show.focus();
++    await page.keyboard.press('Enter');
++    await expect(gif).toBeVisible();
++    await expect(hide).toBeFocused();
++    await expect(hide).toHaveAttribute('aria-expanded', 'true');
++    await expect
++      .poll(() => gif.evaluate((image: HTMLImageElement) => image.naturalWidth))
++      .toBe(240);
++    const url = await gif.getAttribute('src');
++    await block.screenshot({ path: testInfo.outputPath('gif-revealed.png') });
++    await hide.focus();
++    await page.keyboard.press('Space');
++    await expect(gif).toHaveCount(0);
++    await expect(show).toBeFocused();
++    await block.screenshot({ path: testInfo.outputPath('gif-hidden.png') });
++
++    await page.emulateMedia({ reducedMotion: 'no-preference' });
++    await expect(gif).toHaveCount(0);
++    await show.click();
++    await expect(gif).toHaveAttribute('src', url!);
++    await page.emulateMedia({ reducedMotion: 'reduce' });
++    await expect(gif).toHaveCount(0);
++    await show.click();
++    await expect(gif).toBeVisible();
++    await block.getByRole('button', { name: 'Code anzeigen', exact: true }).click();
++    await block.getByRole('button', { name: 'Code ausblenden', exact: true }).click();
++    await expect(gif).toBeVisible();
++
++    await page.setViewportSize({ width: 375, height: 812 });
++    await expect(hide).toBeVisible();
++    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
++      true,
++    );
++    await block.screenshot({ path: testInfo.outputPath('gif-controls-mobile.png') });
++    await hide.click();
++    await block.getByTestId('run-python-code').click();
++    await expect(block.getByTestId('run-python-code')).toBeVisible({ timeout: 90_000 });
++    await expect(gif).toHaveCount(0);
++    await expect(show).toBeVisible();
++    await page.setViewportSize({ width: 1280, height: 720 });
++    const conversationId = new URL(page.url()).pathname.split('/').at(-1);
++    if (conversationId) await deleteChat(page, conversationId);
++  });
++
++  test('announces a tiny undecodable GIF preview and allows subsequent valid GIF execution', async ({
++    page,
++  }, testInfo) => {
++    const markdown = `\`\`\`python
++with open("broken.gif", "wb") as f:
++    f.write(b"GIF89a" + bytes([16, 0, 16, 0, 247, 0, 0]) + bytes(15))
++print("DECODE_FIXTURE_READY")
++\`\`\`
++
++\`\`\`python
++import matplotlib.pyplot as plt
++from matplotlib.animation import FuncAnimation, PillowWriter
++fig, ax = plt.subplots(figsize=(2, 1.2), dpi=100)
++ax.set(xlim=(0, 2), ylim=(0, 2))
++point, = ax.plot([], [], "o")
++def update(frame):
++    point.set_data([frame], [frame])
++    return (point,)
++animation = FuncAnimation(fig, update, frames=3)
++animation.save("animation.gif", writer=PillowWriter(fps=5))
++plt.close(fig)
++print("DECODE_RECOVERY_READY")
++\`\`\``;
++    await sendMessage(page, markdown);
++    const message = page.getByLabel('assistant message 1');
++    const broken = pythonBlockContaining(message, 'DECODE_FIXTURE_READY');
++    const valid = pythonBlockContaining(message, 'DECODE_RECOVERY_READY');
++    await broken.getByTestId('run-python-code').click();
++    const feedback = broken.getByTestId('python-animation-error-0');
++    await expect(feedback).toHaveText('Die Animation konnte nicht angezeigt werden.', {
++      timeout: 90_000,
++    });
++    await expect(feedback).toHaveAttribute('role', 'alert');
++    await expect(broken.getByTestId('python-animation-0')).toHaveCount(0);
++    await expect(broken.getByTestId('python-code-error')).toHaveCount(0);
++    await broken.screenshot({ path: testInfo.outputPath('gif-decode-error.png') });
++    await valid.getByTestId('run-python-code').click();
++    await expect(valid.getByTestId('python-animation-0')).toBeVisible({ timeout: 90_000 });
++    await expect(valid.getByTestId('python-animation-error-0')).toHaveCount(0);
++    await expect
++      .poll(() =>
++        valid
++          .getByTestId('python-animation-0')
++          .evaluate((image: HTMLImageElement) => image.naturalWidth),
++      )
++      .toBe(200);
++    const conversationId = new URL(page.url()).pathname.split('/').at(-1);
++    if (conversationId) await deleteChat(page, conversationId);
++  });
++
+   test('generates PDF and PNG in same run, displays PDF download UI, and triggers browser download', async ({
+     page,
+   }) => {
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index 6532eb8d41bf46ebb51ea1a57216e5bf9d8d4d6d..5e71b99265955701eedb4587516859c17286427a 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -77,6 +77,9 @@
+     "unknown-error": "خطأ غير معروف",
+     "plot-alt": "مخطط بايثون {index}",
+     "animation-alt": "رسوم بايثون المتحركة",
++    "show-animation": "إظهار الرسوم المتحركة",
++    "hide-animation": "إخفاء الرسوم المتحركة",
++    "animation-preview-failed": "تعذّر عرض الرسوم المتحركة.",
+     "pdf-badge": "PDF",
+     "download": "تنزيل",
+     "download-pdf-aria": "تنزيل {filename}"
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 207955a4205eb220b6af4fc2f62d06a766aba2ef..00626543e15264dd483d3b3fed4bbe6cb591c835 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -885,6 +885,9 @@
+     "unknown-error": "Unbekannter Fehler",
+     "plot-alt": "Python-Plot {index}",
+     "animation-alt": "Python-Animation",
++    "show-animation": "Animation anzeigen",
++    "hide-animation": "Animation ausblenden",
++    "animation-preview-failed": "Die Animation konnte nicht angezeigt werden.",
+     "pdf-badge": "PDF",
+     "download": "Herunterladen",
+     "download-pdf-aria": "{filename} herunterladen"
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index 13580408814646ab6c69cc8f299c0e94c493451f..cd857b77e81726c0944e1a921f5ab69d56257520 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -77,6 +77,9 @@
+     "unknown-error": "Unknown error",
+     "plot-alt": "Python plot {index}",
+     "animation-alt": "Python animation",
++    "show-animation": "Show animation",
++    "hide-animation": "Hide animation",
++    "animation-preview-failed": "The animation could not be displayed.",
+     "pdf-badge": "PDF",
+     "download": "Download",
+     "download-pdf-aria": "Download {filename}"
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index c614311f24526b998116d17ff74cc7347deea4d9..042405dc7180ca5b66cbc5709c6b94fab08726cb 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -77,6 +77,9 @@
+     "unknown-error": "Erreur inconnue",
+     "plot-alt": "Graphique Python {index}",
+     "animation-alt": "Animation Python",
++    "show-animation": "Afficher l’animation",
++    "hide-animation": "Masquer l’animation",
++    "animation-preview-failed": "L’animation n’a pas pu être affichée.",
+     "pdf-badge": "PDF",
+     "download": "Télécharger",
+     "download-pdf-aria": "Télécharger {filename}"
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index b605bf7251a33dd30f38352da61e95f8620613ba..d4b7214ba4ef910b9b8ff561f520b7b36a655189 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -77,6 +77,9 @@
+     "unknown-error": "Errore sconosciuto",
+     "plot-alt": "Grafico Python {index}",
+     "animation-alt": "Animazione Python",
++    "show-animation": "Mostra animazione",
++    "hide-animation": "Nascondi animazione",
++    "animation-preview-failed": "Non è stato possibile visualizzare l’animazione.",
+     "pdf-badge": "PDF",
+     "download": "Scarica",
+     "download-pdf-aria": "Scarica {filename}"
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index e8ae2a0fe9ba76dc2e0f62f43faaa0ec4c810cfe..819e07aa18bd28f1dc762984baf2a5dc151d9d42 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -40,6 +40,9 @@ vi.mock('next-intl', () => ({
+         cancelled: 'Die Python-Ausführung wurde gestoppt.',
+         timeout: 'Die Python-Ausführung wurde wegen Zeitüberschreitung beendet.',
+         'animation-alt': 'Python-Animation',
++        'show-animation': 'Animation anzeigen',
++        'hide-animation': 'Animation ausblenden',
++        'animation-preview-failed': 'Die Animation konnte nicht angezeigt werden.',
+         'pdf-badge': 'PDF',
+         download: 'Herunterladen',
+       };
+@@ -87,6 +90,8 @@ describe('CodeBlock output UI integration', () => {
+   let container: HTMLDivElement;
+   let root: Root;
+   let mounted: boolean;
++  let reducedMotion: boolean;
++  let motionListeners: Set<EventListenerOrEventListenerObject>;
+ 
+   beforeEach(() => {
+     (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+@@ -95,6 +100,21 @@ describe('CodeBlock output UI integration', () => {
+     document.body.appendChild(container);
+     root = createRoot(container);
+     mounted = true;
++    reducedMotion = false;
++    motionListeners = new Set();
++    vi.stubGlobal(
++      'matchMedia',
++      vi.fn((media: string) => ({
++        media,
++        get matches() {
++          return reducedMotion;
++        },
++        addEventListener: (_: string, listener: EventListenerOrEventListenerObject) =>
++          motionListeners.add(listener),
++        removeEventListener: (_: string, listener: EventListenerOrEventListenerObject) =>
++          motionListeners.delete(listener),
++      })),
++    );
+     mockExecutePython.mockReset();
+     mockLoadPythonRuntime.mockClear();
+     mockCancelCurrentExecution.mockClear();
+@@ -113,6 +133,7 @@ describe('CodeBlock output UI integration', () => {
+ 
+   afterEach(async () => {
+     await unmount();
++    expect(motionListeners.size).toBe(0);
+     expect(mockRevokeObjectURL.mock.calls.map(([url]) => url).sort()).toEqual(
+       mockCreateObjectURL.mock.results.map(({ value }) => value).sort(),
+     );
+@@ -177,6 +198,25 @@ describe('CodeBlock output UI integration', () => {
+     return container.querySelector<HTMLImageElement>('[data-testid="python-animation-0"]');
+   }
+ 
++  function animationToggle() {
++    const button = container.querySelector<HTMLButtonElement>(
++      '[data-testid="python-code-animations"] button',
++    );
++    expect(button).not.toBeNull();
++    return button!;
++  }
++
++  async function changeReducedMotion(matches: boolean) {
++    await act(async () => {
++      reducedMotion = matches;
++      const event = new Event('change');
++      for (const listener of motionListeners) {
++        if (typeof listener === 'function') listener(event);
++        else listener.handleEvent(event);
++      }
++    });
++  }
++
+   function buttonsByName(name: string) {
+     return Array.from(
+       container.querySelectorAll<HTMLButtonElement>(`button[aria-label="${name}"]`),
+@@ -668,6 +708,110 @@ describe('CodeBlock output UI integration', () => {
+     expect(container.querySelector('video, canvas')).toBeNull();
+   });
+ 
++  it('hides and reveals the GIF without changing its URL, source state or focused control', async () => {
++    await renderAndRun(gifResult());
++    const button = animationToggle();
++    expect(button.textContent).toBe('Animation ausblenden');
++    expect(button.getAttribute('aria-expanded')).toBe('true');
++    const region = document.getElementById(button.getAttribute('aria-controls')!);
++    expect(region?.contains(animationImage())).toBe(true);
++    button.focus();
++
++    await act(async () => button.click());
++    expect(animationImage()).toBeNull();
++    expect(button.textContent).toBe('Animation anzeigen');
++    expect(button.getAttribute('aria-expanded')).toBe('false');
++    expect(document.activeElement).toBe(button);
++    expect(sourceRegion().hidden).toBe(true);
++    await toggleSource();
++    await toggleSource();
++    expect(animationImage()).toBeNull();
++
++    await act(async () => button.click());
++    expect(animationImage()?.getAttribute('src')).toBe('blob:output-1');
++    expect(button.getAttribute('aria-expanded')).toBe('true');
++    expect(document.activeElement).toBe(button);
++    expect(sourceRegion().hidden).toBe(true);
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
++    expect(mockRevokeObjectURL).not.toHaveBeenCalled();
++  });
++
++  it('withholds the GIF under initial reduced motion until the user reveals it', async () => {
++    reducedMotion = true;
++    await renderAndRun(gifResult());
++    expect(animationImage()).toBeNull();
++    const button = animationToggle();
++    expect(button.textContent).toBe('Animation anzeigen');
++    expect(button.getAttribute('aria-expanded')).toBe('false');
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
++    await act(async () => button.click());
++    expect(animationImage()?.getAttribute('src')).toBe('blob:output-1');
++    expect(button.textContent).toBe('Animation ausblenden');
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
++  });
++
++  it('hides on reduced-motion changes and preserves hiding when ordinary motion returns', async () => {
++    await renderAndRun(gifResult());
++    expect(motionListeners.size).toBe(1);
++    const button = animationToggle();
++    button.focus();
++    await changeReducedMotion(true);
++    expect(animationImage()).toBeNull();
++    expect(button.textContent).toBe('Animation anzeigen');
++    expect(document.activeElement).toBe(button);
++    await changeReducedMotion(false);
++    expect(animationImage()).toBeNull();
++
++    await act(async () => button.click());
++    expect(animationImage()).not.toBeNull();
++    await act(async () => button.click());
++    await changeReducedMotion(true);
++    await changeReducedMotion(false);
++    expect(animationImage()).toBeNull();
++    await act(async () => button.click());
++    expect(animationImage()).not.toBeNull();
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
++    expect(mockRevokeObjectURL).not.toHaveBeenCalled();
++    await unmount();
++    expect(motionListeners.size).toBe(0);
++    expect(mockRevokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:output-1');
++  });
++
++  it.each([false, true])(
++    'resets user visibility for each new result (reduce=%s)',
++    async (reduce) => {
++      reducedMotion = reduce;
++      await renderAndRun(gifResult(1));
++      await act(async () => animationToggle().click());
++      expect(Boolean(animationImage())).toBe(reduce);
++      await renderAndRun(gifResult(2));
++      expect(Boolean(animationImage())).toBe(!reduce);
++      expect(mockRevokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:output-1');
++      expect(mockCreateObjectURL).toHaveBeenCalledTimes(2);
++    },
++  );
++
++  it('announces decode failure, removes the broken image and recovers on a new result', async () => {
++    await renderAndRun(gifResult(1));
++    await act(async () => animationImage()!.dispatchEvent(new Event('error')));
++    expect(animationImage()).toBeNull();
++    const error = container.querySelector('[data-testid="python-animation-error-0"]');
++    expect(error?.textContent).toBe('Die Animation konnte nicht angezeigt werden.');
++    expect(error?.getAttribute('role')).toBe('alert');
++    expect(container.querySelector('[data-testid="python-code-error"]')).toBeNull();
++    expect(mockRevokeObjectURL).not.toHaveBeenCalled();
++    await toggleSource();
++    await toggleSource();
++    expect(container.querySelector('[data-testid="python-animation-error-0"]')).toBe(error);
++
++    await renderAndRun(gifResult(2));
++    expect(container.querySelector('[data-testid="python-animation-error-0"]')).toBeNull();
++    expect(animationImage()?.getAttribute('src')).toBe('blob:output-2');
++    expect(mockRevokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:output-1');
++    await unmount();
++    expect(mockRevokeObjectURL).toHaveBeenCalledWith('blob:output-2');
++  });
++
+   it.each([undefined, []])(
+     'does not create GIF UI for absent or empty animations (%s)',
+     async (animations) => {
+@@ -748,6 +892,25 @@ describe('CodeBlock output UI integration', () => {
+     expect(mockExecutePython).toHaveBeenCalledTimes(1);
+     expect(mockCancelCurrentExecution).not.toHaveBeenCalled();
+ 
++    await act(async () => animationToggle().click());
++    expect(animationImage()).toBeNull();
++    expect(container.querySelector('[data-testid="python-plot-0"]')).toBe(plot);
++    expect(container.querySelector('[data-testid="download-pdf-button-0"]')).not.toBeNull();
++    expect(container.querySelector('[data-testid="python-code-warnings"]')?.textContent).toContain(
++      'GIF_WARNING',
++    );
++    await act(async () => animationToggle().click());
++    await act(async () => animationImage()!.dispatchEvent(new Event('error')));
++    expect(container.querySelector('[data-testid="python-animation-error-0"]')).not.toBeNull();
++    expect(container.querySelector('[data-testid="python-plot-0"]')).toBe(plot);
++    expect(container.querySelector('[data-testid="download-pdf-button-0"]')).not.toBeNull();
++    expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++      'GIF_STDOUT',
++    );
++    expect(container.querySelector('[data-testid="python-code-stderr"]')?.textContent).toContain(
++      'GIF_STDERR',
++    );
++
+     await unmount();
+     expect(mockRevokeObjectURL).toHaveBeenCalledTimes(2);
+     expect(mockRevokeObjectURL).toHaveBeenCalledWith('blob:output-1');
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 2fd6b4630090809c460fa1958df48f9a58b71940..5832cdcef579133be5bcf9120eb08e6bfc188d8b 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -23,6 +23,7 @@ import {
+ } from '@/services/python-runtime/python-worker-client';
+ import CopyToClipboardButton from '../common/clipboard-button';
+ import { isExecutablePythonCodeBlock } from './python-code-block-eligibility';
++import { PythonAnimationPreview } from './python-animation-preview';
+ 
+ type CodeBlockProps = Omit<React.ComponentProps<'code'>, 'children' | 'className'> & {
+   code: string;
+@@ -364,15 +365,11 @@ export default function CodeBlock({
+             data-testid="python-code-animations"
+           >
+             {animationPreview.urls.map((url, index) => (
+-              /* eslint-disable-next-line @next/next/no-img-element */
+-              <img
++              <PythonAnimationPreview
+                 key={url}
+-                src={url}
+-                alt={t('animation-alt')}
+-                className="max-w-full h-auto rounded border"
+-                data-testid={`python-animation-${index}`}
+-                width={result.animations?.[index]?.width}
+-                height={result.animations?.[index]?.height}
++                url={url}
++                animation={result.animations![index]!}
++                index={index}
+               />
+             ))}
+           </div>
+diff --git a/apps/chat-bot/src/components/chat/python-animation-preview.tsx b/apps/chat-bot/src/components/chat/python-animation-preview.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..04816614d8e3806c22fde2427db3adeed628c896
+--- /dev/null
++++ b/apps/chat-bot/src/components/chat/python-animation-preview.tsx
+@@ -0,0 +1,88 @@
++'use client';
++
++import { Button } from '@ui/components/button';
++import { useTranslations } from 'next-intl';
++import { useId, useState, useSyncExternalStore } from 'react';
++import type { PythonAnimation } from '@/services/python-runtime/python-runtime-types';
++
++const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
++
++function subscribeToReducedMotion(onChange: () => void) {
++  const query = window.matchMedia(REDUCED_MOTION_QUERY);
++  query.addEventListener('change', onChange);
++  return () => query.removeEventListener('change', onChange);
++}
++
++function getReducedMotion() {
++  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
++}
++
++function getServerReducedMotion() {
++  return true;
++}
++
++export function PythonAnimationPreview({
++  url,
++  animation,
++  index,
++}: {
++  url: string;
++  animation: PythonAnimation;
++  index: number;
++}) {
++  const t = useTranslations('python-code-block');
++  const previewId = useId();
++  const reducedMotion = useSyncExternalStore(
++    subscribeToReducedMotion,
++    getReducedMotion,
++    getServerReducedMotion,
++  );
++  const [visibility, setVisibility] = useState({ reducedMotion, isVisible: !reducedMotion });
++  const [hasError, setHasError] = useState(false);
++
++  // Hide before committing a changed preference, without undoing a hide when motion returns.
++  if (visibility.reducedMotion !== reducedMotion) {
++    setVisibility({
++      reducedMotion,
++      isVisible: reducedMotion ? false : visibility.isVisible,
++    });
++  }
++
++  if (hasError) {
++    return (
++      <p role="alert" data-testid={`python-animation-error-${index}`}>
++        {t('animation-preview-failed')}
++      </p>
++    );
++  }
++
++  return (
++    <div className="flex w-full flex-col items-center gap-2">
++      <Button
++        type="button"
++        variant="ghost"
++        size="sm"
++        className="self-end"
++        aria-expanded={visibility.isVisible}
++        aria-controls={previewId}
++        onClick={() => setVisibility({ reducedMotion, isVisible: !visibility.isVisible })}
++      >
++        {t(visibility.isVisible ? 'hide-animation' : 'show-animation')}
++      </Button>
++      <div id={previewId} className="flex max-w-full justify-center">
++        {visibility.isVisible && (
++          /* eslint-disable-next-line @next/next/no-img-element */
++          <img
++            src={url}
++            alt={t('animation-alt')}
++            className="max-w-full h-auto rounded border"
++            data-testid={`python-animation-${index}`}
++            width={animation.width}
++            height={animation.height}
++            onError={() => setHasError(true)}
++          />
++        )}
++      </div>
++    </div>
++  );
++}

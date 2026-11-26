@@ -1,0 +1,941 @@
+From 8d17e069066fb0116083b19195627652314c0d41 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sun, 20 Sep 2026 16:37:36 +0200
+Subject: fix(ai-core): add provider-aware Bifrost model routing
+
+
+diff --git a/apps/api/.env.example b/apps/api/.env.example
+index c32cc15145ef3996b840ae310ed446b44202a0ab..2b0c4fa9f01aad9c4d7e3a24f89f2877ab2a6040 100644
+--- a/apps/api/.env.example
++++ b/apps/api/.env.example
+@@ -30,6 +30,8 @@ LLM_GPT_IMAGE_API_KEY=
+ LLM_GPT_IMAGE_BASE_URL=
+ LLM_GPT5MINI_API_KEY=
+ LLM_GPT5MINI_BASE_URL=
++# Provider for GPT-5 mini: "azure" (default) or "openai"
++LLM_GPT5MINI_PROVIDER=
+ 
+ # Bifrost gateway inference API
+ BIFROST_BASE_URL=http://localhost:8089/openai/v1
+diff --git a/packages/ai-core/src/chat/providers/bifrost.test.ts b/packages/ai-core/src/chat/providers/bifrost.test.ts
+index 8250533fd35f5108fe784ec4be8d12345683a020..0cea8adee6d64a9e473c16b374784c833d00a65c 100644
+--- a/packages/ai-core/src/chat/providers/bifrost.test.ts
++++ b/packages/ai-core/src/chat/providers/bifrost.test.ts
+@@ -1,5 +1,10 @@
+ import { beforeEach, describe, expect, it, vi } from 'vitest';
+-import { constructBifrostTextGenerationFn, constructBifrostTextStreamFn } from './bifrost';
++import {
++  constructBifrostTextGenerationFn,
++  constructBifrostTextStreamFn,
++  formatBifrostModelName,
++  getBifrostModelName,
++} from './bifrost';
+ import type { AiModel } from '../types';
+ 
+ const { responsesCreateMock, openAiConstructorMock, instrumentOpenAiClientMock, MockOpenAI } =
+@@ -82,7 +87,7 @@ describe('Bifrost chat provider', () => {
+     vi.clearAllMocks();
+   });
+ 
+-  it('uses the Responses API with a bare logical model name', async () => {
++  it('formats the model name with upstream provider prefix', async () => {
+     responsesCreateMock.mockResolvedValue({
+       output: [
+         {
+@@ -110,7 +115,7 @@ describe('Bifrost chat provider', () => {
+     });
+     expect(responsesCreateMock).toHaveBeenCalledWith(
+       expect.objectContaining({
+-        model: 'gpt-5',
++        model: 'azure/gpt-5',
+         stream: false,
+         max_output_tokens: 128,
+         reasoning: { effort: 'low' },
+@@ -124,7 +129,7 @@ describe('Bifrost chat provider', () => {
+     });
+   });
+ 
+-  it('uses the same logical name regardless of provider settings', async () => {
++  it('maps google provider settings to vertex prefix', async () => {
+     responsesCreateMock.mockResolvedValue({
+       output: [{ type: 'message', content: [{ type: 'output_text', text: 'Vertex' }] }],
+       usage: { input_tokens: 1, output_tokens: 2, total_tokens: 3 },
+@@ -136,12 +141,12 @@ describe('Bifrost chat provider', () => {
+     await generateText({ messages: [{ role: 'user', content: 'Hello' }], model: model.name });
+ 
+     expect(responsesCreateMock).toHaveBeenCalledWith(
+-      expect.objectContaining({ model: 'gpt-5' }),
++      expect.objectContaining({ model: 'vertex/gpt-5' }),
+       expect.anything(),
+     );
+   });
+ 
+-  it('strips the anthropic prefix from logical model names', async () => {
++  it('strips the anthropic prefix and adds vertex prefix for anthropic models on vertex', async () => {
+     responsesCreateMock.mockResolvedValue({
+       output: [{ type: 'message', content: [{ type: 'output_text', text: 'Claude' }] }],
+       usage: { input_tokens: 1, output_tokens: 2, total_tokens: 3 },
+@@ -156,7 +161,7 @@ describe('Bifrost chat provider', () => {
+     await generateText({ messages: [{ role: 'user', content: 'Hello' }], model: model.name });
+ 
+     expect(responsesCreateMock).toHaveBeenCalledWith(
+-      expect.objectContaining({ model: 'claude-3-5-sonnet-v2@20241022' }),
++      expect.objectContaining({ model: 'vertex/claude-3-5-sonnet-v2@20241022' }),
+       expect.anything(),
+     );
+   });
+@@ -189,7 +194,7 @@ describe('Bifrost chat provider', () => {
+ 
+       expect(chunks).toEqual(['Hello', ' world']);
+       expect(responsesCreateMock).toHaveBeenCalledWith(
+-        expect.objectContaining({ model: 'gpt-5' }),
++        expect.objectContaining({ model: 'ionos/gpt-5' }),
+         expect.anything(),
+       );
+       expect(onComplete).toHaveBeenCalledWith({
+@@ -225,9 +230,110 @@ describe('Bifrost chat provider', () => {
+     });
+ 
+     expect(responsesCreateMock).toHaveBeenCalledWith(
+-      expect.objectContaining({ fallbacks: ['fallback'] }),
++      expect.objectContaining({ fallbacks: ['openai/fallback'] }),
+       expect.anything(),
+     );
+     expect(result.modelId).toBe('model-fallback');
+   });
++
++  it('prioritizes model.upstreamProvider over model.setting.provider', () => {
++    const model = {
++      ...createBifrostModel('azure'),
++      name: 'gpt-5-mini',
++      upstreamProvider: 'openai',
++    };
++
++    expect(getBifrostModelName(model)).toBe('openai/gpt-5-mini');
++  });
++});
++
++describe('formatBifrostModelName', () => {
++  it('formats OpenAI models with openai prefix', () => {
++    expect(
++      formatBifrostModelName({
++        modelName: 'gpt-5-mini',
++        upstreamProvider: 'openai',
++      }),
++    ).toBe('openai/gpt-5-mini');
++  });
++
++  it('preserves already-prefixed OpenAI model without double-prefixing', () => {
++    expect(
++      formatBifrostModelName({
++        modelName: 'openai/gpt-5-mini',
++        upstreamProvider: 'openai',
++      }),
++    ).toBe('openai/gpt-5-mini');
++  });
++
++  it('formats Azure models with azure prefix', () => {
++    expect(
++      formatBifrostModelName({
++        modelName: 'gpt-4o-mini',
++        upstreamProvider: 'azure',
++      }),
++    ).toBe('azure/gpt-4o-mini');
++  });
++
++  it('formats IONOS models containing a slash without mistaking it for a provider prefix', () => {
++    expect(
++      formatBifrostModelName({
++        modelName: 'meta-llama/Meta-Llama-3.1-8B-Instruct',
++        upstreamProvider: 'ionos',
++      }),
++    ).toBe('ionos/meta-llama/Meta-Llama-3.1-8B-Instruct');
++  });
++
++  it('preserves Vertex/Anthropic special case by stripping anthropic/ and prepending vertex/', () => {
++    expect(
++      formatBifrostModelName({
++        modelName: 'anthropic/claude-3-5-sonnet',
++        upstreamProvider: 'vertex',
++      }),
++    ).toBe('vertex/claude-3-5-sonnet');
++
++    expect(
++      formatBifrostModelName({
++        modelName: 'anthropic/claude-3-5-sonnet',
++        upstreamProvider: 'google',
++      }),
++    ).toBe('vertex/claude-3-5-sonnet');
++
++    expect(
++      formatBifrostModelName({
++        modelName: 'vertex/claude-3-5-sonnet',
++        upstreamProvider: 'vertex',
++      }),
++    ).toBe('vertex/claude-3-5-sonnet');
++  });
++
++  it('safely handles missing or unknown upstream provider without inventing openai', () => {
++    expect(
++      formatBifrostModelName({
++        modelName: 'gpt-5-mini',
++        upstreamProvider: undefined,
++      }),
++    ).toBe('gpt-5-mini');
++
++    expect(
++      formatBifrostModelName({
++        modelName: 'anthropic/claude-3-5-sonnet',
++        upstreamProvider: undefined,
++      }),
++    ).toBe('claude-3-5-sonnet');
++
++    expect(
++      formatBifrostModelName({
++        modelName: 'gpt-5-mini',
++        upstreamProvider: 'unknown',
++      }),
++    ).toBe('gpt-5-mini');
++
++    expect(
++      formatBifrostModelName({
++        modelName: 'meta-llama/Meta-Llama-3.1-8B-Instruct',
++        upstreamProvider: undefined,
++      }),
++    ).toBe('meta-llama/Meta-Llama-3.1-8B-Instruct');
++  });
+ });
+diff --git a/packages/ai-core/src/chat/providers/bifrost.ts b/packages/ai-core/src/chat/providers/bifrost.ts
+index c22ec33a1eca1b467565338fca9d35a519a1aa3d..55452a8dee5f08c0f13d58f57ece9b7772b2e4a6 100644
+--- a/packages/ai-core/src/chat/providers/bifrost.ts
++++ b/packages/ai-core/src/chat/providers/bifrost.ts
+@@ -42,9 +42,52 @@ function createBifrostClient(model: AiModel): { client: OpenAI; modelName: strin
+   };
+ }
+ 
+-// Temporary until the other provider paths are removed and all requests use Bifrost.
+-function getBifrostModelName(model: AiModel): string {
+-  return model.name.replace(/^anthropic\//, '');
++const RECOGNIZED_BIFROST_PREFIXES = ['openai/', 'azure/', 'ionos/', 'vertex/'] as const;
++
++export function formatBifrostModelName({
++  modelName,
++  upstreamProvider,
++}: {
++  modelName: string;
++  upstreamProvider?: string;
++}): string {
++  for (const prefix of RECOGNIZED_BIFROST_PREFIXES) {
++    if (modelName.startsWith(prefix)) {
++      return modelName;
++    }
++  }
++
++  const cleanModelName = modelName.replace(/^anthropic\//, '');
++
++  if (!upstreamProvider) {
++    return cleanModelName;
++  }
++
++  const normalizedProvider = upstreamProvider === 'google' ? 'vertex' : upstreamProvider;
++
++  if (
++    normalizedProvider === 'openai' ||
++    normalizedProvider === 'azure' ||
++    normalizedProvider === 'ionos' ||
++    normalizedProvider === 'vertex'
++  ) {
++    return `${normalizedProvider}/${cleanModelName}`;
++  }
++
++  return cleanModelName;
++}
++
++export function getBifrostModelName(model: AiModel): string {
++  const upstreamProvider =
++    model.upstreamProvider ??
++    (model.setting && 'provider' in model.setting && model.setting.provider !== 'bifrost'
++      ? model.setting.provider
++      : undefined);
++
++  return formatBifrostModelName({
++    modelName: model.name,
++    upstreamProvider,
++  });
+ }
+ 
+ async function getUsedModelId(
+@@ -59,7 +102,12 @@ async function getUsedModelId(
+   for (const returnedName of returnedNames) {
+     const matchingModel = models.find((candidate) => {
+       const candidateName = getBifrostModelName(candidate);
+-      return returnedName === candidateName || returnedName.endsWith(`/${candidateName}`);
++      return (
++        returnedName === candidateName ||
++        returnedName === candidate.name ||
++        returnedName.endsWith(`/${candidateName}`) ||
++        returnedName.endsWith(`/${candidate.name}`)
++      );
+     });
+     if (matchingModel) return matchingModel.id;
+   }
+diff --git a/packages/ai-core/src/chat/providers/openai.test.ts b/packages/ai-core/src/chat/providers/openai.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6536a60ce33a7552679fc5333f442d9b59537a5b
+--- /dev/null
++++ b/packages/ai-core/src/chat/providers/openai.test.ts
+@@ -0,0 +1,163 @@
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++import {
++  constructOpenAIAgenticStreamFn,
++  constructOpenAITextGenerationFn,
++  constructOpenAITextStreamFn,
++} from './openai';
++import type { AiModel } from '../types';
++
++const { chatCompletionsCreateMock, openAiConstructorMock, instrumentOpenAiClientMock, MockOpenAI } =
++  vi.hoisted(() => {
++    const chatCompletionsCreateMock = vi.fn();
++    const openAiConstructorMock = vi.fn();
++    const instrumentOpenAiClientMock = vi.fn((client) => client);
++
++    class MockOpenAI {
++      chat = {
++        completions: {
++          create: chatCompletionsCreateMock,
++        },
++      };
++
++      constructor(options: unknown) {
++        openAiConstructorMock(options);
++      }
++    }
++
++    return {
++      chatCompletionsCreateMock,
++      openAiConstructorMock,
++      instrumentOpenAiClientMock,
++      MockOpenAI,
++    };
++  });
++
++vi.mock('openai', () => ({
++  default: MockOpenAI,
++}));
++
++vi.mock('@sentry/core', () => ({
++  instrumentOpenAiClient: instrumentOpenAiClientMock,
++}));
++
++vi.mock('./openai-compatible', () => ({
++  streamOpenAICompatibleAgenticResponse: vi.fn(async function* () {
++    yield { type: 'text', delta: 'agentic response' };
++  }),
++}));
++
++import { streamOpenAICompatibleAgenticResponse } from './openai-compatible';
++
++function createDirectOpenAIModel(name = 'gpt-5-mini'): AiModel {
++  return {
++    id: 'model-openai-direct',
++    name,
++    displayName: 'GPT-5 Mini',
++    provider: 'openai',
++    setting: {
++      provider: 'openai',
++      apiKey: 'test-api-key',
++      baseUrl: 'https://api.openai.com/v1',
++    },
++    priceMetadata: {
++      type: 'text',
++      promptTokenPrice: 1,
++      completionTokenPrice: 1,
++    },
++    useBifrost: false,
++    additionalParameters: {},
++    createdAt: new Date('2026-01-01T00:00:00.000Z'),
++    description: 'Direct OpenAI model',
++    isDeleted: false,
++    isNew: false,
++    organizationId: 'organization-id',
++    safetyFilterEnabled: true,
++    supportedImageFormats: [],
++    imageGenerationConfig: null,
++  };
++}
++
++describe('Direct OpenAI provider', () => {
++  beforeEach(() => {
++    vi.clearAllMocks();
++  });
++
++  it('sends bare, unprefixed model name for text generation', async () => {
++    chatCompletionsCreateMock.mockResolvedValue({
++      choices: [{ message: { content: 'Direct response' } }],
++      usage: { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 },
++    });
++
++    const model = createDirectOpenAIModel('gpt-5-mini');
++    const generateText = constructOpenAITextGenerationFn(model);
++
++    const result = await generateText({
++      messages: [{ role: 'user', content: 'Hello' }],
++      model: model.name,
++      maxTokens: 100,
++    });
++
++    expect(openAiConstructorMock).toHaveBeenCalledWith({
++      apiKey: 'test-api-key',
++      baseURL: 'https://api.openai.com/v1',
++    });
++    expect(chatCompletionsCreateMock).toHaveBeenCalledWith(
++      expect.objectContaining({
++        model: 'gpt-5-mini',
++      }),
++      expect.anything(),
++    );
++    expect(result.text).toBe('Direct response');
++  });
++
++  it('sends bare, unprefixed model name for text streaming', async () => {
++    chatCompletionsCreateMock.mockResolvedValue({
++      [Symbol.asyncIterator]: async function* () {
++        yield {
++          choices: [{ delta: { content: 'Stream chunk' } }],
++          usage: { prompt_tokens: 5, completion_tokens: 10, total_tokens: 15 },
++        };
++      },
++    });
++
++    const model = createDirectOpenAIModel('gpt-5-mini');
++    const streamText = constructOpenAITextStreamFn(model);
++    const onComplete = vi.fn();
++    const chunks: string[] = [];
++
++    for await (const chunk of streamText(
++      { messages: [{ role: 'user', content: 'Hello' }], model: model.name },
++      onComplete,
++    )) {
++      chunks.push(chunk);
++    }
++
++    expect(chunks).toEqual(['Stream chunk']);
++    expect(chatCompletionsCreateMock).toHaveBeenCalledWith(
++      expect.objectContaining({
++        model: 'gpt-5-mini',
++      }),
++      expect.anything(),
++    );
++  });
++
++  it('passes bare, unprefixed model name to agentic stream', async () => {
++    const model = createDirectOpenAIModel('gpt-5-mini');
++    const agenticStream = constructOpenAIAgenticStreamFn(model);
++
++    const events = [];
++    for await (const event of agenticStream({
++      messages: [{ role: 'user', content: 'Hello' }],
++      model: model.name,
++    })) {
++      events.push(event);
++    }
++
++    expect(streamOpenAICompatibleAgenticResponse).toHaveBeenCalledWith(
++      expect.objectContaining({
++        modelName: 'gpt-5-mini',
++        providerName: 'OpenAI',
++      }),
++    );
++  });
++});
+diff --git a/packages/ai-core/src/chat/types.ts b/packages/ai-core/src/chat/types.ts
+index dccede67529924208d819ca53c607fb78cd61824..95dad7aaa596b77c1d9c5aedbdd0d7ae979e06aa 100644
+--- a/packages/ai-core/src/chat/types.ts
++++ b/packages/ai-core/src/chat/types.ts
+@@ -116,4 +116,6 @@ export type TextStreamFn = (
+ export type AgenticStreamFn = (args: TextGenerationArgs) => AsyncGenerator<StreamEvent>;
+ 
+ // TODO: Just an alias for now, since the llmModel table needs renaming (it has image and embedding models too)
+-export type AiModel = LlmModel;
++export type AiModel = LlmModel & {
++  upstreamProvider?: string;
++};
+diff --git a/packages/ai-core/src/models/index.test.ts b/packages/ai-core/src/models/index.test.ts
+index 7fe7b00c0539fd9ed95252f9541aefd1838145c1..5b679da4cf84b867a573bdefd03bdfdb9e01d64d 100644
+--- a/packages/ai-core/src/models/index.test.ts
++++ b/packages/ai-core/src/models/index.test.ts
+@@ -1,15 +1,16 @@
+ import { describe, it, expect, vi, beforeEach } from 'vitest';
+-import { getImageModelById } from './index';
++import { getImageModelById, getTextModelById } from './index';
++import { dbGetModelById, dbGetModelUpstreamProvider } from '@ais-chat/api-database';
+ 
+ // Mock the api-database functions
+ vi.mock('@ais-chat/api-database', () => ({
+   dbGetModelById: vi.fn(),
+   dbGetDirectModelConfiguration: vi.fn(),
++  dbGetModelUpstreamProvider: vi.fn(),
+ }));
+ 
+-import { dbGetModelById } from '@ais-chat/api-database';
+-
+ const mockDbGetModelById = vi.mocked(dbGetModelById);
++const mockDbGetModelUpstreamProvider = vi.mocked(dbGetModelUpstreamProvider);
+ 
+ describe('getImageModelById', () => {
+   beforeEach(() => {
+@@ -44,3 +45,56 @@ describe('getImageModelById', () => {
+     expect(mockDbGetModelById).toHaveBeenCalledWith('non-existent-model');
+   });
+ });
++
++describe('getTextModelById', () => {
++  beforeEach(() => {
++    vi.clearAllMocks();
++  });
++
++  it('attaches upstreamProvider for Bifrost models when mapped', async () => {
++    const mockModel = {
++      id: 'model-456',
++      name: 'gpt-5-mini',
++      provider: 'bifrost',
++      useBifrost: true,
++      priceMetadata: {
++        type: 'text',
++        promptTokenPrice: 1,
++        completionTokenPrice: 1,
++      },
++    };
++
++    mockDbGetModelById.mockResolvedValue(mockModel as never);
++    mockDbGetModelUpstreamProvider.mockResolvedValue('openai');
++
++    const result = await getTextModelById('model-456');
++
++    expect(result).toEqual({
++      ...mockModel,
++      upstreamProvider: 'openai',
++    });
++    expect(mockDbGetModelUpstreamProvider).toHaveBeenCalledWith('model-456');
++  });
++
++  it('returns model without upstreamProvider when not mapped', async () => {
++    const mockModel = {
++      id: 'model-456',
++      name: 'gpt-5-mini',
++      provider: 'bifrost',
++      useBifrost: true,
++      priceMetadata: {
++        type: 'text',
++        promptTokenPrice: 1,
++        completionTokenPrice: 1,
++      },
++    };
++
++    mockDbGetModelById.mockResolvedValue(mockModel as never);
++    mockDbGetModelUpstreamProvider.mockResolvedValue(undefined);
++
++    const result = await getTextModelById('model-456');
++
++    expect(result).toEqual(mockModel);
++    expect(mockDbGetModelUpstreamProvider).toHaveBeenCalledWith('model-456');
++  });
++});
+diff --git a/packages/ai-core/src/models/index.ts b/packages/ai-core/src/models/index.ts
+index e6bd1a73fe8d76dac65f1d5e0a07e54d133f826a..8e19bd69131027a74a6cd3ed13ef802ca734ec52 100644
+--- a/packages/ai-core/src/models/index.ts
++++ b/packages/ai-core/src/models/index.ts
+@@ -3,6 +3,7 @@ import {
+   dbGetDirectModelConfiguration,
+   dbGetModelById,
+   dbGetModelByNameAndApiKeyId,
++  dbGetModelUpstreamProvider,
+ } from '@ais-chat/api-database';
+ import { AiModel } from '../images/types';
+ import type { AiModel as TextAiModel } from '../chat/types';
+@@ -108,8 +109,11 @@ export async function getImageModelByName(modelName: string, apiKeyId: string):
+ 
+ async function resolveRoutingModel<TModel extends { id: string; useBifrost: boolean }>(
+   model: TModel,
+-): Promise<TModel> {
+-  if (model.useBifrost !== false) return model;
++): Promise<TModel & { upstreamProvider?: string }> {
++  if (model.useBifrost !== false) {
++    const upstreamProvider = await dbGetModelUpstreamProvider(model.id);
++    return upstreamProvider ? { ...model, upstreamProvider } : model;
++  }
+   const directModel = await dbGetDirectModelConfiguration(model.id);
+   if (!directModel) {
+     throw new InvalidModelError(
+diff --git a/packages/api-database/src/functions/provider-keys.test.ts b/packages/api-database/src/functions/provider-keys.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..576e53f8266b1396070b58200915e2a7793c844d
+--- /dev/null
++++ b/packages/api-database/src/functions/provider-keys.test.ts
+@@ -0,0 +1,55 @@
++import { beforeEach, describe, expect, it, vi } from 'vitest';
++import { dbGetModelUpstreamProvider } from './provider-keys';
++
++const mockDbSelect = vi.fn();
++
++vi.mock('../db', () => ({
++  db: {
++    select: (...args: unknown[]): unknown => mockDbSelect(...args),
++  },
++}));
++
++describe('dbGetModelUpstreamProvider', () => {
++  beforeEach(() => {
++    vi.clearAllMocks();
++  });
++
++  function mockDbSelectChain(result: unknown[]) {
++    const chain = {
++      from: vi.fn().mockReturnThis(),
++      innerJoin: vi.fn().mockReturnThis(),
++      where: vi.fn().mockReturnThis(),
++      orderBy: vi.fn().mockReturnThis(),
++      limit: vi.fn().mockResolvedValue(result),
++    };
++    mockDbSelect.mockReturnValue(chain);
++    return chain;
++  }
++
++  it('returns the upstream provider for a single enabled mapping', async () => {
++    const chain = mockDbSelectChain([{ provider: 'openai' }]);
++
++    const provider = await dbGetModelUpstreamProvider('model-123');
++
++    expect(provider).toBe('openai');
++    expect(chain.limit).toHaveBeenCalledWith(1);
++  });
++
++  it('returns undefined when no enabled mapping exists', async () => {
++    mockDbSelectChain([]);
++
++    const provider = await dbGetModelUpstreamProvider('model-123');
++
++    expect(provider).toBeUndefined();
++  });
++
++  it('applies deterministic ordering (weight desc, createdAt asc, id asc)', async () => {
++    const chain = mockDbSelectChain([{ provider: 'azure' }]);
++
++    const provider = await dbGetModelUpstreamProvider('model-123');
++
++    expect(provider).toBe('azure');
++    expect(chain.orderBy).toHaveBeenCalledTimes(1);
++    expect(chain.limit).toHaveBeenCalledWith(1);
++  });
++});
+diff --git a/packages/api-database/src/functions/provider-keys.ts b/packages/api-database/src/functions/provider-keys.ts
+index 2279d889242ae7940354348345eb5c29811ad808..4789f6dcb1d30cef62890c49a41c7157e9a0d27d 100644
+--- a/packages/api-database/src/functions/provider-keys.ts
++++ b/packages/api-database/src/functions/provider-keys.ts
+@@ -1,4 +1,4 @@
+-import { and, eq, inArray } from 'drizzle-orm';
++import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+ import { db } from '../db';
+ import {
+   llmModelProviderKeyMappingTable,
+@@ -218,6 +218,32 @@ export async function dbGetModelIdByProviderAndUpstreamName({
+   return mapping?.modelId;
+ }
+ 
++export async function dbGetModelUpstreamProvider(modelId: string): Promise<string | undefined> {
++  const [row] = await db
++    .select({
++      provider: llmProviderKeyTable.provider,
++    })
++    .from(llmModelProviderKeyMappingTable)
++    .innerJoin(
++      llmProviderKeyTable,
++      eq(llmProviderKeyTable.id, llmModelProviderKeyMappingTable.providerKeyId),
++    )
++    .where(
++      and(
++        eq(llmModelProviderKeyMappingTable.llmModelId, modelId),
++        eq(llmProviderKeyTable.isEnabled, true),
++      ),
++    )
++    .orderBy(
++      desc(llmProviderKeyTable.weight),
++      asc(llmProviderKeyTable.createdAt),
++      asc(llmProviderKeyTable.id),
++    )
++    .limit(1);
++
++  return row?.provider;
++}
++
+ export async function dbGetDirectModelConfiguration(modelId: string) {
+   const rows = await db
+     .select({
+diff --git a/packages/api-database/src/seed-bifrost.test.ts b/packages/api-database/src/seed-bifrost.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fb899cd2931f33938a8392538dec89ed19db3057
+--- /dev/null
++++ b/packages/api-database/src/seed-bifrost.test.ts
+@@ -0,0 +1,105 @@
++import { describe, expect, it, vi } from 'vitest';
++import {
++  createGpt5MiniModel,
++  GPT5MINI_MODEL_ID,
++  normalizeSeedModelForBifrost,
++  parseGpt5MiniProvider,
++} from './seed-bifrost';
++import { DEFAULT_OPENAI_BASE_URL } from './llm-model';
++
++vi.mock('./db', () => ({
++  db: {},
++}));
++
++describe('parseGpt5MiniProvider', () => {
++  it('defaults to azure when undefined or empty string', () => {
++    expect(parseGpt5MiniProvider(undefined)).toBe('azure');
++    expect(parseGpt5MiniProvider('')).toBe('azure');
++    expect(parseGpt5MiniProvider('   ')).toBe('azure');
++  });
++
++  it('parses openai in a case-insensitive, trimmed manner', () => {
++    expect(parseGpt5MiniProvider('openai')).toBe('openai');
++    expect(parseGpt5MiniProvider('OPENAI')).toBe('openai');
++    expect(parseGpt5MiniProvider('  openai  ')).toBe('openai');
++  });
++
++  it('parses azure in a case-insensitive, trimmed manner', () => {
++    expect(parseGpt5MiniProvider('azure')).toBe('azure');
++    expect(parseGpt5MiniProvider('AZURE')).toBe('azure');
++    expect(parseGpt5MiniProvider('  azure  ')).toBe('azure');
++  });
++
++  it('throws a descriptive error for unsupported providers', () => {
++    expect(() => parseGpt5MiniProvider('invalid')).toThrow(
++      'Invalid LLM_GPT5MINI_PROVIDER: "invalid". Supported values are "azure" or "openai".',
++    );
++    expect(() => parseGpt5MiniProvider('google')).toThrow(
++      'Invalid LLM_GPT5MINI_PROVIDER: "google". Supported values are "azure" or "openai".',
++    );
++  });
++});
++
++describe('createGpt5MiniModel', () => {
++  const organizationId = '00000000-0000-0000-0000-000000000000';
++
++  it('creates an OpenAI-backed GPT-5 mini seed model', () => {
++    const model = createGpt5MiniModel({
++      organizationId,
++      provider: 'openai',
++      apiKey: 'sk-openai-test-key',
++    });
++
++    expect(model.id).toBe(GPT5MINI_MODEL_ID);
++    expect(model.name).toBe('gpt-5-mini');
++    expect(model.provider).toBe('openai');
++    expect(model.setting).toEqual({
++      provider: 'openai',
++      apiKey: 'sk-openai-test-key',
++      baseUrl: DEFAULT_OPENAI_BASE_URL,
++    });
++
++    const normalized = normalizeSeedModelForBifrost(model);
++    expect(normalized.provider).toBe('bifrost');
++    expect(normalized.name).toBe('gpt-5-mini');
++    expect(normalized.setting.provider).toBe('openai');
++  });
++
++  it('supports custom base URL for OpenAI-backed GPT-5 mini seed model', () => {
++    const model = createGpt5MiniModel({
++      organizationId,
++      provider: 'openai',
++      apiKey: 'sk-openai-test-key',
++      baseUrl: 'https://custom-proxy.internal/v1',
++    });
++
++    expect(model.setting).toEqual({
++      provider: 'openai',
++      apiKey: 'sk-openai-test-key',
++      baseUrl: 'https://custom-proxy.internal/v1',
++    });
++  });
++
++  it('creates an Azure-backed GPT-5 mini seed model', () => {
++    const model = createGpt5MiniModel({
++      organizationId,
++      provider: 'azure',
++      apiKey: 'azure-key-123',
++      baseUrl: 'https://my-azure.openai.azure.com/openai/deployments/gpt-5-mini',
++    });
++
++    expect(model.id).toBe(GPT5MINI_MODEL_ID);
++    expect(model.name).toBe('gpt-5-mini');
++    expect(model.provider).toBe('azure');
++    expect(model.setting).toEqual({
++      provider: 'azure',
++      apiKey: 'azure-key-123',
++      baseUrl: 'https://my-azure.openai.azure.com/openai/deployments/gpt-5-mini',
++    });
++
++    const normalized = normalizeSeedModelForBifrost(model);
++    expect(normalized.provider).toBe('bifrost');
++    expect(normalized.name).toBe('gpt-5-mini');
++    expect(normalized.setting.provider).toBe('azure');
++  });
++});
+diff --git a/packages/api-database/src/seed-bifrost.ts b/packages/api-database/src/seed-bifrost.ts
+index 03cbcf61f5bb1c7a4b058d3a3d8f17543c8a4c44..73696fda5be7b15a2229fea2f83e36fc3a0a8d79 100644
+--- a/packages/api-database/src/seed-bifrost.ts
++++ b/packages/api-database/src/seed-bifrost.ts
+@@ -2,6 +2,8 @@ import { syncAllBifrostProviders } from './bifrost-provider-sync';
+ import { createHash } from 'node:crypto';
+ import { and, eq } from 'drizzle-orm';
+ import { db } from './db';
++import { z } from 'zod';
++import { DEFAULT_OPENAI_BASE_URL } from './llm-model';
+ import {
+   LlmModel,
+   LlmInsertModel,
+@@ -11,6 +13,72 @@ import {
+ 
+ const BIFROST_UPSTREAM_PROVIDERS = new Set(['azure', 'openai', 'ionos', 'google']);
+ 
++export const GPT5MINI_MODEL_ID = 'f1c2d3e4-5b6a-7c8d-9e0f-1a2b3c4d5e6f';
++
++export const gpt5miniProviderSchema = z.enum(['azure', 'openai']).default('azure');
++export type Gpt5MiniProvider = z.infer<typeof gpt5miniProviderSchema>;
++
++export function parseGpt5MiniProvider(value: string | undefined): Gpt5MiniProvider {
++  if (!value || value.trim().length === 0) {
++    return 'azure';
++  }
++  const normalized = value.trim().toLowerCase();
++  const result = gpt5miniProviderSchema.safeParse(normalized);
++  if (!result.success) {
++    throw new Error(
++      `Invalid LLM_GPT5MINI_PROVIDER: "${value}". Supported values are "azure" or "openai".`,
++    );
++  }
++  return result.data;
++}
++
++export function createGpt5MiniModel({
++  organizationId,
++  provider = 'azure',
++  apiKey,
++  baseUrl,
++}: {
++  organizationId: string;
++  provider?: Gpt5MiniProvider;
++  apiKey: string;
++  baseUrl?: string;
++}): LlmInsertModel {
++  const normalizedProvider = parseGpt5MiniProvider(provider);
++  return {
++    id: GPT5MINI_MODEL_ID,
++    organizationId,
++    provider: normalizedProvider,
++    name: 'gpt-5-mini',
++    displayName: 'GPT-5 mini',
++    description: 'GPT-5 mini model for testing',
++    setting:
++      normalizedProvider === 'openai'
++        ? {
++            provider: 'openai',
++            apiKey,
++            baseUrl:
++              baseUrl && baseUrl !== 'PLACEHOLDER_BASE_URL' ? baseUrl : DEFAULT_OPENAI_BASE_URL,
++          }
++        : {
++            provider: 'azure',
++            apiKey,
++            baseUrl: baseUrl ?? 'PLACEHOLDER_BASE_URL',
++          },
++    priceMetadata: {
++      type: 'text',
++      promptTokenPrice: 211.2,
++      completionTokenPrice: 1672,
++    },
++    additionalParameters: {
++      reasoning: {
++        effort: 'low',
++        summary: null,
++      },
++    },
++    supportedImageFormats: ['jpg', 'jpeg', 'png', 'webp'],
++  };
++}
++
+ type SeedModel = LlmInsertModel | LlmModel;
+ 
+ export function normalizeSeedModelForBifrost<TModel extends SeedModel>(model: TModel): TModel {
+diff --git a/packages/api-database/src/seed.ts b/packages/api-database/src/seed.ts
+index e503e438ad6032307df05e9d80764cf2a9210e4d..06987c3473c91399db7bc68f7e20d0ab804a5e78 100644
+--- a/packages/api-database/src/seed.ts
++++ b/packages/api-database/src/seed.ts
+@@ -15,7 +15,9 @@ import {
+ } from './schema';
+ import { and, eq, inArray, ne } from 'drizzle-orm';
+ import {
++  createGpt5MiniModel,
+   normalizeSeedModelsForBifrost,
++  parseGpt5MiniProvider,
+   seedProviderKeysForModels,
+   syncSeedModelsToBifrost,
+ } from './seed-bifrost';
+@@ -35,6 +37,7 @@ const gptImageApiKey = process.env.LLM_GPT_IMAGE_API_KEY ?? 'API_KEY_PLACEHOLDER
+ const gptImageBaseUrl = process.env.LLM_GPT_IMAGE_BASE_URL ?? 'PLACEHOLDER_BASE_URL';
+ const gpt5miniApiKey = process.env.LLM_GPT5MINI_API_KEY ?? 'API_KEY_PLACEHOLDER';
+ const gpt5miniBaseUrl = process.env.LLM_GPT5MINI_BASE_URL ?? 'PLACEHOLDER_BASE_URL';
++const gpt5miniProvider = parseGpt5MiniProvider(process.env.LLM_GPT5MINI_PROVIDER);
+ const mockLlmApiKey = process.env.LLM_MOCK_API_KEY ?? 'API_KEY_PLACEHOLDER';
+ const mockLlmBaseUrl = process.env.LLM_MOCK_BASE_URL ?? 'http://mock-llm:6556';
+ const seedEnv = process.env as Record<string, string | undefined>;
+@@ -199,31 +202,12 @@ const BIFROST_MODELS: LlmInsertModel[] = normalizeSeedModelsForBifrost([
+     },
+     supportedImageFormats: ['jpg', 'jpeg', 'png'],
+   },
+-  {
+-    id: 'f1c2d3e4-5b6a-7c8d-9e0f-1a2b3c4d5e6f',
++  createGpt5MiniModel({
+     organizationId: ORGANIZATION_ID,
+-    provider: 'azure',
+-    name: 'gpt-5-mini',
+-    displayName: 'GPT-5 mini',
+-    description: 'GPT-5 mini model for testing',
+-    setting: {
+-      provider: 'azure',
+-      apiKey: gpt5miniApiKey,
+-      baseUrl: gpt5miniBaseUrl,
+-    },
+-    priceMetadata: {
+-      type: 'text',
+-      promptTokenPrice: 211.2,
+-      completionTokenPrice: 1672,
+-    },
+-    additionalParameters: {
+-      reasoning: {
+-        effort: 'low',
+-        summary: null,
+-      },
+-    },
+-    supportedImageFormats: ['jpg', 'jpeg', 'png', 'webp'],
+-  },
++    provider: gpt5miniProvider,
++    apiKey: gpt5miniApiKey,
++    baseUrl: gpt5miniBaseUrl,
++  }),
+ ]);
+ 
+ const llamaGuardModel: LlmInsertModel | undefined =
+diff --git a/turbo.json b/turbo.json
+index f178bf569c4dc433c3eba0ca6b144773f7adfe69..a852687e753d305fa3c356f47b6c6d444f123aa1 100644
+--- a/turbo.json
++++ b/turbo.json
+@@ -60,6 +60,7 @@
+     "LLM_GPT_IMAGE_BASE_URL",
+     "LLM_GPT5MINI_API_KEY",
+     "LLM_GPT5MINI_BASE_URL",
++    "LLM_GPT5MINI_PROVIDER",
+     "LLM_MOCK_API_KEY",
+     "LLM_MOCK_BASE_URL",
+     "E2E_TEXT_MODEL_1",

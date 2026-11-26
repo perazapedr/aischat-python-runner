@@ -1,0 +1,540 @@
+From 7928fa1020d38e7651085815571bfb028c36da82 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 22 Sep 2026 22:15:54 +0200
+Subject: fix(chat-bot): harden Python worker cancellation and recovery
+
+
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 171ca7af240e109207618c4500da05e2acccef65..44357c6e86ff266b3feec69d28ea03637ddfaf49 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -4,17 +4,19 @@ import { PlayIcon, WarningIcon } from '@phosphor-icons/react';
+ import { Button } from '@ui/components/button';
+ import { Spinner } from '@ui/components/spinner';
+ import { useTranslations } from 'next-intl';
+-import React, { useEffect, useState } from 'react';
++import React, { useEffect, useRef, useState } from 'react';
+ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+ import { nightOwl } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+ import StopIcon from '@/components/icons/stop';
+ import {
++  createPythonCancelledError,
+   createPythonRuntimeError,
+   type PythonExecutionResult,
+ } from '@/services/python-runtime/python-runtime-types';
+ import {
+   cancelCurrentExecution,
+   executePython,
++  isPythonWorkerCancelledError,
+   loadPythonRuntime,
+ } from '@/services/python-runtime/python-worker-client';
+ import CopyToClipboardButton from '../common/clipboard-button';
+@@ -44,6 +46,7 @@ export default function CodeBlock({
+     enablePythonExecution,
+   });
+   const isBusy = status === 'loading' || status === 'loading-packages' || status === 'running';
++  const isRunningRef = useRef(false);
+ 
+   useEffect(() => {
+     if (!result?.plots || result.plots.length === 0) {
+@@ -67,6 +70,10 @@ export default function CodeBlock({
+   }, [result?.plots]);
+ 
+   async function runPython() {
++    if (isRunningRef.current) {
++      return;
++    }
++    isRunningRef.current = true;
+     setStatus('loading');
+     setResult(undefined);
+ 
+@@ -84,6 +91,19 @@ export default function CodeBlock({
+       setResult(executionResult);
+       setStatus(executionResult.status);
+     } catch (error) {
++      if (isPythonWorkerCancelledError(error)) {
++        setResult({
++          status: 'error',
++          stdout: '',
++          stderr: '',
++          warnings: [],
++          plots: [],
++          error: createPythonCancelledError(),
++        });
++        setStatus('error');
++        return;
++      }
++
+       setResult({
+         status: 'error',
+         stdout: '',
+@@ -93,6 +113,8 @@ export default function CodeBlock({
+         error: createPythonRuntimeError(error),
+       });
+       setStatus('error');
++    } finally {
++      isRunningRef.current = false;
+     }
+   }
+ 
+@@ -114,9 +136,10 @@ export default function CodeBlock({
+                   type="button"
+                   variant="ghost"
+                   size="sm"
+-                  disabled
+-                  aria-label={t('loading')}
+-                  data-testid="run-python-code"
++                  onClick={stopPython}
++                  aria-label={t('stop')}
++                  title={t('stop')}
++                  data-testid="stop-python-code"
+                 >
+                   <Spinner aria-label={t('loading')} />
+                   {t('loading')}
+diff --git a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+index 8887f961bcb6bcf7c43e7f0be89a69edc9e870f8..99fe851227010aee1b4d88c47695503c23017886 100644
+--- a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
++++ b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+@@ -12,12 +12,14 @@ import {
+ } from '@ais-chat/ui/components/card';
+ import { Spinner } from '@ais-chat/ui/components/spinner';
+ import {
++  createPythonCancelledError,
+   createPythonRuntimeError,
+   type PythonExecutionResult,
+ } from '@/services/python-runtime/python-runtime-types';
+ import {
+   cancelCurrentExecution,
+   executePython,
++  isPythonWorkerCancelledError,
+   loadPythonRuntime,
+ } from '@/services/python-runtime/python-worker-client';
+ 
+@@ -101,6 +103,19 @@ export function PythonRuntimePoc() {
+       setResult(executionResult);
+       setStatus(executionResult.status);
+     } catch (error) {
++      if (isPythonWorkerCancelledError(error)) {
++        setResult({
++          status: 'error',
++          stdout: '',
++          stderr: '',
++          warnings: [],
++          plots: [],
++          error: createPythonCancelledError(),
++        });
++        setStatus('error');
++        return;
++      }
++
+       setResult({
+         status: 'error',
+         stdout: '',
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+index a83337b31880917fa7e5f36ee137106988a0a224..5945b1388582626602e120cf24b85db4c885bdd3 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+@@ -7,7 +7,11 @@ import type {
+   PythonWorkerRequest,
+   PythonWorkerResponse,
+ } from './python-runtime-types';
+-import { PythonWorkerClient } from './python-worker-client';
++import {
++  isPythonWorkerCancelledError,
++  PythonWorkerCancelledError,
++  PythonWorkerClient,
++} from './python-worker-client';
+ 
+ const SUCCESS_RESULT: PythonExecutionResult = {
+   status: 'success',
+@@ -893,4 +897,313 @@ describe('PythonWorkerClient', () => {
+       await expect(execution).resolves.toEqual(SUCCESS_RESULT);
+     });
+   });
++
++  describe('M13B-B lifecycle robustness & recovery', () => {
++    it('cancels during base runtime initialization, terminates worker, rejects with PythonWorkerCancelledError, and recovers on new worker', async () => {
++      const firstWorker = new MockWorker();
++      const secondWorker = new MockWorker();
++      const factory = vi
++        .fn()
++        .mockReturnValueOnce(firstWorker as never)
++        .mockReturnValueOnce(secondWorker as never);
++      const client = new PythonWorkerClient(factory);
++
++      const initPromise = client.loadPythonRuntime();
++      await flushMicrotasks();
++
++      expect(firstWorker.messages).toHaveLength(1);
++      expect(firstWorker.messages[0]).toMatchObject({ type: 'initialize' });
++
++      // Cancel while runtime initialization is in flight
++      client.cancelCurrentExecution();
++
++      expect(firstWorker.terminate).toHaveBeenCalledOnce();
++
++      let caughtError: unknown;
++      try {
++        await initPromise;
++      } catch (error) {
++        caughtError = error;
++      }
++
++      expect(caughtError).toBeInstanceOf(PythonWorkerCancelledError);
++      expect(isPythonWorkerCancelledError(caughtError)).toBe(true);
++      expect((caughtError as Error).message).toBe('Python execution was cancelled.');
++
++      // Next run creates fresh worker and initializes successfully
++      const retryPromise = client.loadPythonRuntime();
++      expect(factory).toHaveBeenCalledTimes(2);
++      expect(secondWorker.messages).toHaveLength(1);
++      secondWorker.respond({ type: 'initialized', id: secondWorker.messages[0]!.id });
++      await expect(retryPromise).resolves.toBeUndefined();
++    });
++
++    it('cancels shared initialization with multiple callers without leaving any dangling promise', async () => {
++      const firstWorker = new MockWorker();
++      const secondWorker = new MockWorker();
++      const factory = vi
++        .fn()
++        .mockReturnValueOnce(firstWorker as never)
++        .mockReturnValueOnce(secondWorker as never);
++      const client = new PythonWorkerClient(factory);
++
++      // Two callers share initialization
++      const initA = client.loadPythonRuntime();
++      const initB = client.loadPythonRuntime();
++      await flushMicrotasks();
++
++      expect(firstWorker.messages).toHaveLength(1); // Exactly one initialize message
++
++      client.cancelCurrentExecution();
++      expect(firstWorker.terminate).toHaveBeenCalledOnce();
++
++      await expect(initA).rejects.toThrow(PythonWorkerCancelledError);
++      await expect(initB).rejects.toThrow(PythonWorkerCancelledError);
++
++      // Subsequent call creates fresh worker and succeeds
++      const retry = client.loadPythonRuntime();
++      expect(factory).toHaveBeenCalledTimes(2);
++      secondWorker.respond({ type: 'initialized', id: secondWorker.messages[0]!.id });
++      await expect(retry).resolves.toBeUndefined();
++    });
++
++    it('does not terminate a warm idle worker when cancelCurrentExecution is called', async () => {
++      const { client, worker } = createClient();
++      await initializeClient(client, worker);
++
++      // Worker is initialized and idle, 0 pending requests
++      client.cancelCurrentExecution();
++
++      // Worker must NOT be terminated
++      expect(worker.terminate).not.toHaveBeenCalled();
++
++      // Subsequent execution reuses the same warm worker
++      const execution = client.executePython('print("warm")');
++      await flushMicrotasks();
++      expect(worker.messages).toHaveLength(2); // initialize + execute
++      const execReq = getMessage(worker, 1);
++      worker.respond({
++        type: 'result',
++        id: execReq.id,
++        result: { ...SUCCESS_RESULT, stdout: 'warm' },
++      });
++
++      await expect(execution).resolves.toMatchObject({ stdout: 'warm' });
++      expect(worker.terminate).not.toHaveBeenCalled();
++    });
++
++    it('preserves warm worker when cancelCurrentExecution is called right after successful execution', async () => {
++      const { client, worker } = createClient();
++      await initializeClient(client, worker);
++
++      const firstExec = client.executePython('print("first")');
++      await flushMicrotasks();
++      worker.respond({
++        type: 'result',
++        id: getMessage(worker, 1).id,
++        result: { ...SUCCESS_RESULT, stdout: 'first' },
++      });
++      await expect(firstExec).resolves.toMatchObject({ stdout: 'first' });
++
++      // Late cancel invocation after completion
++      client.cancelCurrentExecution();
++      expect(worker.terminate).not.toHaveBeenCalled();
++
++      // Next execution still on same warm worker
++      const secondExec = client.executePython('print("second")');
++      await flushMicrotasks();
++      expect(worker.messages).toHaveLength(3);
++      worker.respond({
++        type: 'result',
++        id: getMessage(worker, 2).id,
++        result: { ...SUCCESS_RESULT, stdout: 'second' },
++      });
++      await expect(secondExec).resolves.toMatchObject({ stdout: 'second' });
++    });
++
++    it('terminates and resets worker when worker.postMessage throws synchronously during execution', async () => {
++      const firstWorker = new MockWorker();
++      const secondWorker = new MockWorker();
++      const factory = vi
++        .fn()
++        .mockReturnValueOnce(firstWorker as never)
++        .mockReturnValueOnce(secondWorker as never);
++      const client = new PythonWorkerClient(factory);
++      await initializeClient(client, firstWorker);
++
++      // First worker postMessage fails synchronously on execute
++      firstWorker.postMessage.mockImplementationOnce(() => {
++        throw new Error('BROKEN_POSTMESSAGE');
++      });
++
++      await expect(client.executePython('code')).rejects.toThrow('BROKEN_POSTMESSAGE');
++      expect(firstWorker.terminate).toHaveBeenCalledOnce();
++
++      // Next run creates fresh worker
++      const retry = client.executePython('code2');
++      expect(factory).toHaveBeenCalledTimes(2);
++
++      const initReq = secondWorker.messages[0]!;
++      secondWorker.respond({ type: 'initialized', id: initReq.id });
++      await flushMicrotasks();
++
++      const execReq = secondWorker.messages[1]!;
++      secondWorker.respond({
++        type: 'result',
++        id: execReq.id,
++        result: { ...SUCCESS_RESULT, stdout: 'retried' },
++      });
++
++      await expect(retry).resolves.toMatchObject({ stdout: 'retried' });
++    });
++
++    it('terminates and resets worker when worker.postMessage throws synchronously during initialization', async () => {
++      const firstWorker = new MockWorker();
++      const secondWorker = new MockWorker();
++      const factory = vi
++        .fn()
++        .mockReturnValueOnce(firstWorker as never)
++        .mockReturnValueOnce(secondWorker as never);
++      const client = new PythonWorkerClient(factory);
++
++      firstWorker.postMessage.mockImplementationOnce(() => {
++        throw new Error('INIT_POSTMESSAGE_FAILED');
++      });
++
++      await expect(client.loadPythonRuntime()).rejects.toThrow('INIT_POSTMESSAGE_FAILED');
++      expect(firstWorker.terminate).toHaveBeenCalledOnce();
++
++      // Next initialization creates fresh worker
++      const retry = client.loadPythonRuntime();
++      expect(factory).toHaveBeenCalledTimes(2);
++      secondWorker.respond({ type: 'initialized', id: secondWorker.messages[0]!.id });
++      await expect(retry).resolves.toBeUndefined();
++    });
++
++    it('cancels both active and queued requests on cancel, clearing pending map and resetting worker', async () => {
++      const firstWorker = new MockWorker();
++      const secondWorker = new MockWorker();
++      const factory = vi
++        .fn()
++        .mockReturnValueOnce(firstWorker as never)
++        .mockReturnValueOnce(secondWorker as never);
++      const client = new PythonWorkerClient(factory);
++      await initializeClient(client, firstWorker);
++
++      const reqA = client.executePython('A (active)');
++      const reqB = client.executePython('B (queued)');
++      await flushMicrotasks();
++
++      expect(firstWorker.messages).toHaveLength(3); // init, A, B
++      firstWorker.respond({ type: 'execution-started', id: firstWorker.messages[1]!.id });
++
++      client.cancelCurrentExecution();
++
++      expect(firstWorker.terminate).toHaveBeenCalledOnce();
++
++      const resA = await reqA;
++      const resB = await reqB;
++
++      expect(resA).toEqual({
++        status: 'error',
++        stdout: '',
++        stderr: '',
++        warnings: [],
++        plots: [],
++        error: { kind: 'cancelled' },
++      });
++      expect(resB).toEqual({
++        status: 'error',
++        stdout: '',
++        stderr: '',
++        warnings: [],
++        plots: [],
++        error: { kind: 'cancelled' },
++      });
++
++      // Subsequent execution creates fresh worker and succeeds
++      const next = client.executePython('C');
++      expect(factory).toHaveBeenCalledTimes(2);
++      secondWorker.respond({ type: 'initialized', id: secondWorker.messages[0]!.id });
++      await flushMicrotasks();
++      secondWorker.respond({
++        type: 'result',
++        id: secondWorker.messages[1]!.id,
++        result: { ...SUCCESS_RESULT, stdout: 'C' },
++      });
++
++      await expect(next).resolves.toMatchObject({ stdout: 'C' });
++    });
++
++    it('settles all pending requests, clears timers, and recovers on synchronous postMessage failure with multiple pending requests', async () => {
++      vi.useFakeTimers();
++      try {
++        const firstWorker = new MockWorker();
++        const secondWorker = new MockWorker();
++        const factory = vi
++          .fn()
++          .mockReturnValueOnce(firstWorker as never)
++          .mockReturnValueOnce(secondWorker as never);
++        const client = new PythonWorkerClient(factory, 5000);
++        await initializeClient(client, firstWorker);
++
++        // 1. Request A is successfully posted and starts execution (timeout timer started)
++        const reqA = client.executePython('A (active)');
++        await flushMicrotasks();
++        expect(firstWorker.messages).toHaveLength(2); // init, A
++        const reqAId = firstWorker.messages[1]!.id;
++        firstWorker.respond({ type: 'execution-started', id: reqAId });
++
++        // 2. Make postMessage throw synchronously ONLY for Request B
++        firstWorker.postMessage.mockImplementationOnce(() => {
++          throw new Error('SYNCHRONOUS_COMMUNICATION_FAILURE');
++        });
++
++        // 3. Request B is sent and throws synchronously in postMessage
++        const reqBPromise = client.executePython('B (throwing)');
++
++        // 4 & 5. Verify BOTH B and A settle (reject with the communication failure)
++        await expect(reqBPromise).rejects.toThrow('SYNCHRONOUS_COMMUNICATION_FAILURE');
++        await expect(reqA).rejects.toThrow('SYNCHRONOUS_COMMUNICATION_FAILURE');
++
++        // 6. Verify first Worker was terminated/invalidated
++        expect(firstWorker.terminate).toHaveBeenCalledOnce();
++
++        // 7. Verify pendingRequests is empty and activeExecutionId is cleared
++        expect(
++          (client as unknown as { pendingRequests: Map<string, unknown> }).pendingRequests.size,
++        ).toBe(0);
++        expect(
++          (client as unknown as { activeExecutionId?: string }).activeExecutionId,
++        ).toBeUndefined();
++
++        // 8. Stale Timer Safety: advance time past Request A's original 5s timeout
++        // to confirm no lingering timer terminates a replacement worker
++        await vi.advanceTimersByTimeAsync(10_000);
++
++        // 9. Subsequent request creates a fresh worker, initializes, and executes successfully
++        const reqC = client.executePython('C (retry)');
++        expect(factory).toHaveBeenCalledTimes(2);
++
++        const secondInit = secondWorker.messages[0]!;
++        secondWorker.respond({ type: 'initialized', id: secondInit.id });
++        await flushMicrotasks();
++
++        const secondExec = secondWorker.messages[1]!;
++        secondWorker.respond({
++          type: 'result',
++          id: secondExec.id,
++          result: { ...SUCCESS_RESULT, stdout: 'C success' },
++        });
++
++        await expect(reqC).resolves.toMatchObject({ stdout: 'C success' });
++        expect(secondWorker.terminate).not.toHaveBeenCalled();
++        expect(
++          (client as unknown as { pendingRequests: Map<string, unknown> }).pendingRequests.size,
++        ).toBe(0);
++      } finally {
++        vi.useRealTimers();
++      }
++    });
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+index bccac6baa7415f52e30081ab4d8c93bd52d773a7..42691767cbcb41f3b5aeff5480254b017a2a9130 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+@@ -16,6 +16,20 @@ export type ExecutePythonClientOptions = {
+   onPhaseChange?: (phase: PythonExecutionPhase) => void;
+ };
+ 
++export class PythonWorkerCancelledError extends Error {
++  constructor(message = 'Python execution was cancelled.') {
++    super(message);
++    this.name = 'PythonWorkerCancelledError';
++  }
++}
++
++export function isPythonWorkerCancelledError(error: unknown): error is PythonWorkerCancelledError {
++  return (
++    error instanceof PythonWorkerCancelledError ||
++    (error instanceof Error && error.name === 'PythonWorkerCancelledError')
++  );
++}
++
+ type WorkerEventMap = {
+   error: ErrorEvent;
+   message: MessageEvent<PythonWorkerResponse>;
+@@ -119,7 +133,7 @@ export class PythonWorkerClient {
+   }
+ 
+   cancelCurrentExecution(): void {
+-    if (!this.worker && this.pendingRequests.size === 0) {
++    if (this.pendingRequests.size === 0) {
+       return;
+     }
+ 
+@@ -134,7 +148,7 @@ export class PythonWorkerClient {
+           error: createPythonCancelledError(),
+         });
+       } else {
+-        request.reject(new Error('Python execution was cancelled.'));
++        request.reject(new PythonWorkerCancelledError());
+       }
+     }
+     this.pendingRequests.clear();
+@@ -165,8 +179,7 @@ export class PythonWorkerClient {
+       try {
+         worker.postMessage({ type: 'execute', id, code });
+       } catch (error) {
+-        this.pendingRequests.delete(id);
+-        reject(error instanceof Error ? error : new Error(String(error)));
++        this.failWorker(error instanceof Error ? error : new Error(String(error)));
+       }
+     });
+   }
+@@ -186,8 +199,7 @@ export class PythonWorkerClient {
+       try {
+         worker.postMessage({ ...request, id } as PythonWorkerRequest);
+       } catch (error) {
+-        this.pendingRequests.delete(id);
+-        reject(error instanceof Error ? error : new Error(String(error)));
++        this.failWorker(error instanceof Error ? error : new Error(String(error)));
+       }
+     });
+   }
+@@ -309,11 +321,11 @@ export class PythonWorkerClient {
+     }
+   }
+ 
+-  private failWorker(message: string): void {
++  private failWorker(errorOrMessage: Error | string): void {
+     const pendingList = Array.from(this.pendingRequests.values());
+     this.terminateAndResetWorker();
+ 
+-    const error = new Error(message);
++    const error = errorOrMessage instanceof Error ? errorOrMessage : new Error(errorOrMessage);
+     for (const request of pendingList) {
+       request.reject(error);
+     }

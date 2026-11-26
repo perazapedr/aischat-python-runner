@@ -1,0 +1,710 @@
+From 25d4b388482c0c0262f1b0f35567b66b842929ea Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Fri, 18 Sep 2026 21:10:30 +0200
+Subject: feat(chat-bot): add Pyodide runtime proof of concept
+
+
+diff --git a/.gitignore b/.gitignore
+index 8f1296c941a3bc15345a39f3d19a4325ac8bc5a4..19cbe450d695d896ab1998b42eb5169212a5aaa1 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -60,3 +60,6 @@ test-results/
+ apps/chat-bot/e2e/load_test/*.js
+ apps/chat-bot/e2e/load_test/success-results/
+ apps/chat-bot/e2e/load_test/error-results/
++
++# Generated from the pinned pyodide npm package for local/runtime delivery.
++apps/chat-bot/public/vendor/pyodide/
+diff --git a/apps/chat-bot/eslint.config.mjs b/apps/chat-bot/eslint.config.mjs
+index 99f3e9629009844182cdbc6eb8d7937d8cec3451..0735470c8aadda041fc9a1d31368620a2abba0ed 100644
+--- a/apps/chat-bot/eslint.config.mjs
++++ b/apps/chat-bot/eslint.config.mjs
+@@ -40,7 +40,7 @@ const eslintConfig = [
+     files: ['**/*.test.ts'],
+   },
+   {
+-    ignores: ['e2e/**/*.js'],
++    ignores: ['e2e/**/*.js', 'public/vendor/pyodide/**'],
+   },
+ ];
+ 
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index c1613a9e114397ca329941fb220bf51b720e7576..c0bce94522b46a56939bfefceb2924e138a2605b 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -51,5 +51,26 @@
+     "results": {
+       "title": "مصادر من الإنترنت"
+     }
++  },
++  "python-runtime-poc": {
++    "badge": "للتطوير فقط · نموذج إثبات مفهوم M3",
++    "title": "اختبار بيئة Pyodide",
++    "description": "يحمّل Python في المتصفح فقط بعد إجراء صريح ويعرض stdout مباشرة.",
++    "code-label": "رمز الاختبار",
++    "run": "اختبار Python",
++    "run-error": "اختبار الخطأ",
++    "working": "Python قيد التشغيل",
++    "status-label": "الحالة",
++    "status": {
++      "idle": "جاهز",
++      "loading": "جارٍ تحميل Pyodide",
++      "running": "جارٍ تشغيل Python",
++      "success": "نجح",
++      "error": "خطأ"
++    },
++    "output-label": "stdout",
++    "no-output": "لا يوجد إخراج",
++    "error-label": "فشل التنفيذ",
++    "unknown-error": "خطأ غير معروف"
+   }
+ }
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 3342ab0470a8bc00fba290f06424c7997ed2b4a6..ebf58929b0c714c26f8f3c7f61da3859a710289f 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -859,5 +859,26 @@
+       "create-dialog-confirm-button-text": "Lernszenario melden",
+       "create-dialog-success-message": "Vielen Dank!\nDas Lernszenario wurde gemeldet."
+     }
++  },
++  "python-runtime-poc": {
++    "badge": "Nur Entwicklung · M3 Proof of Concept",
++    "title": "Pyodide-Runtime testen",
++    "description": "Lädt Python erst nach einer expliziten Aktion im Browser und zeigt stdout direkt an.",
++    "code-label": "Testcode",
++    "run": "Python testen",
++    "run-error": "Fehler testen",
++    "working": "Python wird ausgeführt",
++    "status-label": "Status",
++    "status": {
++      "idle": "Bereit",
++      "loading": "Pyodide wird geladen",
++      "running": "Python wird ausgeführt",
++      "success": "Erfolgreich",
++      "error": "Fehler"
++    },
++    "output-label": "stdout",
++    "no-output": "Keine Ausgabe",
++    "error-label": "Ausführung fehlgeschlagen",
++    "unknown-error": "Unbekannter Fehler"
+   }
+ }
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index 29cda4c6821c61e3ad40bbd6d1fed8ed84d61a7d..af785ecbb4de0a43b2d16749840cabe985e5f08e 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -51,5 +51,26 @@
+     "results": {
+       "title": "Web sources"
+     }
++  },
++  "python-runtime-poc": {
++    "badge": "Development only · M3 proof of concept",
++    "title": "Test the Pyodide runtime",
++    "description": "Loads Python in the browser only after an explicit action and displays stdout directly.",
++    "code-label": "Test code",
++    "run": "Test Python",
++    "run-error": "Test error",
++    "working": "Python is running",
++    "status-label": "Status",
++    "status": {
++      "idle": "Ready",
++      "loading": "Loading Pyodide",
++      "running": "Running Python",
++      "success": "Success",
++      "error": "Error"
++    },
++    "output-label": "stdout",
++    "no-output": "No output",
++    "error-label": "Execution failed",
++    "unknown-error": "Unknown error"
+   }
+ }
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index a833bca8a75a46ef13289a3a20406662266f38ea..16d1c14a5b7d18deaf7b3b719d9d9413d533ee7b 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -51,5 +51,26 @@
+     "results": {
+       "title": "Sources Internet"
+     }
++  },
++  "python-runtime-poc": {
++    "badge": "Développement uniquement · Preuve de concept M3",
++    "title": "Tester l’exécution Pyodide",
++    "description": "Charge Python dans le navigateur uniquement après une action explicite et affiche stdout directement.",
++    "code-label": "Code de test",
++    "run": "Tester Python",
++    "run-error": "Tester une erreur",
++    "working": "Python est en cours d’exécution",
++    "status-label": "État",
++    "status": {
++      "idle": "Prêt",
++      "loading": "Chargement de Pyodide",
++      "running": "Exécution de Python",
++      "success": "Réussi",
++      "error": "Erreur"
++    },
++    "output-label": "stdout",
++    "no-output": "Aucune sortie",
++    "error-label": "Échec de l’exécution",
++    "unknown-error": "Erreur inconnue"
+   }
+ }
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index 21e4da97e3b90844cfde4336b88dc2b7ea39c79c..6fe0ed0866ee96122e6593e24f0cfa307558cd3b 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -51,5 +51,26 @@
+     "results": {
+       "title": "Fonti Internet"
+     }
++  },
++  "python-runtime-poc": {
++    "badge": "Solo sviluppo · Proof of concept M3",
++    "title": "Testa il runtime Pyodide",
++    "description": "Carica Python nel browser solo dopo un’azione esplicita e mostra direttamente stdout.",
++    "code-label": "Codice di test",
++    "run": "Testa Python",
++    "run-error": "Testa errore",
++    "working": "Python è in esecuzione",
++    "status-label": "Stato",
++    "status": {
++      "idle": "Pronto",
++      "loading": "Caricamento di Pyodide",
++      "running": "Esecuzione di Python",
++      "success": "Riuscito",
++      "error": "Errore"
++    },
++    "output-label": "stdout",
++    "no-output": "Nessun output",
++    "error-label": "Esecuzione non riuscita",
++    "unknown-error": "Errore sconosciuto"
+   }
+ }
+diff --git a/apps/chat-bot/package.json b/apps/chat-bot/package.json
+index 1184a5569738d804e7e4e528f835ac64830761d4..c1b5ceb44a44ae8b8cbd0c3d5015862413ea7642 100644
+--- a/apps/chat-bot/package.json
++++ b/apps/chat-bot/package.json
+@@ -5,11 +5,11 @@
+   "private": true,
+   "type": "module",
+   "scripts": {
+-    "build": "next build",
+-    "build:envless": "next build --experimental-build-mode compile",
++    "build": "pnpm prepare:pyodide && next build",
++    "build:envless": "pnpm prepare:pyodide && next build --experimental-build-mode compile",
+     "check-types": "next typegen && tsc --noEmit",
+     "clean": "find . -type d \\( -name node_modules -o -name dist -o -name .next \\) -not -path \"./.vercel/*\" -prune -exec rm -rf {} \\;",
+-    "dev": "next dev -p 3000 --turbo",
++    "dev": "pnpm prepare:pyodide && next dev -p 3000 --turbo",
+     "e2e": "NODE_OPTIONS=--experimental-require-module playwright test",
+     "e2e:api": "dotenvx run -f .env.local -- playwright test tests/api/",
+     "e2e:api:ui": "dotenvx run -f .env.local -- playwright test tests/api/ --ui",
+@@ -23,6 +23,7 @@
+     "prek6:run:cloud": "pnpm k6:build",
+     "k6:run:cloud": "k6 cloud run -e LOADTEST_USERNAME=$LOADTEST_USERNAME -e LOADTEST_PASSWORD=$LOADTEST_PASSWORD -e LOADTEST_IDP_HINT=$LOADTEST_IDP_HINT -e LOADTEST_BASE_URL=$LOADTEST_BASE_URL -e LOADTEST_CHARACTER_ID=$LOADTEST_CHARACTER_ID -e LOADTEST_VUS=$LOADTEST_VUS -e API_KEY=$API_KEY",
+     "lint": "eslint . --max-warnings 0",
++    "prepare:pyodide": "node scripts/copy-pyodide-assets.mjs",
+     "start": "next start",
+     "test": "vitest run",
+     "test:coverage": "vitest run --coverage",
+@@ -72,6 +73,7 @@
+     "next-intl": "4.14.2",
+     "next-themes": "0.4.6",
+     "pg": "8.23.0",
++    "pyodide": "314.0.7",
+     "qrcode.react": "4.2.0",
+     "rabbitmq-client": "5.0.8",
+     "react": "19.2.8",
+diff --git a/apps/chat-bot/scripts/copy-pyodide-assets.mjs b/apps/chat-bot/scripts/copy-pyodide-assets.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..15d4d9292fa3ee9df18131c7e4e89bf69653858d
+--- /dev/null
++++ b/apps/chat-bot/scripts/copy-pyodide-assets.mjs
+@@ -0,0 +1,30 @@
++import { copyFile, mkdir, readFile } from 'node:fs/promises';
++import { dirname, join } from 'node:path';
++import { fileURLToPath } from 'node:url';
++import { createRequire } from 'node:module';
++
++const require = createRequire(import.meta.url);
++const packageJsonPath = require.resolve('pyodide/package.json');
++const packageDirectory = dirname(packageJsonPath);
++const packageJson = JSON.parse(await readFile(packageJsonPath, 'utf8'));
++const scriptDirectory = dirname(fileURLToPath(import.meta.url));
++const targetDirectory = join(
++  scriptDirectory,
++  '..',
++  'public',
++  'vendor',
++  'pyodide',
++  packageJson.version,
++);
++const coreAssets = [
++  'pyodide.mjs',
++  'pyodide.asm.mjs',
++  'pyodide.asm.wasm',
++  'pyodide-lock.json',
++  'python_stdlib.zip',
++];
++
++await mkdir(targetDirectory, { recursive: true });
++await Promise.all(
++  coreAssets.map((asset) => copyFile(join(packageDirectory, asset), join(targetDirectory, asset))),
++);
+diff --git a/apps/chat-bot/src/app/(authed)/(chat-bot)/python-runtime-poc/page.tsx b/apps/chat-bot/src/app/(authed)/(chat-bot)/python-runtime-poc/page.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..8e3704b300ede94e12259ee193e8eb3368d388a7
+--- /dev/null
++++ b/apps/chat-bot/src/app/(authed)/(chat-bot)/python-runtime-poc/page.tsx
+@@ -0,0 +1,27 @@
++import type { Metadata } from 'next';
++import { notFound } from 'next/navigation';
++import { getTranslations } from 'next-intl/server';
++import { DefaultPageLayout } from '@/components/layout/default-page-layout';
++import { PythonRuntimePoc } from '@/components/python-runner/python-runtime-poc';
++
++export async function generateMetadata(): Promise<Metadata> {
++  const t = await getTranslations('python-runtime-poc');
++
++  return {
++    title: t('title'),
++  };
++}
++
++export default function PythonRuntimePocPage() {
++  if (process.env.NODE_ENV !== 'development') {
++    notFound();
++  }
++
++  return (
++    <DefaultPageLayout>
++      <main className="flex min-h-full items-center justify-center py-8">
++        <PythonRuntimePoc />
++      </main>
++    </DefaultPageLayout>
++  );
++}
+diff --git a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..916d81f356ae2578b1d4b37c560e87568586bdf1
+--- /dev/null
++++ b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+@@ -0,0 +1,103 @@
++'use client';
++
++import { useState } from 'react';
++import { useTranslations } from 'next-intl';
++import { Button } from '@ais-chat/ui/components/button';
++import {
++  Card,
++  CardContent,
++  CardDescription,
++  CardHeader,
++  CardTitle,
++} from '@ais-chat/ui/components/card';
++import { Spinner } from '@ais-chat/ui/components/spinner';
++import { executePython, loadPythonRuntime } from '@/services/python-runtime/pyodide-runtime';
++
++type ExecutionStatus = 'idle' | 'loading' | 'running' | 'success' | 'error';
++
++const SUCCESS_CODE = `print("Hallo aus Python")
++print(2 + 3)`;
++const ERROR_CODE = 'raise ValueError("M3 test")';
++
++export function PythonRuntimePoc() {
++  const t = useTranslations('python-runtime-poc');
++  const [status, setStatus] = useState<ExecutionStatus>('idle');
++  const [output, setOutput] = useState('');
++  const [errorMessage, setErrorMessage] = useState('');
++  const isBusy = status === 'loading' || status === 'running';
++
++  async function run(code: string) {
++    setStatus('loading');
++    setOutput('');
++    setErrorMessage('');
++
++    try {
++      const runtime = await loadPythonRuntime();
++      setStatus('running');
++      const stdout = await executePython(runtime, code);
++      setOutput(stdout);
++      setStatus('success');
++    } catch (error) {
++      setErrorMessage(error instanceof Error ? error.message : t('unknown-error'));
++      setStatus('error');
++    }
++  }
++
++  return (
++    <Card className="w-full max-w-2xl">
++      <CardHeader>
++        <div className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
++          {t('badge')}
++        </div>
++        <CardTitle>
++          <h1>{t('title')}</h1>
++        </CardTitle>
++        <CardDescription>{t('description')}</CardDescription>
++      </CardHeader>
++      <CardContent className="flex flex-col gap-5">
++        <div>
++          <div className="mb-2 text-sm font-medium">{t('code-label')}</div>
++          <pre className="bg-muted overflow-x-auto rounded-md p-4 text-sm">
++            <code>{SUCCESS_CODE}</code>
++          </pre>
++        </div>
++
++        <div className="flex flex-wrap gap-3">
++          <Button disabled={isBusy} onClick={() => run(SUCCESS_CODE)}>
++            {isBusy && <Spinner aria-label={t('working')} />}
++            {t('run')}
++          </Button>
++          <Button disabled={isBusy} variant="outline" onClick={() => run(ERROR_CODE)}>
++            {t('run-error')}
++          </Button>
++        </div>
++
++        <div aria-live="polite" className="text-sm" data-testid="python-runtime-status">
++          <span className="font-medium">{t('status-label')}:</span> {t(`status.${status}`)}
++        </div>
++
++        {status === 'success' && (
++          <div>
++            <div className="mb-2 text-sm font-medium">{t('output-label')}</div>
++            <pre
++              className="bg-muted min-h-20 whitespace-pre-wrap rounded-md p-4 text-sm"
++              data-testid="python-runtime-output"
++            >
++              {output || t('no-output')}
++            </pre>
++          </div>
++        )}
++
++        {status === 'error' && (
++          <div
++            className="border-destructive/50 bg-destructive/10 text-destructive rounded-md border p-4 text-sm whitespace-pre-wrap"
++            data-testid="python-runtime-error"
++            role="alert"
++          >
++            <span className="font-medium">{t('error-label')}:</span> {errorMessage}
++          </div>
++        )}
++      </CardContent>
++    </Card>
++  );
++}
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a0e57f619b3db850c7f551bc6d55521d80fe51a7
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -0,0 +1,39 @@
++import 'client-only';
++
++import type { PyodideInterface } from 'pyodide';
++import pyodidePackage from 'pyodide/package.json';
++
++let runtimePromise: Promise<PyodideInterface> | undefined;
++
++export async function loadPythonRuntime(): Promise<PyodideInterface> {
++  const indexURL = `/vendor/pyodide/${pyodidePackage.version}/`;
++  const moduleURL = `${indexURL}pyodide.mjs`;
++
++  runtimePromise ??= import(
++    /* webpackIgnore: true */
++    /* turbopackIgnore: true */
++    moduleURL
++  ).then((pyodideModule: typeof import('pyodide')) => pyodideModule.loadPyodide({ indexURL }));
++
++  try {
++    return await runtimePromise;
++  } catch (error) {
++    runtimePromise = undefined;
++    throw error;
++  }
++}
++
++export async function executePython(runtime: PyodideInterface, code: string): Promise<string> {
++  const stdout: string[] = [];
++
++  runtime.setStdout({
++    batched: (message) => stdout.push(message),
++  });
++
++  try {
++    await runtime.runPythonAsync(code);
++    return stdout.join('\n');
++  } finally {
++    runtime.setStdout();
++  }
++}
+diff --git a/docs/python-runner/m3-pyodide-poc.md b/docs/python-runner/m3-pyodide-poc.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..e07d69dba780872fde82bcc7a735d2268b28f3e0
+--- /dev/null
++++ b/docs/python-runner/m3-pyodide-poc.md
+@@ -0,0 +1,157 @@
++# M3 – Pyodide Runtime Proof of Concept
++
++## Goal
++
++M3 proves that the direct Pyodide integration selected in ADR-001 can be loaded and executed inside the real AIS.chat frontend. The proof is intentionally limited to an explicit development action, Python core, captured stdout, and minimal error handling.
++
++## Implemented Scope
++
++- A development-only, authenticated page at `/python-runtime-poc`.
++- A small client component with idle, loading, running, success, and error states.
++- Explicit success and controlled-error actions.
++- Direct Pyodide loading and execution in the browser main thread.
++- Session-local runtime reuse through one cached promise.
++- Same-origin delivery of the minimal Pyodide core distribution.
++
++The page is not available when `NODE_ENV` is `production`, although it is compiled by the production build.
++
++## Pyodide Version
++
++The PoC pins `pyodide` to `314.0.7` in `apps/chat-bot/package.json` and `pnpm-lock.yaml`. At implementation time, `314.0.7` was both the npm `latest` release and the version used by the official stable documentation. The npm package requires Node.js 18 or newer, which is compatible with the repository's Node.js 24 toolchain.
++
++The version is read from `pyodide/package.json` by both the application and the asset-copy script, keeping the public URL and installed dependency aligned.
++
++References:
++
++- <https://pyodide.org/en/stable/usage/downloading-and-deploying.html>
++- <https://pyodide.org/en/stable/usage/working-with-bundlers.html>
++
++## Integration Approach
++
++`PythonRuntimePoc` owns only UI state and calls the separate `pyodide-runtime.ts` module. The runtime module is marked `client-only`, loads the same-origin ESM loader with a runtime `import()`, initializes Pyodide, and executes code through `runPythonAsync`.
++
++The runtime import uses Next.js's documented `webpackIgnore` and `turbopackIgnore` magic comments. This is necessary because Pyodide's loader resolves `pyodide.asm.mjs` dynamically at runtime; allowing Turbopack to bundle the npm entry point produced `Cannot find module as expression is too dynamic` in the initial browser check.
++
++No Basthon layer, Web Worker, runtime-manager framework, or code-block integration was added.
++
++## Asset Loading Strategy
++
++`apps/chat-bot/scripts/copy-pyodide-assets.mjs` copies only these files from the pinned npm package:
++
++- `pyodide.mjs`
++- `pyodide.asm.mjs`
++- `pyodide.asm.wasm`
++- `pyodide-lock.json`
++- `python_stdlib.zip`
++
++Together they are approximately 13 MB. The 200+ MB full Pyodide distribution and its optional wheels are not copied.
++
++The generated target is `apps/chat-bot/public/vendor/pyodide/314.0.7/`. It is Git-ignored and recreated by the chat app's `dev`, `build`, and `build:envless` scripts. The existing standalone Docker build copies `apps/chat-bot/public` into the runtime image, so the generated assets are included after the build step without committing binaries.
++
++## Lazy Loading
++
++Loading starts only inside the click handler. Rendering or navigating to the PoC page does not import the Pyodide ESM loader and does not request the WASM or standard library. The first explicit action performs the runtime import and initialization.
++
++## Runtime Reuse
++
++The runtime module caches a single `Promise<PyodideInterface>` at module scope. Subsequent executions in the same browser session await the existing promise rather than initializing Pyodide again. A failed initialization clears the promise so that a later explicit action can retry.
++
++## stdout Handling
++
++Before execution, the module installs Pyodide's supported `setStdout({ batched })` handler. Each completed line is collected and returned as a newline-separated string. The handler is reset in a `finally` block after execution.
++
++The browser test produced:
++
++```text
++Hallo aus Python
++5
++```
++
++## Error Handling
++
++Load and execution errors are caught by the client component and rendered in an alert without crashing the React page. The controlled `raise ValueError("M3 test")` check displayed the Pyodide traceback and left the page interactive. M3 does not normalize error categories or implement a separate stderr channel.
++
++## Network Requests
++
++No Pyodide request occurred before the first click. The first execution requested exactly these same-origin URLs:
++
++```text
++/vendor/pyodide/314.0.7/pyodide.mjs
++/vendor/pyodide/314.0.7/pyodide-lock.json
++/vendor/pyodide/314.0.7/python_stdlib.zip
++/vendor/pyodide/314.0.7/pyodide.asm.wasm
++/vendor/pyodide/314.0.7/pyodide.asm.mjs
++```
++
++The second execution added no runtime requests. No third-party runtime request was observed.
++
++## Self-Hosting Status
++
++The M3 runtime is fully same-origin at application runtime. It has no hard-coded CDN dependency. Source artifacts enter the build through the pinned npm dependency and are copied into Next.js public assets. The npm registry is therefore an install-time dependency, not a browser runtime dependency.
++
++## Files Changed
++
++- `.gitignore`
++- `apps/chat-bot/eslint.config.mjs`
++- `apps/chat-bot/package.json`
++- `apps/chat-bot/scripts/copy-pyodide-assets.mjs`
++- `apps/chat-bot/src/app/(authed)/(chat-bot)/python-runtime-poc/page.tsx`
++- `apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx`
++- `apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts`
++- `apps/chat-bot/messages/ar.json`
++- `apps/chat-bot/messages/de.json`
++- `apps/chat-bot/messages/en.json`
++- `apps/chat-bot/messages/fr.json`
++- `apps/chat-bot/messages/it.json`
++- `pnpm-lock.yaml`
++- `docs/python-runner/m3-pyodide-poc.md`
++
++Generated files under `apps/chat-bot/public/vendor/pyodide/` are intentionally not tracked.
++
++## Tests Performed
++
++- `pnpm --filter ais-chat-app check-types`: passed.
++- `pnpm --filter ais-chat-app lint`: passed.
++- `pnpm --filter ais-chat-app build`: compiled the application but initially stopped during page-data collection because four pre-existing local OTC variables were unset.
++- Full production build with process-local, non-secret placeholder values for those four OTC variables: passed with exit code 0.
++- Browser checks A through D: passed after using the local `DE-TEST` account compatible with the current database seed.
++- `pnpm format`: passed with exit code 0.
++- `pnpm lint`: passed with exit code 0.
++- `pnpm check-types`: passed with exit code 0.
++- `pnpm test`: passed with exit code 0 (all eight Turbo test tasks succeeded).
++
++## Manual Browser Verification
++
++The local Next.js development app at `http://localhost:3000/python-runtime-poc` was exercised with headless Google Chrome through Playwright:
++
++1. Page load produced no Pyodide core request.
++2. The first `Python testen` click displayed `Hallo aus Python` and `5`.
++3. The five runtime assets all came from `http://localhost:3000`.
++4. The second click produced the same output and no additional runtime request.
++5. `Fehler testen` displayed a caught `ValueError: M3 test` traceback.
++6. The success state was captured at `test-results/m3-pyodide-poc-success.png` and visually inspected.
++
++The account recommended by the browser-testing skill was configured for a federal state absent from the local application database. With only `DE-TEST` seeded, that login returned `auth_error=federal_state_not_found`. The test used the local `teacher` account, whose realm attribute is `DE-TEST`; no database state was changed.
++
++## Known Limitations
++
++- Python runs on the browser main thread and can block the UI.
++- There is no timeout, stop, interruption, memory limit, or Worker isolation.
++- The runtime is shared for the lifetime of the loaded JavaScript module and its Python globals persist.
++- Only stdout is collected; stderr and exception categories are not modeled separately.
++- Raw Pyodide error text is shown.
++- Only Python core and the standard library are prepared; no optional packages or automatic package loading are supported.
++- This PoC is not a security boundary. Python can access browser APIs exposed by Pyodide.
++- The PoC route is development-only and executes two fixed snippets; it is not final learner UX.
++- Next.js serves `public` files with its default revalidation-oriented cache header; cache policy was not optimized in M3.
++
++## Open Questions
++
++- Which execution action and output presentation should M4 use for Python code blocks?
++- When should a later milestone reset Python globals between runs?
++- Which runtime lifecycle and messaging contract should be introduced with the Web Worker milestone?
++- Which production cache headers should immutable, versioned Pyodide assets receive?
++
++## Scope Boundary to M4
++
++M3 does not modify `apps/chat-bot/src/components/chat/markdown-display.tsx` and adds no action to rendered Python code blocks. M4 can reuse the proven runtime-loading boundary, but should make its own minimal UI-integration decision without adding Worker, timeout, package, plotting, tool-calling, LLM, or security work from later milestones.
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index a3259d37ac4168c6453a596eccd1c7db63c0f1d2..2c9a18ee8d765a4d4fa46cf474102cca617007d9 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -63,7 +63,7 @@ importers:
+         version: 2.1.10(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+       '@sentry/nextjs':
+         specifier: 10.73.0
+-        version: 10.73.0(@opentelemetry/core@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(next@16.3.4(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(webpack@5.110.3(esbuild@0.28.2)(postcss@8.5.28))
++        version: 10.73.0(@opentelemetry/core@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(next@16.3.4(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(webpack@5.110.3(esbuild@0.28.2)(postcss@8.5.28))
+       '@t3-oss/env-nextjs':
+         specifier: 0.13.11
+         version: 0.13.11(typescript@6.0.3)(zod@4.5.4)
+@@ -78,7 +78,7 @@ importers:
+         version: 16.3.4(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+       next-auth:
+         specifier: 5.0.0-beta.32
+-        version: 5.0.0-beta.32(next@16.3.4(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
++        version: 5.0.0-beta.32(next@16.3.4(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
+       pg:
+         specifier: 8.23.0
+         version: 8.23.0
+@@ -398,7 +398,7 @@ importers:
+         version: 16.3.4(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+       next-auth:
+         specifier: 5.0.0-beta.32
+-        version: 5.0.0-beta.32(next@16.3.4(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
++        version: 5.0.0-beta.32(next@16.3.4(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
+       next-axiom:
+         specifier: 1.10.0
+         version: 1.10.0(@aws-sdk/credential-provider-web-identity@3.972.76)(next@16.3.4(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
+@@ -411,6 +411,9 @@ importers:
+       pg:
+         specifier: 8.23.0
+         version: 8.23.0
++      pyodide:
++        specifier: 314.0.7
++        version: 314.0.7
+       qrcode.react:
+         specifier: 4.2.0
+         version: 4.2.0(react@19.2.8)
+@@ -5290,6 +5293,9 @@ packages:
+   '@types/deep-eql@4.0.2':
+     resolution: {integrity: sha512-c9h9dVVMigMPc4bwTvC5dxqtqJZwQPePsWjPlpSOnojbor6pGqdk541lfA7AqFQr5pB1BRdq0juY9db81BwyFw==}
+ 
++  '@types/emscripten@1.41.6':
++    resolution: {integrity: sha512-uN+9i8bFT5CUcZfyIEYDrSueACEyKGbUs5kC/72DGlZZoinh84sJfVV0i8UOJD1asdzkvLPBRrKs41kZ8MdEXg==}
++
+   '@types/eslint@9.6.1':
+     resolution: {integrity: sha512-FXx2pKgId/WyYo2jXw63kk7/+TY7u7AziEJxJAnSFzHlqTAS3Ync6SvgYAN/k4/PQpnnVuzoMuVnByKK2qp0ag==}
+ 
+@@ -8820,6 +8826,10 @@ packages:
+     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
+     engines: {node: '>=6'}
+ 
++  pyodide@314.0.7:
++    resolution: {integrity: sha512-0YvXxEhfEdpLfb/XkM2BFAeMROq0iMUX2bzzH9pOttyMcWkwq+HbE5uyuGD82LN7y2q+SNvi/6V5JEsOlD2R1A==}
++    engines: {node: '>=18.0.0'}
++
+   qrcode.react@4.2.0:
+     resolution: {integrity: sha512-QpgqWi8rD9DsS9EP3z7BT+5lY5SFhsqGjpgW5DY/i3mK4M9DTBNz3ErMi8BWYEfI3L0d8GIbGmcdFAS1uIRGjA==}
+     peerDependencies:
+@@ -14014,7 +14024,7 @@ snapshots:
+       - supports-color
+       - webpack
+ 
+-  '@sentry/nextjs@10.73.0(@opentelemetry/core@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(next@16.3.4(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(webpack@5.110.3(esbuild@0.28.2)(postcss@8.5.28))':
++  '@sentry/nextjs@10.73.0(@opentelemetry/core@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/sdk-trace-base@2.11.0(@opentelemetry/api@1.9.1))(next@16.3.4(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)(webpack@5.110.3(esbuild@0.28.2)(postcss@8.5.28))':
+     dependencies:
+       '@opentelemetry/api': 1.9.1
+       '@rollup/plugin-commonjs': 28.0.1(rollup@4.63.1)
+@@ -14526,6 +14536,8 @@ snapshots:
+ 
+   '@types/deep-eql@4.0.2': {}
+ 
++  '@types/emscripten@1.41.6': {}
++
+   '@types/eslint@9.6.1':
+     dependencies:
+       '@types/estree': 1.0.9
+@@ -17982,7 +17994,7 @@ snapshots:
+ 
+   neo-async@2.6.2: {}
+ 
+-  next-auth@5.0.0-beta.32(next@16.3.4(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8):
++  next-auth@5.0.0-beta.32(next@16.3.4(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8):
+     dependencies:
+       '@auth/core': 0.41.3
+       next: 16.3.4(@babel/core@7.29.7)(@opentelemetry/api@1.9.1)(@playwright/test@1.63.0)(@types/node@24.13.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+@@ -18577,6 +18589,14 @@ snapshots:
+ 
+   punycode@2.3.1: {}
+ 
++  pyodide@314.0.7:
++    dependencies:
++      '@types/emscripten': 1.41.6
++      ws: 8.21.3
++    transitivePeerDependencies:
++      - bufferutil
++      - utf-8-validate
++
+   qrcode.react@4.2.0(react@19.2.8):
+     dependencies:
+       react: 19.2.8

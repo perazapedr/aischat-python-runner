@@ -1,0 +1,292 @@
+From 3bb4100c82158ace02f63e045a22af498117ddab Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 22 Sep 2026 00:50:17 +0200
+Subject: fix(chat-bot): isolate Python executions and reset Matplotlib state
+
+
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 6bce802c4352b39c198d604f242c670162687338..f7e1c4431cdeb86cb1a88c595f4f58b6a790c550 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -9,6 +9,7 @@ import {
+   executePython,
+   extractPngDimensions,
+   resetMatplotlibConfigured,
++  resetMatplotlibState,
+ } from './pyodide-runtime';
+ 
+ class MockPythonError extends Error {
+@@ -41,13 +42,19 @@ function createRuntime(
+   let stdoutHandler: OutputHandler | undefined;
+   let stderrHandler: OutputHandler | undefined;
+   const loadedPackages = options.loadedPackages ?? {};
+-  const mockPlots = options.mockPlots ? [...options.mockPlots] : [];
++  const pendingPlots = options.mockPlots ? [...options.mockPlots] : [];
++  const currentPlots: Uint8Array[] = [];
+ 
+   const mockBridge = {
+-    captured_plots: mockPlots,
+-    capture_figures: vi.fn(),
++    captured_plots: currentPlots,
++    capture_figures: vi.fn(() => {
++      currentPlots.push(...pendingPlots.splice(0, pendingPlots.length));
++    }),
++    reset_matplotlib_state: vi.fn(() => {
++      currentPlots.splice(0, currentPlots.length);
++    }),
+     get_and_clear_plots: vi.fn(() => ({
+-      toJs: () => mockPlots.splice(0, mockPlots.length),
++      toJs: () => currentPlots.splice(0, currentPlots.length),
+       destroy: vi.fn(),
+     })),
+     destroy: vi.fn(),
+@@ -116,6 +123,10 @@ function createRuntime(
+       }
+       return pythonErrorMessage;
+     }),
++    toPy: vi.fn((obj: Record<string, unknown>) => ({
++      ...obj,
++      destroy: vi.fn(),
++    })),
+     runPythonAsync: vi.fn(async (code: string) => {
+       await execute({
+         code,
+@@ -691,4 +702,119 @@ describe('executePython', () => {
+       expect(result.plots[0]?.data).toEqual(mockPlot);
+     });
+   });
++
++  describe('execution isolation and globals lifecycle', () => {
++    it('creates a fresh globals dictionary with __name__ set to __main__ for each execution', async () => {
++      const runtime = createRuntime();
++      await executePython(runtime, 'x = 10');
++
++      expect(runtime.toPy).toHaveBeenCalledWith({ __name__: '__main__' });
++      expect(runtime.runPythonAsync).toHaveBeenCalledWith('x = 10', {
++        globals: expect.objectContaining({ __name__: '__main__' }),
++      });
++    });
++
++    it('destroys execution globals on successful completion', async () => {
++      const mockDestroy = vi.fn();
++      const runtime = createRuntime();
++      (runtime.toPy as any).mockReturnValueOnce({
++        __name__: '__main__',
++        destroy: mockDestroy,
++      });
++
++      const result = await executePython(runtime, 'x = 10');
++      expect(result.status).toBe('success');
++      expect(mockDestroy).toHaveBeenCalledOnce();
++    });
++
++    it('destroys execution globals when Python throws an exception', async () => {
++      const mockDestroy = vi.fn();
++      const runtime = createRuntime(() => {
++        throw new MockPythonError('ValueError', 'Traceback...\nValueError: boom');
++      });
++      (runtime.toPy as any).mockReturnValueOnce({
++        __name__: '__main__',
++        destroy: mockDestroy,
++      });
++
++      const result = await executePython(runtime, 'raise ValueError("boom")');
++      expect(result.status).toBe('error');
++      expect(mockDestroy).toHaveBeenCalledOnce();
++    });
++
++    it('destroys execution globals when a JavaScript error occurs during execution', async () => {
++      const mockDestroy = vi.fn();
++      const runtime = createRuntime(() => {
++        throw new Error('Unexpected JS error');
++      });
++      (runtime.toPy as any).mockReturnValueOnce({
++        __name__: '__main__',
++        destroy: mockDestroy,
++      });
++
++      const result = await executePython(runtime, 'print(1)');
++      expect(result.status).toBe('error');
++      expect(mockDestroy).toHaveBeenCalledOnce();
++    });
++
++    it('passes distinct globals objects to separate executions', async () => {
++      const runtime = createRuntime();
++      await executePython(runtime, 'x = 1');
++      await executePython(runtime, 'y = 2');
++
++      expect(runtime.toPy).toHaveBeenCalledTimes(2);
++      const firstGlobals = (runtime.toPy as any).mock.results[0]?.value;
++      const secondGlobals = (runtime.toPy as any).mock.results[1]?.value;
++      expect(firstGlobals).not.toBe(secondGlobals);
++    });
++  });
++
++  describe('matplotlib state reset and robust capture', () => {
++    it('resets matplotlib state before user execution when matplotlib is loaded', async () => {
++      const runtime = createRuntime(() => undefined, '', {
++        loadedPackages: { matplotlib: 'default' },
++      });
++
++      const resetSpy = vi.fn();
++      (runtime.runPython as any).mockImplementation((code: string) => {
++        if (typeof code === 'string' && code.includes('_ais_plot_bridge')) {
++          return {
++            captured_plots: [],
++            capture_figures: vi.fn(),
++            reset_matplotlib_state: resetSpy,
++            get_and_clear_plots: vi.fn(() => ({
++              toJs: () => [],
++              destroy: vi.fn(),
++            })),
++            destroy: vi.fn(),
++          };
++        }
++        return '';
++      });
++
++      await executePython(runtime, 'import matplotlib.pyplot as plt\nplt.plot([1, 2])');
++      // Should have been called pre-run and post-run in finally
++      expect(resetSpy).toHaveBeenCalledTimes(2);
++    });
++
++    it('does not attempt matplotlib reset when matplotlib has never been loaded', async () => {
++      const runtime = createRuntime();
++      await executePython(runtime, 'x = 1 + 2');
++
++      expect(runtime.runPython).not.toHaveBeenCalledWith(
++        expect.stringContaining('_ais_plot_bridge'),
++      );
++    });
++
++    it('resetMatplotlibState helper safely ignores missing bridge or errors', () => {
++      const runtime = createRuntime(() => undefined, '', {
++        loadedPackages: { matplotlib: 'default' },
++      });
++      (runtime.runPython as any).mockImplementation(() => {
++        throw new Error('Bridge lookup failed');
++      });
++
++      expect(() => resetMatplotlibState(runtime)).not.toThrow();
++    });
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index c6a36fefcb941e237eeedc9b83ce9ce578a437d2..e3db01533c385a6221d724a7b6436d33f40b9a3f 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -82,10 +82,12 @@ def _setup_ais_plot_bridge():
+ 
+     def _capture_figure(fig):
+         buf = io.BytesIO()
+-        fig.savefig(buf, format="png")
+-        bridge.captured_plots.append(buf.getvalue())
+-        buf.close()
+-        plt.close(fig)
++        try:
++            fig.savefig(buf, format="png")
++            bridge.captured_plots.append(buf.getvalue())
++        finally:
++            buf.close()
++            plt.close(fig)
+ 
+     def _capture_all_open_figures(*args, **kwargs):
+         managers = list(pylab_helpers.Gcf.get_all_fig_managers())
+@@ -97,10 +99,15 @@ def _setup_ais_plot_bridge():
+         bridge.captured_plots.clear()
+         return plots
+ 
++    def _reset_matplotlib_state():
++        bridge.captured_plots.clear()
++        plt.close("all")
++
+     plt.show = _capture_all_open_figures
+     FigureManagerBase.show = lambda self: _capture_figure(self.canvas.figure)
+     bridge.capture_figures = _capture_all_open_figures
+     bridge.get_and_clear_plots = _get_and_clear_plots
++    bridge.reset_matplotlib_state = _reset_matplotlib_state
+ 
+ _setup_ais_plot_bridge()
+ del _setup_ais_plot_bridge
+@@ -200,6 +207,30 @@ function collectCapturedPlots(runtime: PyodideInterface): PythonPlot[] {
+   }
+ }
+ 
++export function resetMatplotlibState(runtime: PyodideInterface): void {
++  if (!runtime.loadedPackages['matplotlib']) {
++    return;
++  }
++
++  let bridgePy: PyProxy | undefined;
++  try {
++    bridgePy = runtime.runPython('__import__("sys").modules.get("_ais_plot_bridge")') as
++      PyProxy | undefined;
++    if (!bridgePy) {
++      return;
++    }
++
++    const resetFn = bridgePy.reset_matplotlib_state as (() => void) | undefined;
++    if (typeof resetFn === 'function') {
++      resetFn();
++    }
++  } catch {
++    // Non-fatal reset attempt
++  } finally {
++    bridgePy?.destroy();
++  }
++}
++
+ function getPythonExceptionMessage(runtime: PyodideInterface, fallback: string): string {
+   try {
+     const message = runtime.runPython('str(__import__("sys").last_exc)');
+@@ -236,21 +267,36 @@ export async function executePython(
+     const stderr: string[] = [];
+     let plots: PythonPlot[] = [];
+     let executionError: unknown;
++    let executionGlobals: PyProxy | undefined;
+ 
+     try {
+       await preparePackages(runtime, code);
+       options?.onExecutionStarted?.();
+ 
++      resetMatplotlibState(runtime);
++
+       runtime.setStdout({
+         batched: (message) => stdout.push(message),
+       });
+       runtime.setStderr({
+         batched: (message) => stderr.push(message),
+       });
+-      await runtime.runPythonAsync(code);
++
++      executionGlobals = runtime.toPy({
++        __name__: '__main__',
++      });
++      await runtime.runPythonAsync(code, {
++        globals: executionGlobals,
++      });
+     } catch (error) {
+       executionError = error;
+     } finally {
++      try {
++        executionGlobals?.destroy();
++      } catch (error) {
++        executionError ??= error;
++      }
++
+       try {
+         runtime.setStdout();
+       } catch (error) {
+@@ -267,6 +313,12 @@ export async function executePython(
+         plots = collectCapturedPlots(runtime);
+       } catch (error) {
+         executionError ??= error;
++      } finally {
++        try {
++          resetMatplotlibState(runtime);
++        } catch (error) {
++          executionError ??= error;
++        }
+       }
+     }
+ 

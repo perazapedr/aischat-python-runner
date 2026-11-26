@@ -1,0 +1,78 @@
+From b4f52387e1cef411a01308f1a81ef754ecedf950 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 6 Oct 2026 18:21:21 +0200
+Subject: docs(python-runner): improve PDF layout guidance
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index d05f0fce07c698b49a6b9af6ae5732006ca3d579..095ea81d87225519a2ca123a956646553dd12a0b 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -233,6 +233,50 @@ describe('constructChatSystemPrompt', () => {
+     expect(prompt).toContain('maximal 20 MiB Gesamtgröße');
+   });
+ 
++  describe('PDF document layout guidance', () => {
++    const prompt = constructChatSystemPrompt({
++      isTeacher: true,
++      federalState: mockFederalState,
++    });
++    const pdfGuidelines = prompt
++      .split('### 7. PDF-Dokumente')[1]!
++      .split('### 8. Fehlerbehandlung und Ressourcen')[0]!;
++
++    it('separates document regions and explains the limits of automatic spacing', () => {
++      expect(pdfGuidelines).toMatch(/Dokumentlayout statt .*Plotexports/);
++      expect(pdfGuidelines).toMatch(
++        /getrennte Bereiche für Titel, Fließtext, Diagramme und Tabellen/,
++      );
++      expect(pdfGuidelines).toContain('Seitenrändern');
++      for (const technique of ['GridSpec', 'Subplots', 'Axes']) {
++        expect(pdfGuidelines).toContain(technique);
++      }
++      expect(pdfGuidelines).toMatch(/fig\.text\(\).*kann Plot-Axes überlagern/);
++      expect(pdfGuidelines).toMatch(/reserviere dafür .*Platz/);
++      expect(pdfGuidelines).toMatch(
++        /tight_layout\(\).*constrained_layout.*können .*Abständen helfen/,
++      );
++      expect(pdfGuidelines).toMatch(/verhindern .*Überlappungen aber nicht automatisch/);
++      expect(pdfGuidelines).toMatch(/ersetzen keine Dokumentkomposition/);
++    });
++
++    it('recommends readable sizing and extra pages without adding runtime or page-format limits', () => {
++      expect(pdfGuidelines).toMatch(/Fließtext und kleine Tabellen.*lesbare Schriftgrößen/);
++      expect(pdfGuidelines).toMatch(/typischerweise etwa 11–12 pt oder größer/);
++      expect(pdfGuidelines).toMatch(/zusätzliche PDF-Seiten.*statt .*stark zu verkleinern/);
++      expect(pdfGuidelines).toMatch(/statt .*zu überlagern.*Tabellen.*unlesbare Bereiche/);
++      expect(pdfGuidelines).toMatch(/gewünschte Seitenformate und -größen/);
++      expect(pdfGuidelines).toMatch(/Layoutempfehlungen sind keine Runtime-Limits/);
++      expect(pdfGuidelines).not.toMatch(/\bA4\b/);
++    });
++
++    it('distinguishes tight bounding boxes for plot exports from document page layout', () => {
++      expect(pdfGuidelines).toMatch(/bbox_inches="tight".*kein Ersatz .*Seitenlayout/);
++      expect(pdfGuidelines).toMatch(/kann .*Seitengröße und Ränder verändern/);
++      expect(pdfGuidelines).toMatch(/reinem Plotexport kann es weiterhin sinnvoll sein/);
++    });
++  });
++
+   describe.each([
+     { mode: 'standard chat', assistant: undefined },
+     {
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index 85301c2244f905f573123f630047b9d41a0974f5..63fdb6d04bd8155401dffa18883382c48a784cde 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -161,6 +161,12 @@ Wenn die Nutzerin oder der Nutzer ausdrücklich ein PDF verlangt oder die Aufgab
+ - Die AIS.chat-Benutzeroberfläche erkennt direkt im aktuellen Verzeichnis erstellte PDF-Dateien automatisch und zeigt sie als Download-Karten an.
+ - AIS.chat v1-Produktgrenzen: Maximal 3 PDF-Dateien pro Ausführung, höchstens 10 MiB pro PDF-Datei und maximal 20 MiB Gesamtgröße. Halte PDF-Dokumente kompakt.
+ 
++Für PDF-Berichte, Lehrmaterialien und Arbeitsblätter mit Erklärungen, Diagrammen oder Tabellen plane ein Dokumentlayout statt eines reinen Plotexports. Reserviere getrennte Bereiche für Titel, Fließtext, Diagramme und Tabellen mit ausreichenden Seitenrändern, z. B. mit \`GridSpec\`, Subplots mit bewusstem Abstand oder gezielt platzierten Axes. Frei positioniertes \`fig.text()\` oder anderer Seitentext kann Plot-Axes überlagern; reserviere dafür ausdrücklich Platz. \`tight_layout()\` und \`constrained_layout\` können bei Axes-/Subplot-Abständen helfen, verhindern solche Überlappungen aber nicht automatisch und ersetzen keine Dokumentkomposition.
++
++Verwende für normalen Fließtext und kleine Tabellen gut lesbare Schriftgrößen, typischerweise etwa 11–12 pt oder größer. Teile umfangreichen Inhalt auf zusätzliche PDF-Seiten auf, statt ihn stark zu verkleinern, Text und Diagramme zu überlagern oder große Tabellen in unlesbare Bereiche zu drängen. Beachte ausdrücklich gewünschte Seitenformate und -größen. Diese Layoutempfehlungen sind keine Runtime-Limits.
++
++Bei Dokumentseiten ist \`bbox_inches="tight"\` kein Ersatz für ein geplantes Seitenlayout und kann die beabsichtigte Seitengröße und Ränder verändern. Bei reinem Plotexport kann es weiterhin sinnvoll sein.
++
+ ### 8. Fehlerbehandlung und Ressourcen
+ 
+ Behandle vorhersehbare fachliche Sonderfälle kontrolliert, etwa leere Ergebnismengen, fehlende reelle Nullstellen, singuläre Matrizen, ungültige Definitionsbereiche, nicht endliche Werte oder leere Kontursegmente. Erzeuge kein scheinbares Ergebnis, wenn die Berechnung fachlich nicht möglich oder nicht zuverlässig ist.

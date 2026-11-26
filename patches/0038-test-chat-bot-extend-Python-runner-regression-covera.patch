@@ -1,0 +1,484 @@
+From ce45e9a1736bbf219b969bbd531d95ebb6dce6dd Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 29 Sep 2026 22:41:40 +0200
+Subject: test(chat-bot): extend Python runner regression coverage
+
+
+diff --git a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+index 04de0c36843f958fd226698ee6bc45202fe2ff31..ab4e3f9d79a4b81806151de0d24b4ea10e675c2e 100644
+--- a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
++++ b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+@@ -278,4 +278,87 @@ print("PDF_AND_PLOT_GENERATED")
+ 
+     expect(download.suggestedFilename()).toBe('report.pdf');
+   });
++
++  test('handles execution timeout, displays timeout error UI, and recovers on subsequent execution', async ({
++    page,
++  }) => {
++    const markdown = `Teste den Timeout und die anschließende Wiederherstellung.
++
++\`\`\`python
++while True:
++    pass
++\`\`\`
++
++\`\`\`python
++print("RECOVERED_AFTER_TIMEOUT")
++\`\`\``;
++
++    await sendMessage(page, markdown);
++
++    const assistantMessage = page.getByLabel('assistant message 1');
++    await expect(assistantMessage.getByTestId('run-python-code')).toHaveCount(2);
++
++    const infiniteBlock = pythonBlockContaining(assistantMessage, 'while True');
++    const recoveryBlock = pythonBlockContaining(assistantMessage, 'RECOVERED_AFTER_TIMEOUT');
++
++    await infiniteBlock.getByTestId('run-python-code').click();
++
++    // Default execution timeout is 10s (PYTHON_EXECUTION_TIMEOUT_MS)
++    await expect(infiniteBlock.getByTestId('python-code-error')).toContainText(
++      'Die Python-Ausführung wurde wegen Zeitüberschreitung beendet.',
++      { timeout: 30_000 },
++    );
++
++    // Verify worker recovers and executes next code successfully
++    await recoveryBlock.getByTestId('run-python-code').click();
++    await expect(recoveryBlock.getByTestId('python-code-output')).toContainText(
++      'RECOVERED_AFTER_TIMEOUT',
++      { timeout: 90_000 },
++    );
++  });
++
++  test('executes Python successfully before and after a real browser page reload', async ({
++    page,
++  }) => {
++    const markdown = `Führe Blöcke vor und nach dem Neuladen der Seite aus.
++
++\`\`\`python
++print("BEFORE_RELOAD")
++\`\`\`
++
++\`\`\`python
++print("AFTER_RELOAD")
++\`\`\``;
++
++    await sendMessage(page, markdown);
++
++    const assistantMessage = page.getByLabel('assistant message 1');
++    await expect(assistantMessage.getByTestId('run-python-code')).toHaveCount(2);
++
++    const beforeBlock = pythonBlockContaining(assistantMessage, 'BEFORE_RELOAD');
++
++    // 1. Execute Python before page reload
++    await beforeBlock.getByTestId('run-python-code').click();
++    await expect(beforeBlock.getByTestId('python-code-output')).toContainText('BEFORE_RELOAD', {
++      timeout: 90_000,
++    });
++
++    // 2. Perform a real browser page reload
++    await page.reload();
++
++    // 3. Re-acquire elements after reload
++    const assistantMessageAfterReload = page.getByLabel('assistant message 1');
++    await expect(assistantMessageAfterReload.getByTestId('run-python-code')).toHaveCount(2);
++
++    const afterBlockReloaded = pythonBlockContaining(assistantMessageAfterReload, 'AFTER_RELOAD');
++
++    // 4. Execute Python after page reload in fresh browser context
++    await afterBlockReloaded.getByTestId('run-python-code').click();
++    await expect(afterBlockReloaded.getByTestId('python-code-output')).toContainText(
++      'AFTER_RELOAD',
++      {
++        timeout: 90_000,
++      },
++    );
++  });
+ });
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index 77f73a5a81f164f0a78ae09ef14c885bcbf1a986..972721a363268e51786237cfabf1c8e10103c776 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -331,4 +331,32 @@ describe('CodeBlock PDF UI integration', () => {
+     );
+     expect(container.querySelector('[data-testid="python-code-pdfs"]')).toBeNull();
+   });
++
++  it('Requirement I: renders long PDF filenames with truncation and tooltip title attribute without layout breakage', async () => {
++    const longName =
++      'very_long_analytical_experiment_report_with_many_parameters_2026_final_version.pdf';
++    await renderAndRun({
++      status: 'success',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      pdfs: [
++        {
++          filename: longName,
++          mimeType: 'application/pdf',
++          data: dummyPdfBytes,
++        },
++      ],
++    });
++
++    const filenameEl = container.querySelector('[data-testid="python-pdf-filename-0"]');
++    expect(filenameEl).not.toBeNull();
++    expect(filenameEl?.textContent).toBe(longName);
++    expect(filenameEl?.getAttribute('title')).toBe(longName);
++    expect(filenameEl?.className).toContain('truncate');
++
++    const downloadBtn = container.querySelector('[data-testid="download-pdf-button-0"]');
++    expect(downloadBtn?.getAttribute('aria-label')).toBe(`${longName} herunterladen`);
++  });
+ });
+diff --git a/apps/chat-bot/src/components/chat/python-code-block-eligibility.test.ts b/apps/chat-bot/src/components/chat/python-code-block-eligibility.test.ts
+index 8b0b5ef1387bc0bd5983fa0570db5b1099eccf6c..322088d258bc04fcaa548dc13c36f2d779a27171 100644
+--- a/apps/chat-bot/src/components/chat/python-code-block-eligibility.test.ts
++++ b/apps/chat-bot/src/components/chat/python-code-block-eligibility.test.ts
+@@ -302,4 +302,64 @@ describe('isExecutablePythonCodeBlock', () => {
+       ).toBe(true);
+     });
+   });
++
++  describe('M15F Section 21 Code-Block Eligibility Regression', () => {
++    it('GOOD — executable as local Python: ```python print("hello")', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: 'print("hello")',
++          enablePythonExecution: true,
++        }),
++      ).toBe(true);
++    });
++
++    it('NOT executable as local Python: ```Python print("hello")', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'Python',
++          code: 'print("hello")',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++    });
++
++    it('NOT executable as local Python: ```py print("hello")', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'py',
++          code: 'print("hello")',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++    });
++
++    it('Also NOT executable: ordinary un-fenced Python-looking text', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: undefined,
++          code: 'print("hello")',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++    });
++
++    it('M15E regression concept: a response must not contain a separate executable stub block whose only source line is "python"', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: 'python',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'text',
++          code: 'python',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++    });
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts b/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
+index 6b85105d59e15ee27f139bd6162f5e9086010af6..782cab046d4d31918268318b05817102aaa7743a 100644
+--- a/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
+@@ -3,7 +3,7 @@ import { loadPyodide, type PyodideInterface } from 'pyodide';
+ import path from 'node:path';
+ import { executePython } from './pyodide-runtime';
+ 
+-describe('Matplotlib MathText Compatibility Regression (Real Pyodide)', () => {
++describe('Matplotlib MathText Compatibility Regression (Real Pyodide)', { timeout: 20_000 }, () => {
+   let pyodide: PyodideInterface;
+   const vendoredAssetsPath =
+     path.resolve(__dirname, '../../../public/vendor/pyodide/314.0.7') + '/';
+@@ -101,4 +101,137 @@ plt.show()
+       expect(result.pdfs?.[0]?.data.length).toBeGreaterThan(100);
+     }
+   });
++
++  it('handles numerical edge cases (NaN, +/-inf, small/large floats, empty/constant data) without breaking execution or serialization', async () => {
++    const code = `
++import numpy as np
++import matplotlib.pyplot as plt
++
++# 1. Extreme float values and NumPy operations
++nan_val = np.nan
++pos_inf = np.inf
++neg_inf = -np.inf
++small_val = 1e-300
++large_val = 1e300
++constant_arr = np.ones(5) * 42.0
++neg_arr = np.array([-10.0, -5.0, -1.0])
++
++# 2. Division-by-zero handled cleanly via errstate
++with np.errstate(divide='ignore'):
++    div_zero = np.array([1.0, -1.0]) / 0.0
++
++print(f"NAN={nan_val}")
++print(f"POS_INF={pos_inf}")
++print(f"NEG_INF={neg_inf}")
++print(f"SMALL={small_val:.2e}")
++print(f"LARGE={large_val:.2e}")
++print(f"DIV_ZERO={div_zero}")
++
++# 3. Plotting with empty array, constant data, negative data
++fig, (ax1, ax2) = plt.subplots(1, 2)
++ax1.plot([], [], label='empty')
++ax1.plot(neg_arr, label='neg')
++ax1.legend()
++
++ax2.plot(constant_arr, label='constant')
++ax2.set_title(f"Range: {large_val:.1e}")
++ax2.legend()
++
++plt.show()
++`;
++    const result = await executePython(pyodide, code);
++    expect(result.status).toBe('success');
++    expect(result.stdout).toContain('NAN=nan');
++    expect(result.stdout).toContain('POS_INF=inf');
++    expect(result.stdout).toContain('NEG_INF=-inf');
++    expect(result.stdout).toContain('SMALL=1.00e-300');
++    expect(result.stdout).toContain('LARGE=1.00e+300');
++    expect(result.stdout).toContain('DIV_ZERO=[ inf -inf]');
++    expect(result.plots).toHaveLength(1);
++    expect(result.plots[0]?.mimeType).toBe('image/png');
++    expect(result.plots[0]?.data.length).toBeGreaterThan(100);
++
++    // Verify structuredClone compatibility
++    expect(structuredClone(result)).toEqual(result);
++  });
++
++  it('renders a variety of static plot types (scatter, bar, line, subplots, legend, long title, German umlauts)', async () => {
++    const code = `
++import matplotlib.pyplot as plt
++
++fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 4))
++
++# 1. Scatter plot
++ax1.scatter([1, 2, 3], [4, 5, 6], color='tab:blue', label='Messpunkte')
++ax1.set_title("Temperaturmessung über Zeit (°C) — Erster Prüfzyklus")
++ax1.set_xlabel("Zeit (s)")
++ax1.set_ylabel("Temperatur (°C)")
++ax1.legend()
++
++# 2. Bar plot
++categories = ['Klasse A', 'Klasse B', 'Klasse C']
++values = [12, 19, 8]
++ax2.bar(categories, values, color=['#4285F4', '#EA4335', '#FBBC05'])
++long_title = "Vergleichende Analyse der Testergebnisse im Schuljahr 2025/2026 für verschiedene Klassenstufen"
++ax2.set_title(long_title)
++ax2.set_ylabel("Häufigkeit")
++
++plt.show()
++`;
++    const result = await executePython(pyodide, code);
++    expect(result.status).toBe('success');
++    expect(result.plots).toHaveLength(1);
++    expect(result.plots[0]?.mimeType).toBe('image/png');
++    expect(result.plots[0]?.data.length).toBeGreaterThan(100);
++  });
++
++  it('renders extended Unicode symbols (≤, ≥, ≠, ±, ×, °, π, √, ², ³) and conservative MathText (\\geq)', async () => {
++    const code = `
++import numpy as np
++import matplotlib.pyplot as plt
++
++x = np.linspace(0, 2*np.pi, 50)
++y = np.sin(x)
++
++fig, ax = plt.subplots()
++ax.plot(x, y, label="y = sin(x)")
++ax.set_title("Symbole: ≤ ≥ ≠ ± × ° π √ ² ³")
++ax.set_xlabel(r"Winkel $\theta \geq 0$ in rad (z. B. $2\pi$)")
++ax.set_ylabel(r"Amplitude $y \in [-1, 1]$ mit $\pm 0.5$ Toleranz")
++ax.legend()
++plt.show()
++`;
++    const result = await executePython(pyodide, code);
++    expect(result.status).toBe('success');
++    expect(result.plots).toHaveLength(1);
++    expect(result.plots[0]?.mimeType).toBe('image/png');
++    expect(result.plots[0]?.data.length).toBeGreaterThan(100);
++  });
++
++  it('captures 3 independent figures in deterministic order in a single run', async () => {
++    const code = `
++import matplotlib.pyplot as plt
++
++fig1, ax1 = plt.subplots()
++ax1.plot([1, 2], [1, 2])
++ax1.set_title("Figure 1")
++
++fig2, ax2 = plt.subplots()
++ax2.plot([1, 2], [2, 1])
++ax2.set_title("Figure 2")
++
++fig3, ax3 = plt.subplots()
++ax3.plot([1, 2], [3, 3])
++ax3.set_title("Figure 3")
++
++plt.show()
++`;
++    const result = await executePython(pyodide, code);
++    expect(result.status).toBe('success');
++    expect(result.plots).toHaveLength(3);
++    for (const plot of result.plots) {
++      expect(plot.mimeType).toBe('image/png');
++      expect(plot.data.length).toBeGreaterThan(100);
++    }
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+index 8089451c0f277166cd1d52b84f86a6b583b9fdde..0d22acfe6ebbe43be4f881e64122bcaed7090e43 100644
+--- a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+@@ -35,7 +35,7 @@ function cleanRunDirectory(pyodide: PyodideInterface, dirPath: string): void {
+   pyodide.FS.rmdir(dirPath);
+ }
+ 
+-describe('M15B Deterministic PDF Feasibility Prototype', () => {
++describe('M15B Deterministic PDF Feasibility Prototype', { timeout: 20_000 }, () => {
+   let pyodide: PyodideInterface;
+   const vendoredAssetsPath =
+     path.resolve(__dirname, '../../../public/vendor/pyodide/314.0.7') + '/';
+@@ -755,4 +755,4 @@ print("symlink created")
+       }
+     }
+   });
+-});
++}, 20_000);
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 661e03ca82967c3e335ecd9993af6ca22d1a4b13..ffa316686880629892c50308cc168bd3023daae8 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -2050,4 +2050,105 @@ describe('executePython', () => {
+       expect(runtime.FS.stat).not.toHaveBeenCalled();
+     });
+   });
++
++  describe('M15F Extended Regression Matrix', () => {
++    it('discovers uppercase .PDF candidates and normalizes the published filename to lowercase .pdf', async () => {
++      const runtime = createRuntime(({ writeRunFile }) => {
++        writeRunFile('REPORT.PDF', validPdfBytes);
++      });
++      const result = await executePython(runtime, 'write uppercase pdf');
++      expect(result.status).toBe('success');
++      expect(result.pdfs).toHaveLength(1);
++      expect(result.pdfs![0]!.filename).toBe('REPORT.pdf');
++      expect(result.pdfs![0]!.mimeType).toBe('application/pdf');
++    });
++
++    it('simultaneously captures stdout, Python warning, and PNG plot in a single successful execution', async () => {
++      const mockPlot = new Uint8Array(24);
++      mockPlot.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
++      const view = new DataView(mockPlot.buffer);
++      view.setUint32(16, 640, false);
++      view.setUint32(20, 480, false);
++
++      const warning: PythonWarning = {
++        category: 'UserWarning',
++        message: 'simultaneous warning',
++        filename: '<stdin>',
++        lineNumber: 5,
++      };
++
++      const runtime = createRuntime(
++        ({ writeStdout, emitWarning }) => {
++          writeStdout('computed value: 42');
++          emitWarning(warning);
++        },
++        '',
++        { mockPlots: [mockPlot] },
++      );
++
++      const result = await executePython(
++        runtime,
++        'import matplotlib.pyplot as plt\nimport warnings\nprint("computed value: 42")\nwarnings.warn("simultaneous warning")\nplt.plot([1, 2])\nplt.show()',
++      );
++      expect(result.status).toBe('success');
++      expect(result.stdout).toBe('computed value: 42');
++      expect(result.stderr).toBe('');
++      expect(result.warnings).toEqual([warning]);
++      expect(result.plots).toHaveLength(1);
++      expect(result.plots[0]?.data).toEqual(mockPlot);
++      expect(result.pdfs).toEqual([]);
++    });
++
++    it('simultaneously captures PDF output and Python warning in a single successful execution', async () => {
++      const warning: PythonWarning = {
++        category: 'UserWarning',
++        message: 'pdf generated with fallback font',
++        filename: '<stdin>',
++        lineNumber: 12,
++      };
++
++      const runtime = createRuntime(({ writeRunFile, emitWarning }) => {
++        writeRunFile('analysis.pdf', validPdfBytes);
++        emitWarning(warning);
++      });
++
++      const result = await executePython(runtime, 'code producing pdf and warning');
++      expect(result.status).toBe('success');
++      expect(result.warnings).toEqual([warning]);
++      expect(result.pdfs).toHaveLength(1);
++      expect(result.pdfs![0]!.filename).toBe('analysis.pdf');
++    });
++
++    it('captures exactly one plot when a single figure contains multiple subplot axes', async () => {
++      const mockPlot = new Uint8Array(24);
++      mockPlot.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
++
++      const runtime = createRuntime(() => undefined, '', {
++        mockPlots: [mockPlot],
++      });
++
++      const result = await executePython(
++        runtime,
++        'import matplotlib.pyplot as plt\nfig, (ax1, ax2) = plt.subplots(1, 2)\nax1.plot([1, 2])\nax2.plot([3, 4])\nplt.show()',
++      );
++      expect(result.status).toBe('success');
++      expect(result.plots).toHaveLength(1);
++    });
++
++    it('captures only remaining open figures when one figure is explicitly closed with plt.close', async () => {
++      const mockPlot2 = new Uint8Array(24);
++      mockPlot2.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
++
++      const runtime = createRuntime(() => undefined, '', {
++        mockPlots: [mockPlot2],
++      });
++
++      const result = await executePython(
++        runtime,
++        'import matplotlib.pyplot as plt\nfig1 = plt.figure()\nfig2 = plt.figure()\nplt.close(fig1)\nplt.show()',
++      );
++      expect(result.status).toBe('success');
++      expect(result.plots).toHaveLength(1);
++    });
++  });
+ });

@@ -1,0 +1,1114 @@
+From 885d2a038c3a42796cb17edc358b1993f4609314 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 6 Oct 2026 20:11:05 +0200
+Subject: feat(python-runner): localize artifact diagnostics
+
+
+diff --git a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+index f5e6bbe50547cef20c1b6aa867d8ea979b923554..1277d01031eb4c6c93d3d45378b4845ff03fb49e 100644
+--- a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
++++ b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+@@ -88,7 +88,7 @@ print("AFTER_PNG_BUDGET_RECOVERED")
+     await first.getByTestId('run-python-code').click();
+     const error = first.getByTestId('python-code-error');
+     await expect(error).toContainText(
+-      'PNG output limit exceeded: maximum 10 plots per execution.',
++      'PNG-Ausgabelimit überschritten: maximal 10 Diagramme pro Ausführung.',
+       { timeout: 90_000 },
+     );
+     await expect(error).toContainText('Fehler der Python-Umgebung');
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index 575b24c15e87f0e741cf8a456abe6055750e2793..b5b08106db3e80eb2fc81e1f0755bc4bc895bee7 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -53,6 +53,24 @@
+     }
+   },
+   "python-code-block": {
++    "artifact-diagnostics": {
++      "png-count-limit": "تم تجاوز حد مخرجات PNG: بحد أقصى {limit} مخططات لكل تنفيذ.",
++      "png-pixel-limit": "تم تجاوز حد مخرجات PNG: بحد أقصى {limit} بكسل لكل مخطط.",
++      "png-total-pixel-limit": "تم تجاوز حد مخرجات PNG: بحد أقصى {limit} بكسل إجمالًا للمخططات لكل تنفيذ.",
++      "png-invalid-dimensions": "مخرجات PNG غير صالحة: أبعاد البكسل مفقودة أو غير صالحة.",
++      "pdf-count-limit": "تم تجاوز حد مخرجات PDF: بحد أقصى {limit} ملفات PDF لكل تنفيذ.",
++      "pdf-size-limit": "تم تجاوز حد مخرجات PDF: حجم «<file>{filename}</file>» أكبر من {limit} MiB.",
++      "pdf-total-size-limit": "تم تجاوز حد مخرجات PDF: الحجم الإجمالي لمخرجات PDF أكبر من {limit} MiB.",
++      "gif-count-limit": "تم تجاوز حد مخرجات GIF: بحد أقصى {limit} GIF لكل تنفيذ.",
++      "gif-size-limit": "تم تجاوز حد مخرجات GIF: بحد أقصى {limit} MiB لكل رسوم متحركة.",
++      "gif-invalid-bytes": "مخرجات GIF غير صالحة: يُتوقع وجود بيانات ثنائية.",
++      "gif-invalid-header": "مخرجات GIF غير صالحة: ترويسة GIF87a/GIF89a مفقودة أو مبتورة.",
++      "gif-invalid-dimensions": "مخرجات GIF غير صالحة: العرض أو الارتفاع يساوي صفرًا.",
++      "gif-width-limit": "تم تجاوز حد مخرجات GIF: يجب ألا يتجاوز العرض {limit} بكسل.",
++      "gif-height-limit": "تم تجاوز حد مخرجات GIF: يجب ألا يتجاوز الارتفاع {limit} بكسل.",
++      "gif-pixel-limit": "تم تجاوز حد مخرجات GIF: يجب ألا تتجاوز مساحة البكسل {limit}.",
++      "gif-too-short": "مخرجات GIF غير صالحة: البيانات أقصر من أن تحتوي على بيانات صورة."
++    },
+     "warning-location": "(السطر {lineNumber})",
+     "stdout-truncated": "تم اختصار المخرجات (stdout). تم الاحتفاظ بالبداية والنهاية.",
+     "stderr-truncated": "تم اختصار المخرجات التشخيصية (stderr). تم الاحتفاظ بالبداية والنهاية.",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 847646061c3de0e76fc5494878efd556006433a4..9fde755af7255c609b3a4725ac384a598d71152e 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -861,6 +861,24 @@
+     }
+   },
+   "python-code-block": {
++    "artifact-diagnostics": {
++      "png-count-limit": "PNG-Ausgabelimit überschritten: maximal {limit} Diagramme pro Ausführung.",
++      "png-pixel-limit": "PNG-Ausgabelimit überschritten: maximal {limit} Pixel pro Diagramm.",
++      "png-total-pixel-limit": "PNG-Ausgabelimit überschritten: maximal {limit} Diagrammpixel insgesamt pro Ausführung.",
++      "png-invalid-dimensions": "Ungültige PNG-Ausgabe: fehlende oder ungültige Pixelabmessungen.",
++      "pdf-count-limit": "PDF-Ausgabelimit überschritten: maximal {limit} PDF-Dateien pro Ausführung.",
++      "pdf-size-limit": "PDF-Ausgabelimit überschritten: „<file>{filename}</file>“ ist größer als {limit} MiB.",
++      "pdf-total-size-limit": "PDF-Ausgabelimit überschritten: die gesamte PDF-Ausgabe ist größer als {limit} MiB.",
++      "gif-count-limit": "GIF-Ausgabelimit überschritten: maximal {limit} GIF pro Ausführung.",
++      "gif-size-limit": "GIF-Ausgabelimit überschritten: maximal {limit} MiB pro Animation.",
++      "gif-invalid-bytes": "Ungültige GIF-Ausgabe: Binärdaten erwartet.",
++      "gif-invalid-header": "Ungültige GIF-Ausgabe: fehlender oder unvollständiger GIF87a/GIF89a-Dateikopf.",
++      "gif-invalid-dimensions": "Ungültige GIF-Ausgabe: Breite oder Höhe ist null.",
++      "gif-width-limit": "GIF-Ausgabelimit überschritten: die Breite darf höchstens {limit} Pixel betragen.",
++      "gif-height-limit": "GIF-Ausgabelimit überschritten: die Höhe darf höchstens {limit} Pixel betragen.",
++      "gif-pixel-limit": "GIF-Ausgabelimit überschritten: die Pixelfläche darf höchstens {limit} betragen.",
++      "gif-too-short": "Ungültige GIF-Ausgabe: zu kurz, um Bilddaten zu enthalten."
++    },
+     "warning-location": "(Zeile {lineNumber})",
+     "stdout-truncated": "Die Ausgabe (stdout) wurde gekürzt. Anfang und Ende bleiben erhalten.",
+     "stderr-truncated": "Die Diagnoseausgabe (stderr) wurde gekürzt. Anfang und Ende bleiben erhalten.",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index f344c201666f54ab47d3539dc3ec3b85bf1c3b8a..390c6efb93d24884e80224867e61ac2ee9860192 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -53,6 +53,24 @@
+     }
+   },
+   "python-code-block": {
++    "artifact-diagnostics": {
++      "png-count-limit": "PNG output limit exceeded: maximum {limit} plots per execution.",
++      "png-pixel-limit": "PNG output limit exceeded: maximum {limit} pixels per plot.",
++      "png-total-pixel-limit": "PNG output limit exceeded: maximum {limit} total plot pixels per execution.",
++      "png-invalid-dimensions": "Invalid PNG output: missing or invalid pixel dimensions.",
++      "pdf-count-limit": "PDF output limit exceeded: maximum {limit} PDF files per execution.",
++      "pdf-size-limit": "PDF output limit exceeded: \"<file>{filename}</file>\" is larger than {limit} MiB.",
++      "pdf-total-size-limit": "PDF output limit exceeded: total PDF output is larger than {limit} MiB.",
++      "gif-count-limit": "GIF output limit exceeded: maximum {limit} GIF per execution.",
++      "gif-size-limit": "GIF output limit exceeded: maximum {limit} MiB per animation.",
++      "gif-invalid-bytes": "Invalid GIF output: expected binary bytes.",
++      "gif-invalid-header": "Invalid GIF output: missing or truncated GIF87a/GIF89a header.",
++      "gif-invalid-dimensions": "Invalid GIF output: zero width or height.",
++      "gif-width-limit": "GIF output limit exceeded: width must be at most {limit} pixels.",
++      "gif-height-limit": "GIF output limit exceeded: height must be at most {limit} pixels.",
++      "gif-pixel-limit": "GIF output limit exceeded: pixel area must be at most {limit}.",
++      "gif-too-short": "Invalid GIF output: too short to contain image data."
++    },
+     "warning-location": "(line {lineNumber})",
+     "stdout-truncated": "Output (stdout) was shortened. The beginning and end are retained.",
+     "stderr-truncated": "Diagnostic output (stderr) was shortened. The beginning and end are retained.",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index f007bc25bf1347c0ab6f3d491dc14bdba6e68f09..5e8f42f587e48782833816416f3fbe0810bbbef6 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -53,6 +53,24 @@
+     }
+   },
+   "python-code-block": {
++    "artifact-diagnostics": {
++      "png-count-limit": "Limite de sortie PNG dépassée : au maximum {limit} graphiques par exécution.",
++      "png-pixel-limit": "Limite de sortie PNG dépassée : au maximum {limit} pixels par graphique.",
++      "png-total-pixel-limit": "Limite de sortie PNG dépassée : au maximum {limit} pixels de graphiques au total par exécution.",
++      "png-invalid-dimensions": "Sortie PNG invalide : dimensions en pixels manquantes ou invalides.",
++      "pdf-count-limit": "Limite de sortie PDF dépassée : au maximum {limit} fichiers PDF par exécution.",
++      "pdf-size-limit": "Limite de sortie PDF dépassée : « <file>{filename}</file> » dépasse {limit} MiB.",
++      "pdf-total-size-limit": "Limite de sortie PDF dépassée : la sortie PDF totale dépasse {limit} MiB.",
++      "gif-count-limit": "Limite de sortie GIF dépassée : au maximum {limit} GIF par exécution.",
++      "gif-size-limit": "Limite de sortie GIF dépassée : au maximum {limit} MiB par animation.",
++      "gif-invalid-bytes": "Sortie GIF invalide : des données binaires sont attendues.",
++      "gif-invalid-header": "Sortie GIF invalide : en-tête GIF87a/GIF89a manquant ou tronqué.",
++      "gif-invalid-dimensions": "Sortie GIF invalide : largeur ou hauteur nulle.",
++      "gif-width-limit": "Limite de sortie GIF dépassée : la largeur ne doit pas dépasser {limit} pixels.",
++      "gif-height-limit": "Limite de sortie GIF dépassée : la hauteur ne doit pas dépasser {limit} pixels.",
++      "gif-pixel-limit": "Limite de sortie GIF dépassée : la surface en pixels ne doit pas dépasser {limit}.",
++      "gif-too-short": "Sortie GIF invalide : trop courte pour contenir des données d’image."
++    },
+     "warning-location": "(ligne {lineNumber})",
+     "stdout-truncated": "La sortie (stdout) a été raccourcie. Le début et la fin sont conservés.",
+     "stderr-truncated": "La sortie de diagnostic (stderr) a été raccourcie. Le début et la fin sont conservés.",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index fd0fd1477d251aeed92456aebfa70626809d4f3c..2c6f3bd20b34f2c0bef36a3c74d40f2be0863efb 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -53,6 +53,24 @@
+     }
+   },
+   "python-code-block": {
++    "artifact-diagnostics": {
++      "png-count-limit": "Limite di output PNG superato: massimo {limit} grafici per esecuzione.",
++      "png-pixel-limit": "Limite di output PNG superato: massimo {limit} pixel per grafico.",
++      "png-total-pixel-limit": "Limite di output PNG superato: massimo {limit} pixel totali dei grafici per esecuzione.",
++      "png-invalid-dimensions": "Output PNG non valido: dimensioni in pixel mancanti o non valide.",
++      "pdf-count-limit": "Limite di output PDF superato: massimo {limit} file PDF per esecuzione.",
++      "pdf-size-limit": "Limite di output PDF superato: «<file>{filename}</file>» supera {limit} MiB.",
++      "pdf-total-size-limit": "Limite di output PDF superato: l’output PDF totale supera {limit} MiB.",
++      "gif-count-limit": "Limite di output GIF superato: massimo {limit} GIF per esecuzione.",
++      "gif-size-limit": "Limite di output GIF superato: massimo {limit} MiB per animazione.",
++      "gif-invalid-bytes": "Output GIF non valido: sono attesi dati binari.",
++      "gif-invalid-header": "Output GIF non valido: intestazione GIF87a/GIF89a mancante o troncata.",
++      "gif-invalid-dimensions": "Output GIF non valido: larghezza o altezza pari a zero.",
++      "gif-width-limit": "Limite di output GIF superato: la larghezza non deve superare {limit} pixel.",
++      "gif-height-limit": "Limite di output GIF superato: l’altezza non deve superare {limit} pixel.",
++      "gif-pixel-limit": "Limite di output GIF superato: l’area in pixel non deve superare {limit}.",
++      "gif-too-short": "Output GIF non valido: troppo corto per contenere dati dell’immagine."
++    },
+     "warning-location": "(riga {lineNumber})",
+     "stdout-truncated": "L’output (stdout) è stato abbreviato. L’inizio e la fine sono conservati.",
+     "stderr-truncated": "L’output diagnostico (stderr) è stato abbreviato. L’inizio e la fine sono conservati.",
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index fcf559a8446509db60f32e36f964a06068ba84b3..64ac8698b132ffff3ad70dc489adab4f80c1b85a 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -7,6 +7,8 @@ import {
+   createPythonRuntimeError,
+   createPythonTimeoutError,
+   type PythonExecutionResult,
++  type PythonArtifactDiagnostic,
++  type PythonExecutionError,
+ } from '@/services/python-runtime/python-runtime-types';
+ import CodeBlock from './code-block';
+ import MarkdownDisplay from './markdown-display';
+@@ -14,50 +16,77 @@ import * as pdfDownloadModule from './code-block-pdf-download';
+ 
+ const mockWarningLocationTranslation = vi.hoisted(() => vi.fn());
+ 
+-// Mock next-intl
+-vi.mock('next-intl', () => ({
+-  useTranslations: () => {
+-    const t = (key: string, params?: Record<string, unknown>) => {
+-      if (key === 'warning-location') {
+-        mockWarningLocationTranslation(key, params);
+-        return `(Zeile ${params?.lineNumber})`;
+-      }
+-      if (key === 'warnings-omitted') return `warnings-omitted:${params?.count}`;
+-      if (key === 'download-pdf-aria' && params?.filename) {
+-        return `${params.filename} herunterladen`;
+-      }
+-      if (key === 'plot-alt' && params?.index) {
+-        return `Python-Plot ${params.index}`;
+-      }
+-      const dict: Record<string, string> = {
+-        run: 'Python ausführen',
+-        stop: 'Ausführung stoppen',
+-        'show-code': 'Code anzeigen',
+-        'hide-code': 'Code ausblenden',
+-        'copy-clipboard': 'Copy',
+-        loading: 'Python wird gestartet …',
+-        'loading-packages': 'Pakete werden geladen …',
+-        running: 'Wird ausgeführt …',
+-        output: 'Ausgabe',
+-        warnings: 'Warnungen',
+-        stderr: 'Diagnoseausgabe (stderr)',
+-        'no-output': 'Keine Ausgabe',
+-        error: 'Python-Fehler',
+-        cancelled: 'Die Python-Ausführung wurde gestoppt.',
+-        timeout: 'Die Python-Ausführung wurde wegen Zeitüberschreitung beendet.',
+-        'animation-alt': 'Python-Animation',
+-        'show-animation': 'Animation anzeigen',
+-        'hide-animation': 'Animation ausblenden',
+-        'animation-preview-failed': 'Die Animation konnte nicht angezeigt werden.',
+-        'pdf-badge': 'PDF',
+-        download: 'Herunterladen',
+-      };
+-      return dict[key] ?? key;
+-    };
+-    return t;
+-  },
++const artifactTranslationState = vi.hoisted(() => ({
++  mode: 'normal' as 'normal' | 'missing' | 'throw' | 'key',
+ }));
+ 
++// Use real German artifact translations while retaining existing UI mocks.
++vi.mock('next-intl', async (importOriginal) => {
++  const { createTranslator } = await importOriginal<typeof import('next-intl')>();
++  const { default: messages } = await import('../../../messages/de.json');
++  const actual = createTranslator({
++    locale: 'de',
++    messages,
++    namespace: 'python-code-block',
++    onError: (error) => {
++      throw error;
++    },
++  });
++  return {
++    useTranslations: () => {
++      const t = (key: string, params?: Record<string, unknown>) => {
++        if (key === 'warning-location') {
++          mockWarningLocationTranslation(key, params);
++          return `(Zeile ${params?.lineNumber})`;
++        }
++        if (key === 'warnings-omitted') return `warnings-omitted:${params?.count}`;
++        if (key === 'download-pdf-aria' && params?.filename) {
++          return `${params.filename} herunterladen`;
++        }
++        if (key === 'plot-alt' && params?.index) {
++          return `Python-Plot ${params.index}`;
++        }
++        const dict: Record<string, string> = {
++          run: 'Python ausführen',
++          stop: 'Ausführung stoppen',
++          'show-code': 'Code anzeigen',
++          'hide-code': 'Code ausblenden',
++          'copy-clipboard': 'Copy',
++          loading: 'Python wird gestartet …',
++          'loading-packages': 'Pakete werden geladen …',
++          running: 'Wird ausgeführt …',
++          output: 'Ausgabe',
++          warnings: 'Warnungen',
++          stderr: 'Diagnoseausgabe (stderr)',
++          'no-output': 'Keine Ausgabe',
++          error: 'Python-Fehler',
++          cancelled: 'Die Python-Ausführung wurde gestoppt.',
++          timeout: 'Die Python-Ausführung wurde wegen Zeitüberschreitung beendet.',
++          'animation-alt': 'Python-Animation',
++          'show-animation': 'Animation anzeigen',
++          'hide-animation': 'Animation ausblenden',
++          'animation-preview-failed': 'Die Animation konnte nicht angezeigt werden.',
++          'pdf-badge': 'PDF',
++          download: 'Herunterladen',
++        };
++        return dict[key] ?? key;
++      };
++      return Object.assign(t, {
++        has: (key: Parameters<typeof actual.has>[0]) =>
++          artifactTranslationState.mode !== 'missing' && actual.has(key),
++        rich: (
++          key: Parameters<typeof actual.rich>[0],
++          params: Parameters<typeof actual.rich>[1],
++        ) => {
++          if (artifactTranslationState.mode === 'throw') throw new Error('translation unavailable');
++          if (artifactTranslationState.mode === 'key') return `python-code-block.${key}`;
++          return actual.rich(key, params);
++        },
++      });
++    },
++  };
++});
++
+ // Mock react-syntax-highlighter
+ vi.mock('react-syntax-highlighter', () => ({
+   Prism: ({
+@@ -121,6 +150,7 @@ describe('CodeBlock output UI integration', () => {
+           motionListeners.delete(listener),
+       })),
+     );
++    artifactTranslationState.mode = 'normal';
+     mockExecutePython.mockReset();
+     mockWarningLocationTranslation.mockClear();
+     mockLoadPythonRuntime.mockClear();
+@@ -181,6 +211,99 @@ describe('CodeBlock output UI integration', () => {
+     await flushAnimationFrame();
+   }
+ 
++  async function renderRuntimeDiagnostic(diagnostic?: unknown, message = 'ENGLISH FALLBACK') {
++    await renderAndRun({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      error: {
++        kind: 'runtime',
++        message,
++        ...(diagnostic === undefined ? {} : { diagnostic }),
++      } as PythonExecutionError,
++    });
++    return container.querySelector('[data-testid="python-code-error"]')!;
++  }
++
++  it.each([
++    [{ code: 'png-count-limit', params: { limit: 10 } }, 'maximal 10 Diagramme'],
++    [{ code: 'png-pixel-limit', params: { limit: 4000000 } }, '4000000 Pixel'],
++    [{ code: 'pdf-total-size-limit', params: { limit: 20 * 1024 ** 2 } }, '20 MiB'],
++    [{ code: 'gif-width-limit', params: { limit: 1600 } }, '1600'],
++    [{ code: 'gif-invalid-header' }, 'GIF87a/GIF89a'],
++  ] satisfies [PythonArtifactDiagnostic, string][])(
++    'localizes trusted artifact %j',
++    async (diagnostic, expected) => {
++      const error = await renderRuntimeDiagnostic(diagnostic);
++      expect(error.textContent).toContain(expected);
++      expect(error.textContent).not.toContain('ENGLISH FALLBACK');
++    },
++  );
++
++  it('isolates a mixed-direction PDF filename as escaped text and converts bytes to MiB', async () => {
++    const filename = 'تقرير-<img src=x>.pdf';
++    const error = await renderRuntimeDiagnostic({
++      code: 'pdf-size-limit',
++      params: { limit: 10 * 1024 ** 2, filename },
++    });
++    expect(error.textContent).toContain('10 MiB');
++    expect(error.querySelector('bdi')?.textContent).toBe(filename);
++    expect(error.querySelector('img')).toBeNull();
++    expect(error.textContent).not.toContain('ENGLISH FALLBACK');
++  });
++
++  it.each([
++    undefined,
++    { code: 'future-code' },
++    { code: 'png-count-limit' },
++    { code: 'png-count-limit', params: { limit: '10' } },
++    { code: 'pdf-size-limit', params: { limit: 10 } },
++  ])('preserves the fallback for absent or invalid diagnostic %j', async (diagnostic) => {
++    const error = await renderRuntimeDiagnostic(diagnostic);
++    expect(error.textContent).toContain('ENGLISH FALLBACK');
++  });
++
++  it.each(['missing', 'throw', 'key'] as const)(
++    'preserves fallback when translation is %s',
++    async (mode) => {
++      artifactTranslationState.mode = mode;
++      const error = await renderRuntimeDiagnostic({
++        code: 'png-count-limit',
++        params: { limit: 10 },
++      });
++      expect(error.textContent).toContain('ENGLISH FALLBACK');
++      expect(error.textContent).not.toContain('artifact-diagnostics.');
++    },
++  );
++
++  it('retains unknown-error behavior for an empty runtime fallback', async () => {
++    const error = await renderRuntimeDiagnostic(undefined, '');
++    expect(error.textContent).toContain('unknown-error');
++  });
++
++  it('preserves a native Python exception with artifact-like wording', async () => {
++    const message = 'PNG output limit exceeded: maximum 10 plots per execution.';
++    await renderAndRun({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      error: {
++        kind: 'python',
++        type: 'RuntimeError',
++        message,
++        traceback: `RuntimeError: ${message}`,
++      },
++    });
++    const error = container.querySelector('[data-testid="python-code-error"]')!;
++    expect(error.textContent).toContain(message);
++    expect(error.textContent).toContain('RuntimeError');
++    expect(error.textContent).not.toContain('PNG-Ausgabelimit');
++  });
++
+   const dummyPdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]); // 8 bytes
+ 
+   function gifResult(marker = 1): Extract<PythonExecutionResult, { status: 'success' }> {
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 6c711d0d3e9a6553de22bc9982011a6abafe099d..72a97214e76df2bbd3c212e635859bc558271f28 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -11,6 +11,8 @@ import StopIcon from '@/components/icons/stop';
+ import {
+   createPythonCancelledError,
+   createPythonRuntimeError,
++  isPythonArtifactDiagnostic,
++  type PythonExecutionError,
+   type PythonExecutionResult,
+ } from '@/services/python-runtime/python-runtime-types';
+ import { formatBytes } from '@/utils/files/generic';
+@@ -150,6 +152,34 @@ export default function CodeBlock({
+     cancelCurrentExecution();
+   }
+ 
++  function renderRuntimeErrorMessage(error: Extract<PythonExecutionError, { kind: 'runtime' }>) {
++    const fallback = error.message || t('unknown-error');
++    const diagnostic = error.diagnostic;
++    if (!isPythonArtifactDiagnostic(diagnostic)) return fallback;
++
++    const key = `artifact-diagnostics.${diagnostic.code}` as const;
++    try {
++      if (!t.has(key)) return fallback;
++      const params = 'params' in diagnostic ? diagnostic.params : undefined;
++      const isByteLimit =
++        diagnostic.code === 'pdf-size-limit' ||
++        diagnostic.code === 'pdf-total-size-limit' ||
++        diagnostic.code === 'gif-size-limit';
++      const message = t.rich(key, {
++        ...(params ? { limit: String(isByteLimit ? params.limit / 1024 ** 2 : params.limit) } : {}),
++        ...(diagnostic.code === 'pdf-size-limit'
++          ? { filename: diagnostic.params.filename, file: (chunks) => <bdi>{chunks}</bdi> }
++          : {}),
++      });
++      return typeof message === 'string' &&
++        (message === key || message === `python-code-block.${key}`)
++        ? fallback
++        : message;
++    } catch {
++      return fallback;
++    }
++  }
++
+   function renderPythonAction(placement: 'top' | 'bottom') {
+     const testIdSuffix = placement === 'bottom' ? '-bottom' : '';
+     return (
+@@ -478,7 +508,7 @@ export default function CodeBlock({
+             <>
+               <div className="mb-2 font-medium">{t('runtime-error')}</div>
+               <pre className="overflow-auto whitespace-pre-wrap font-mono">
+-                {result.error.message || t('unknown-error')}
++                {renderRuntimeErrorMessage(result.error)}
+               </pre>
+             </>
+           )}
+diff --git a/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts b/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
+index 8044268344a4b90529c93f1a263e43a29149aa62..0a8cb99bd72c74c35c2c9e3e8b7dc9d596a41211 100644
+--- a/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
+@@ -149,7 +149,11 @@ with open("broken.gif", "wb") as output:
+       );
+       expect(failed).toMatchObject({
+         status: 'error',
+-        error: { kind: 'runtime', message: expect.stringContaining('Invalid GIF output') },
++        error: {
++          kind: 'runtime',
++          message: expect.stringContaining('Invalid GIF output'),
++          diagnostic: { code: 'gif-too-short' },
++        },
+       });
+       await expect(executePython(pyodide, 'print("RECOVERED_GIF")')).resolves.toMatchObject({
+         status: 'success',
+diff --git a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+index 1c9e970f5fe24779488e8e803388d9f8b303b74f..a74b588967a342d0fde8ab210dbea0a0b335ca9c 100644
+--- a/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pdf-feasibility.test.ts
+@@ -726,6 +726,7 @@ for i in range(4):
+         expect(result.error.message).toBe(
+           'PDF output limit exceeded: maximum 3 PDF files per execution.',
+         );
++        expect(result.error.diagnostic).toEqual({ code: 'pdf-count-limit', params: { limit: 3 } });
+       }
+     }
+   });
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 24e6f37fe4d67dd225f8fa0a510a9b7d3d1e8906..05af91b35aee536f6198f53f0f934b607f341bdc 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -22,7 +22,7 @@ import {
+   resetWarningBridgeConfigured,
+   sanitizePdfFilename,
+ } from './pyodide-runtime';
+-import type { PythonWarning } from './python-runtime-types';
++import type { PythonArtifactDiagnostic, PythonWarning } from './python-runtime-types';
+ 
+ class MockPythonError extends Error {
+   type: string;
+@@ -1804,6 +1804,33 @@ describe('executePython', () => {
+   });
+ 
+   describe('PDF resource guardrails and limit enforcement (M15C-2)', () => {
++    it.each([
++      ['pdf-count-limit', 4, 1, { limit: MAX_PDF_FILES }],
++      [
++        'pdf-size-limit',
++        1,
++        MAX_SINGLE_PDF_BYTES + 1,
++        { limit: MAX_SINGLE_PDF_BYTES, filename: 'doc0.pdf' },
++      ],
++      ['pdf-total-size-limit', 3, 7 * 1024 * 1024, { limit: MAX_TOTAL_PDF_BYTES }],
++    ] as const)(
++      'attaches minimal structured metadata for %s',
++      async (code, count, size, params) => {
++        const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
++          for (let i = 0; i < count; i++) {
++            writeRunFile(`doc${i}.pdf`, validPdfBytes);
++            setFileSize(`doc${i}.pdf`, size);
++          }
++        });
++        const result = await executePython(runtime, 'write over-limit PDFs');
++        expect(result).toMatchObject({ status: 'error', pdfs: [] });
++        if (result.status !== 'error' || result.error.kind !== 'runtime')
++          throw new Error('Expected runtime error');
++        expect(result.error.diagnostic).toEqual({ code, params });
++        expect(runtime.FS.readFile).not.toHaveBeenCalled();
++      },
++    );
++
+     it('defines explicit product policy limits for PDF files and bytes', () => {
+       expect(MAX_PDF_FILES).toBe(3);
+       expect(MAX_SINGLE_PDF_BYTES).toBe(10 * 1024 * 1024);
+@@ -2270,6 +2297,63 @@ describe('executePython', () => {
+     });
+ 
+     describe('GIF animation output', () => {
++      it.each<{
++        diagnostic: PythonArtifactDiagnostic;
++        bytes: Uint8Array;
++        count?: number;
++        size?: number;
++        nonBinary?: boolean;
++      }>([
++        {
++          diagnostic: { code: 'gif-count-limit', params: { limit: 1 } },
++          bytes: validGif89aBytes,
++          count: 2,
++        },
++        {
++          diagnostic: { code: 'gif-size-limit', params: { limit: MAX_ANIMATION_GIF_BYTES } },
++          bytes: validGif89aBytes,
++          size: MAX_ANIMATION_GIF_BYTES + 1,
++        },
++        {
++          diagnostic: { code: 'gif-size-limit', params: { limit: MAX_ANIMATION_GIF_BYTES } },
++          bytes: gifHeaderBytes(1, 1, MAX_ANIMATION_GIF_BYTES + 1),
++          size: 28,
++        },
++        { diagnostic: { code: 'gif-invalid-bytes' }, bytes: validGif89aBytes, nonBinary: true },
++        { diagnostic: { code: 'gif-invalid-header' }, bytes: new Uint8Array(13) },
++        { diagnostic: { code: 'gif-invalid-dimensions' }, bytes: gifHeaderBytes(0, 1) },
++        {
++          diagnostic: { code: 'gif-width-limit', params: { limit: MAX_ANIMATION_GIF_WIDTH } },
++          bytes: gifHeaderBytes(1601, 1),
++        },
++        {
++          diagnostic: { code: 'gif-height-limit', params: { limit: MAX_ANIMATION_GIF_HEIGHT } },
++          bytes: gifHeaderBytes(1, 1201),
++        },
++        {
++          diagnostic: { code: 'gif-pixel-limit', params: { limit: MAX_ANIMATION_GIF_PIXELS } },
++          bytes: gifHeaderBytes(1600, 656),
++        },
++        { diagnostic: { code: 'gif-too-short' }, bytes: validGif89aBytes.slice(0, 27) },
++      ])(
++        'attaches only expected GIF metadata: $diagnostic.code',
++        async ({ diagnostic, bytes, count = 1, size, nonBinary }) => {
++          const runtime = createRuntime(({ writeRunFile, setFileSize }) => {
++            for (let i = 0; i < count; i++) {
++              writeRunFile(`animation${i}.gif`, bytes);
++              if (size !== undefined) setFileSize(`animation${i}.gif`, size);
++            }
++          });
++          if (nonBinary) vi.mocked(runtime.FS.readFile).mockReturnValueOnce('not binary' as never);
++          const result = await executePython(runtime, 'write invalid GIF');
++          expect(result).toMatchObject({ status: 'error', pdfs: [] });
++          expect(result).not.toHaveProperty('animations');
++          if (result.status !== 'error' || result.error.kind !== 'runtime')
++            throw new Error('Expected runtime error');
++          expect(result.error.diagnostic).toEqual(diagnostic);
++        },
++      );
++
+       it.each([
+         ['GIF89a', validGif89aBytes],
+         [
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index af5db4b0b64c023402c83bf2bbb52fc84ef47123..a9ba8cff44f42858cac27dbed229e1aebad3d881 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -4,6 +4,7 @@ import pyodidePackage from 'pyodide/package.json';
+ import { PngOutputBudget, PngOutputBudgetError } from './python-png-budget';
+ import {
+   createPythonRuntimeError,
++  PythonArtifactError,
+   type PythonAnimation,
+   type PythonExecutionError,
+   type PythonExecutionResult,
+@@ -465,21 +466,31 @@ function collectDiscoveredPdfs(runtime: PyodideInterface, runDir: string): Pytho
+   }
+ 
+   if (candidates.length > MAX_PDF_FILES) {
+-    throw new Error(`PDF output limit exceeded: maximum ${MAX_PDF_FILES} PDF files per execution.`);
++    throw new PythonArtifactError(
++      `PDF output limit exceeded: maximum ${MAX_PDF_FILES} PDF files per execution.`,
++      { code: 'pdf-count-limit', params: { limit: MAX_PDF_FILES } },
++    );
+   }
+ 
+   let totalBytes = 0;
+   for (const candidate of candidates) {
+     if (candidate.size > MAX_SINGLE_PDF_BYTES) {
+-      throw new Error(
++      throw new PythonArtifactError(
+         `PDF output limit exceeded: "${candidate.sanitizedFilename}" is larger than 10 MiB.`,
++        {
++          code: 'pdf-size-limit',
++          params: { limit: MAX_SINGLE_PDF_BYTES, filename: candidate.sanitizedFilename },
++        },
+       );
+     }
+     totalBytes += candidate.size;
+   }
+ 
+   if (totalBytes > MAX_TOTAL_PDF_BYTES) {
+-    throw new Error('PDF output limit exceeded: total PDF output is larger than 20 MiB.');
++    throw new PythonArtifactError(
++      'PDF output limit exceeded: total PDF output is larger than 20 MiB.',
++      { code: 'pdf-total-size-limit', params: { limit: MAX_TOTAL_PDF_BYTES } },
++    );
+   }
+ 
+   const pdfs: PythonPdf[] = [];
+@@ -530,22 +541,33 @@ function collectDiscoveredAnimation(runtime: PyodideInterface, runDir: string):
+   }
+ 
+   if (candidates.length > MAX_ANIMATIONS_PER_RUN) {
+-    throw new Error('GIF output limit exceeded: maximum one GIF per execution.');
++    throw new PythonArtifactError('GIF output limit exceeded: maximum one GIF per execution.', {
++      code: 'gif-count-limit',
++      params: { limit: MAX_ANIMATIONS_PER_RUN },
++    });
+   }
+   const candidate = candidates[0];
+   if (!candidate) {
+     return [];
+   }
+   if (candidate.size > MAX_ANIMATION_GIF_BYTES) {
+-    throw new Error('GIF output limit exceeded: maximum 8 MiB per animation.');
++    throw new PythonArtifactError('GIF output limit exceeded: maximum 8 MiB per animation.', {
++      code: 'gif-size-limit',
++      params: { limit: MAX_ANIMATION_GIF_BYTES },
++    });
+   }
+ 
+   const data = runtime.FS.readFile(candidate.path);
+   if (!(data instanceof Uint8Array)) {
+-    throw new Error('Invalid GIF output: expected binary bytes.');
++    throw new PythonArtifactError('Invalid GIF output: expected binary bytes.', {
++      code: 'gif-invalid-bytes',
++    });
+   }
+   if (data.byteLength > MAX_ANIMATION_GIF_BYTES) {
+-    throw new Error('GIF output limit exceeded: maximum 8 MiB per animation.');
++    throw new PythonArtifactError('GIF output limit exceeded: maximum 8 MiB per animation.', {
++      code: 'gif-size-limit',
++      params: { limit: MAX_ANIMATION_GIF_BYTES },
++    });
+   }
+   if (
+     data.byteLength < 13 ||
+@@ -556,27 +578,37 @@ function collectDiscoveredAnimation(runtime: PyodideInterface, runDir: string):
+     (data[4] !== 0x37 && data[4] !== 0x39) ||
+     data[5] !== 0x61
+   ) {
+-    throw new Error('Invalid GIF output: missing or truncated GIF87a/GIF89a header.');
++    throw new PythonArtifactError(
++      'Invalid GIF output: missing or truncated GIF87a/GIF89a header.',
++      {
++        code: 'gif-invalid-header',
++      },
++    );
+   }
+ 
+   const width = data[6]! | (data[7]! << 8);
+   const height = data[8]! | (data[9]! << 8);
+   if (width === 0 || height === 0) {
+-    throw new Error('Invalid GIF output: zero width or height.');
++    throw new PythonArtifactError('Invalid GIF output: zero width or height.', {
++      code: 'gif-invalid-dimensions',
++    });
+   }
+   if (width > MAX_ANIMATION_GIF_WIDTH) {
+-    throw new Error(
++    throw new PythonArtifactError(
+       `GIF output limit exceeded: width must be at most ${MAX_ANIMATION_GIF_WIDTH} pixels.`,
++      { code: 'gif-width-limit', params: { limit: MAX_ANIMATION_GIF_WIDTH } },
+     );
+   }
+   if (height > MAX_ANIMATION_GIF_HEIGHT) {
+-    throw new Error(
++    throw new PythonArtifactError(
+       `GIF output limit exceeded: height must be at most ${MAX_ANIMATION_GIF_HEIGHT} pixels.`,
++      { code: 'gif-height-limit', params: { limit: MAX_ANIMATION_GIF_HEIGHT } },
+     );
+   }
+   if (width * height > MAX_ANIMATION_GIF_PIXELS) {
+-    throw new Error(
++    throw new PythonArtifactError(
+       `GIF output limit exceeded: pixel area must be at most ${MAX_ANIMATION_GIF_PIXELS}.`,
++      { code: 'gif-pixel-limit', params: { limit: MAX_ANIMATION_GIF_PIXELS } },
+     );
+   }
+ 
+@@ -584,7 +616,9 @@ function collectDiscoveredAnimation(runtime: PyodideInterface, runDir: string):
+   // and trailer (1) need at least 28 bytes, even without any color table.
+   // This is a conservative plausibility check, not a GIF decoder.
+   if (data.byteLength < 28) {
+-    throw new Error('Invalid GIF output: too short to contain image data.');
++    throw new PythonArtifactError('Invalid GIF output: too short to contain image data.', {
++      code: 'gif-too-short',
++    });
+   }
+ 
+   return [{ mimeType: 'image/gif', data: data as Uint8Array<ArrayBuffer>, width, height }];
+diff --git a/apps/chat-bot/src/services/python-runtime/python-png-budget-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/python-png-budget-runtime.test.ts
+index 2b9f0bcec19345698fa895875fe9f8ceee9f6cf7..5b3d61b6d3c662376c93ffeb44617a8c581047c4 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-png-budget-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-png-budget-runtime.test.ts
+@@ -86,6 +86,7 @@ for i in range(${count}):
+         error: {
+           kind: 'runtime',
+           message: 'PNG output limit exceeded: maximum 10 plots per execution.',
++          diagnostic: { code: 'png-count-limit', params: { limit: 10 } },
+         },
+       });
+       expectCleanState();
+@@ -174,9 +175,25 @@ raise ValueError('PRIMARY_PNG_ERROR')`,
+         traceback: expect.stringContaining('ValueError: PRIMARY_PNG_ERROR'),
+       },
+     });
++    if (result.status === 'error') expect(result.error).not.toHaveProperty('diagnostic');
+     expectCleanState();
+   });
+ 
++  it('keeps artifact-like user exception text native without product metadata', async () => {
++    const message = 'PNG output limit exceeded: maximum 10 plots per execution.';
++    const result = await executePython(runtime, `raise RuntimeError(${JSON.stringify(message)})`);
++    expect(result).toMatchObject({
++      status: 'error',
++      error: {
++        kind: 'python',
++        type: 'RuntimeError',
++        message,
++        traceback: expect.stringContaining(message),
++      },
++    });
++    if (result.status === 'error') expect(result.error).not.toHaveProperty('diagnostic');
++  });
++
+   it('preserves non-budget capture errors, primary precedence and recovery', async () => {
+     const source = `import matplotlib.pyplot as plt
+ fig = plt.figure(figsize=(1, 1), dpi=100)
+@@ -188,11 +205,14 @@ fig.savefig = failed_savefig`;
+       status: 'error',
+       error: { kind: 'python', type: 'RuntimeError', message: 'SAVEFIG_FAILURE' },
+     });
++    if (captureError.status === 'error')
++      expect(captureError.error).not.toHaveProperty('diagnostic');
+     const primary = await executePython(runtime, source + '\nraise ValueError("PRIMARY")');
+     expect(primary).toMatchObject({
+       status: 'error',
+       error: { kind: 'python', type: 'ValueError', message: 'PRIMARY' },
+     });
++    if (primary.status === 'error') expect(primary.error).not.toHaveProperty('diagnostic');
+     expectCleanState();
+     const next = await executePython(
+       runtime,
+diff --git a/apps/chat-bot/src/services/python-runtime/python-png-budget.test.ts b/apps/chat-bot/src/services/python-runtime/python-png-budget.test.ts
+index 302051bb8e5d5bd24aac442dea4c47868da420a9..123cf1589ba2abc2459390517ee3b1dc6f14641f 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-png-budget.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-png-budget.test.ts
+@@ -37,6 +37,7 @@ describe('static PNG publication budgets', () => {
+     const budget = new PngOutputBudget();
+     for (let i = 0; i < MAX_PNG_COUNT; i++) budget.recordPng({ width: 1, height: 1 });
+     expect(() => budget.checkCount()).toThrow('maximum 10 plots');
++    expect(budget.error?.diagnostic).toEqual({ code: 'png-count-limit', params: { limit: 10 } });
+     expect(() => budget.recordPng({ width: 1, height: 1 })).toThrow(budget.error);
+     const next = new PngOutputBudget();
+     for (let i = 0; i < MAX_PNG_COUNT; i++) next.recordPng({ width: 1, height: 1 });
+@@ -56,9 +57,14 @@ describe('static PNG publication budgets', () => {
+   );
+ 
+   it('rejects an individual PNG one pixel above the cap', () => {
+-    expect(() => new PngOutputBudget().recordPng({ width: 4_000_001, height: 1 })).toThrow(
++    const budget = new PngOutputBudget();
++    expect(() => budget.recordPng({ width: 4_000_001, height: 1 })).toThrow(
+       'maximum 4000000 pixels per plot',
+     );
++    expect(budget.error?.diagnostic).toEqual({
++      code: 'png-pixel-limit',
++      params: { limit: 4_000_000 },
++    });
+   });
+ 
+   it.each([
+@@ -72,7 +78,9 @@ describe('static PNG publication budgets', () => {
+     { width: Number.MAX_SAFE_INTEGER + 1, height: 1 },
+     { width: 0xffffffff, height: 0xffffffff },
+   ])('rejects invalid dimensions %j', (dimensions) => {
+-    expect(() => new PngOutputBudget().recordPng(dimensions)).toThrow('invalid pixel dimensions');
++    const budget = new PngOutputBudget();
++    expect(() => budget.recordPng(dimensions)).toThrow('invalid pixel dimensions');
++    expect(budget.error?.diagnostic).toEqual({ code: 'png-invalid-dimensions' });
+   });
+ 
+   it.each([MAX_PNG_TOTAL_PIXEL_AREA - 1, MAX_PNG_TOTAL_PIXEL_AREA])(
+@@ -92,6 +100,10 @@ describe('static PNG publication budgets', () => {
+       'maximum 16000000 total plot pixels',
+     );
+     expect(budget.error).toBeInstanceOf(PngOutputBudgetError);
++    expect(budget.error?.diagnostic).toEqual({
++      code: 'png-total-pixel-limit',
++      params: { limit: 16_000_000 },
++    });
+     expect(() => budget.checkCount()).toThrow(budget.error);
+     expect(() => new PngOutputBudget().recordPng({ width: 2000, height: 2000 })).not.toThrow();
+   });
+diff --git a/apps/chat-bot/src/services/python-runtime/python-png-budget.ts b/apps/chat-bot/src/services/python-runtime/python-png-budget.ts
+index 2342807a16196a23c597aea68de8f527184903ee..df17a813c9dc1913b5de11d153b6ba434c05d325 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-png-budget.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-png-budget.ts
+@@ -1,8 +1,10 @@
++import { PythonArtifactError, type PythonArtifactDiagnostic } from './python-runtime-types';
++
+ export const MAX_PNG_COUNT = 10;
+ export const MAX_PNG_PIXEL_AREA = 4_000_000;
+ export const MAX_PNG_TOTAL_PIXEL_AREA = 16_000_000;
+ 
+-export class PngOutputBudgetError extends Error {}
++export class PngOutputBudgetError extends PythonArtifactError {}
+ 
+ // Create one budget per execution. These publication limits are not heap quotas.
+ export class PngOutputBudget {
+@@ -10,15 +12,18 @@ export class PngOutputBudget {
+   private totalPixelArea = 0;
+   error: PngOutputBudgetError | undefined;
+ 
+-  private reject(message: string): never {
+-    this.error ??= new PngOutputBudgetError(message);
++  private reject(message: string, diagnostic: PythonArtifactDiagnostic): never {
++    this.error ??= new PngOutputBudgetError(message, diagnostic);
+     throw this.error;
+   }
+ 
+   checkCount(): void {
+     if (this.error) throw this.error;
+     if (this.count >= MAX_PNG_COUNT) {
+-      this.reject(`PNG output limit exceeded: maximum ${MAX_PNG_COUNT} plots per execution.`);
++      this.reject(`PNG output limit exceeded: maximum ${MAX_PNG_COUNT} plots per execution.`, {
++        code: 'png-count-limit',
++        params: { limit: MAX_PNG_COUNT },
++      });
+     }
+   }
+ 
+@@ -33,14 +38,20 @@ export class PngOutputBudget {
+       height <= 0 ||
+       !Number.isSafeInteger(area)
+     ) {
+-      this.reject('Invalid PNG output: missing or invalid pixel dimensions.');
++      this.reject('Invalid PNG output: missing or invalid pixel dimensions.', {
++        code: 'png-invalid-dimensions',
++      });
+     }
+     if (area > MAX_PNG_PIXEL_AREA) {
+-      this.reject(`PNG output limit exceeded: maximum ${MAX_PNG_PIXEL_AREA} pixels per plot.`);
++      this.reject(`PNG output limit exceeded: maximum ${MAX_PNG_PIXEL_AREA} pixels per plot.`, {
++        code: 'png-pixel-limit',
++        params: { limit: MAX_PNG_PIXEL_AREA },
++      });
+     }
+     if (this.totalPixelArea + area > MAX_PNG_TOTAL_PIXEL_AREA) {
+       this.reject(
+         `PNG output limit exceeded: maximum ${MAX_PNG_TOTAL_PIXEL_AREA} total plot pixels per execution.`,
++        { code: 'png-total-pixel-limit', params: { limit: MAX_PNG_TOTAL_PIXEL_AREA } },
+       );
+     }
+     this.count++;
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+index 07057dc9b01a938a66bbeb2c0c6857eb2709dd0f..c478c8acf27e8c570fc1e65493f166af403a126d 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+@@ -3,9 +3,12 @@ import {
+   createPythonCancelledError,
+   createPythonRuntimeError,
+   createPythonTimeoutError,
++  isPythonArtifactDiagnostic,
++  PythonArtifactError,
+   PYTHON_EXECUTION_TIMEOUT_MS,
+   type PythonExecutionError,
+   type PythonExecutionResult,
++  type PythonArtifactDiagnostic,
+ } from './python-runtime-types';
+ 
+ describe('python-runtime-types', () => {
+@@ -42,6 +45,56 @@ describe('python-runtime-types', () => {
+     });
+   });
+ 
++  it.each<PythonArtifactDiagnostic>([
++    { code: 'png-count-limit', params: { limit: 10 } },
++    { code: 'pdf-size-limit', params: { limit: 10485760, filename: 'report.pdf' } },
++    { code: 'gif-invalid-header' },
++  ])('transports trusted artifact metadata as clone-safe result data: $code', (diagnostic) => {
++    const result: PythonExecutionResult = {
++      status: 'error',
++      stdout: 'before',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      error: createPythonRuntimeError(new PythonArtifactError('English fallback', diagnostic)),
++    };
++    expect(result.error).toEqual({ kind: 'runtime', message: 'English fallback', diagnostic });
++    const clone = structuredClone(result);
++    expect(clone).toEqual(result);
++    if (clone.status !== 'error' || clone.error.kind !== 'runtime')
++      throw new Error('Expected runtime error');
++    expect(isPythonArtifactDiagnostic(clone.error.diagnostic)).toBe(true);
++    expect(Object.getPrototypeOf(clone.error.diagnostic)).toBe(Object.prototype);
++  });
++
++  it('does not infer product ownership from English text or arbitrary diagnostic properties', () => {
++    const message = 'PNG output limit exceeded: maximum 10 plots per execution.';
++    const error = Object.assign(new Error(message), {
++      diagnostic: { code: 'png-count-limit', params: { limit: 10 } },
++    });
++    expect(createPythonRuntimeError(error)).toEqual({ kind: 'runtime', message });
++  });
++
++  it.each([
++    undefined,
++    null,
++    [],
++    'png-count-limit',
++    { code: 'unknown' },
++    { code: 'png-count-limit' },
++    { code: 'png-count-limit', params: { limit: '10' } },
++    { code: 'png-count-limit', params: { limit: NaN } },
++    { code: 'png-count-limit', params: { limit: Infinity } },
++    { code: 'png-count-limit', params: { limit: 0 } },
++    { code: 'png-count-limit', params: { limit: -1 } },
++    { code: 'png-count-limit', params: { limit: 1.5 } },
++    { code: 'pdf-size-limit', params: { limit: 10485760 } },
++    { code: 'pdf-size-limit', params: { limit: 10485760, filename: '' } },
++    { code: 'gif-invalid-header', params: { limit: 1 } },
++  ])('rejects unknown or malformed artifact metadata: %j', (diagnostic) => {
++    expect(isPythonArtifactDiagnostic(diagnostic)).toBe(false);
++  });
++
+   it('creates a cancelled error', () => {
+     const error = createPythonCancelledError();
+     expect(error).toEqual({
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+index 613380a9952d79002dfd1845d01d3fb8346f7940..d643c974bc879a88caa574c7ce79fb39478ad103 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+@@ -1,5 +1,81 @@
+ export const PYTHON_EXECUTION_TIMEOUT_MS = 10_000;
+ 
++export type PythonArtifactLimitCode =
++  | 'png-count-limit'
++  | 'png-pixel-limit'
++  | 'png-total-pixel-limit'
++  | 'pdf-count-limit'
++  | 'pdf-total-size-limit'
++  | 'gif-count-limit'
++  | 'gif-size-limit'
++  | 'gif-width-limit'
++  | 'gif-height-limit'
++  | 'gif-pixel-limit';
++
++export type PythonArtifactDiagnostic =
++  | { code: PythonArtifactLimitCode; params: { limit: number } }
++  | { code: 'pdf-size-limit'; params: { limit: number; filename: string } }
++  | {
++      code:
++        | 'png-invalid-dimensions'
++        | 'gif-invalid-bytes'
++        | 'gif-invalid-header'
++        | 'gif-invalid-dimensions'
++        | 'gif-too-short';
++    };
++
++export class PythonArtifactError extends Error {
++  constructor(
++    message: string,
++    readonly diagnostic: PythonArtifactDiagnostic,
++  ) {
++    super(message);
++  }
++}
++
++export function isPythonArtifactDiagnostic(value: unknown): value is PythonArtifactDiagnostic {
++  if (typeof value !== 'object' || value === null || Array.isArray(value) || !('code' in value)) {
++    return false;
++  }
++  switch (value.code) {
++    case 'png-invalid-dimensions':
++    case 'gif-invalid-bytes':
++    case 'gif-invalid-header':
++    case 'gif-invalid-dimensions':
++    case 'gif-too-short':
++      return !('params' in value);
++    case 'png-count-limit':
++    case 'png-pixel-limit':
++    case 'png-total-pixel-limit':
++    case 'pdf-count-limit':
++    case 'pdf-size-limit':
++    case 'pdf-total-size-limit':
++    case 'gif-count-limit':
++    case 'gif-size-limit':
++    case 'gif-width-limit':
++    case 'gif-height-limit':
++    case 'gif-pixel-limit': {
++      if (!('params' in value)) return false;
++      const params = value.params;
++      return (
++        typeof params === 'object' &&
++        params !== null &&
++        !Array.isArray(params) &&
++        'limit' in params &&
++        typeof params.limit === 'number' &&
++        Number.isSafeInteger(params.limit) &&
++        params.limit > 0 &&
++        (value.code !== 'pdf-size-limit' ||
++          ('filename' in params &&
++            typeof params.filename === 'string' &&
++            params.filename.length > 0))
++      );
++    }
++    default:
++      return false;
++  }
++}
++
+ export type PythonExecutionError =
+   | {
+       kind: 'python';
+@@ -11,6 +87,7 @@ export type PythonExecutionError =
+   | {
+       kind: 'runtime';
+       message: string;
++      diagnostic?: PythonArtifactDiagnostic;
+     }
+   | {
+       kind: 'cancelled';
+@@ -114,6 +191,7 @@ export function createPythonRuntimeError(error: unknown): PythonExecutionError {
+   return {
+     kind: 'runtime',
+     message: error instanceof Error ? error.message : String(error),
++    ...(error instanceof PythonArtifactError ? { diagnostic: error.diagnostic } : {}),
+   };
+ }
+ 
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+index 48619afb31a7cb703db6d7d471555de22b0962cc..37eff3a04e204e2f4877631baa619a977ad0fabf 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+@@ -177,6 +177,28 @@ describe('PythonWorkerClient', () => {
+     await expect(execution).resolves.toEqual(result);
+   });
+ 
++  it('forwards clone-safe artifact metadata and the fallback through the existing worker result', async () => {
++    const { client, worker } = createClient();
++    await initializeClient(client, worker);
++    const result: PythonExecutionResult = {
++      status: 'error',
++      stdout: 'before',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      pdfs: [],
++      error: {
++        kind: 'runtime',
++        message: 'English fallback',
++        diagnostic: { code: 'pdf-size-limit', params: { limit: 10485760, filename: 'report.pdf' } },
++      },
++    };
++    const execution = client.executePython('create PDF');
++    await vi.waitFor(() => expect(worker.messages).toHaveLength(2));
++    worker.respond(structuredClone({ type: 'result', id: getMessage(worker, 1).id, result }));
++    await expect(execution).resolves.toEqual(result);
++  });
++
+   it('preserves GIF bytes and existing fields through the worker result message', async () => {
+     const { client, worker } = createClient();
+     await initializeClient(client, worker);

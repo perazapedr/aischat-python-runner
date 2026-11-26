@@ -1,0 +1,49 @@
+From 4efed4d94915d288bea48be4456f787e0a33c902 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sun, 27 Sep 2026 12:42:21 +0200
+Subject: refactor(chat-bot): simplify Python runner routing
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index e9727a5a12877bb05f89ae52721e153e384065c8..97b734569c5b58eb5e1f0e066438565fd63fd9eb 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -115,24 +115,15 @@ describe('constructChatSystemPrompt', () => {
+     expect(aiCoreMessages[1]!.content).toBe('Zeige mir den Graphen von x² + 3x + 10');
+   });
+ 
+-  it('routes explicit suitable numerical tasks directly to Python', () => {
++  it('restricts unnecessary Python usage for trivial tasks', () => {
+     const prompt = constructChatSystemPrompt({
+       isTeacher: true,
+       federalState: mockFederalState,
+     });
+ 
+-    expect(prompt).toContain(
+-      'Wenn ausdrücklich eine numerische Berechnung, Näherung, Simulation, algorithmische Auswertung oder Visualisierung verlangt wird',
+-    );
+-    expect(prompt).toContain(
+-      'erzeuge direkt ausführbaren Python-Code, statt ihn nur anzubieten oder nachzufragen',
+-    );
+     expect(prompt).toContain(
+       'Verwende Python nicht unnötig für einfache Grundrechenarten, kurze direkte Herleitungen, Definitionen oder reine Wissensfragen.',
+     );
+-    expect(prompt).toContain(
+-      'Lehne mathematisch ungeeignete oder irreführende numerische Verfahren weiterhin ab, statt falschen Code zu erzeugen.',
+-    );
+   });
+ 
+   it('hardens empirically verified Python runtime compatibility rules', () => {
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index f5b7b7c775b0e19e87338b9e30e0a40bbf7de021..7473f66fb3524b30fd0af061dda841052a03d41a 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -14,8 +14,6 @@ Erzeuge Python-Code, wenn die Aufgabe ausdrücklich Python verlangt oder wenn ei
+ - grafische Darstellungen,
+ - das interaktive Nachvollziehen einer nichttrivialen Rechnung.
+ 
+-Wenn ausdrücklich eine numerische Berechnung, Näherung, Simulation, algorithmische Auswertung oder Visualisierung verlangt wird und sie fachlich mit der Runtime sinnvoll ist, erzeuge direkt ausführbaren Python-Code, statt ihn nur anzubieten oder nachzufragen. Lehne mathematisch ungeeignete oder irreführende numerische Verfahren weiterhin ab, statt falschen Code zu erzeugen.
+-
+ Verwende Python nicht unnötig für einfache Grundrechenarten, kurze direkte Herleitungen, Definitionen oder reine Wissensfragen. Antworte dort unmittelbar im normalen Text.
+ 
+ Falls \`math_calculate\` verfügbar ist, befolge dessen Toolregeln für interne Berechnung oder Verifikation. Python ist davon getrennt: Gib Python nur aus, wenn ein vom Nutzer ausführbares Skript eigenen Mehrwert bietet. Internes \`math_calculate\` ersetzt diesen ausdrücklich verlangten Python-Block nicht. Schreibe Tool-Ergebnisse niemals einer noch nicht erfolgten Python-Ausführung zu. Ist \`math_calculate\` nicht verfügbar, gelten die übrigen Python-Regeln unverändert.

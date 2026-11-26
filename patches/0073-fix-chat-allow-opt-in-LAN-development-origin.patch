@@ -1,0 +1,36 @@
+From 6e0373036b2fdd4b507baf4f121500f550e79a58 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 13 Oct 2026 00:03:02 +0200
+Subject: fix(chat): allow opt-in LAN development origin
+
+
+diff --git a/apps/chat-bot/next.config.ts b/apps/chat-bot/next.config.ts
+index 2c01e3787a7f3d762c0680a940545a97d87dc005..fd45a55d032aa9744f490bfda552d94df642bc9f 100644
+--- a/apps/chat-bot/next.config.ts
++++ b/apps/chat-bot/next.config.ts
+@@ -1,10 +1,25 @@
++import { isIP } from 'node:net';
+ import { withSentryConfig } from '@sentry/nextjs/config';
+ import type { NextConfig } from 'next';
+ import createNextIntlPlugin from 'next-intl/plugin';
+ 
+ const isDevBuild = process.env.NODE_ENV === 'test' || process.env.NODE_ENV === 'development';
+ 
++// Process-local opt-in for pnpm dev:chat-bot, which bypasses Turbo's environment filtering.
++// eslint-disable-next-line turbo/no-undeclared-env-vars
++const devLanHost = process.env.AISCHAT_DEV_LAN_HOST;
++const allowedDevOrigins =
++  process.env.NODE_ENV === 'development' &&
++  devLanHost &&
++  devLanHost.length <= 253 &&
++  (isIP(devLanHost) === 4 ||
++    (/[a-z]/i.test(devLanHost) &&
++      devLanHost.split('.').every((label) => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label))))
++    ? [devLanHost]
++    : undefined;
++
+ const baseNextConfig: NextConfig = {
++  ...(allowedDevOrigins ? { allowedDevOrigins } : {}),
+   deploymentId: process.env.APP_VERSION,
+   transpilePackages: [
+     '@ais-chat/ui',

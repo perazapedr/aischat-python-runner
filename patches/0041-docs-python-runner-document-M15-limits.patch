@@ -1,0 +1,89 @@
+From fccdb011722c20634dc30b03624a19aecf0ae669 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 30 Sep 2026 01:01:29 +0200
+Subject: docs(python-runner): document M15 limits
+
+
+diff --git a/docs/python-runner/limitations.md b/docs/python-runner/limitations.md
+index d955c7344fe3a621a916f062a5ba69583fa18bf7..0e40c7427db06e4f225b7167effaa61760e91da8 100644
+--- a/docs/python-runner/limitations.md
++++ b/docs/python-runner/limitations.md
+@@ -1,6 +1,6 @@
+ # AIS.chat Local Python Runner – Security & Runtime Limitations
+ 
+-Diese Dokumentation fasst den verbindlichen technischen Rahmen, die Sicherheitsgrenzen und die bekannten Limitationen des lokalen Python-Runners in AIS.chat (Stand Milestone M14C) zusammen.
++Diese Dokumentation fasst den verbindlichen technischen Rahmen, die Sicherheitsgrenzen und die bekannten Limitationen des lokalen Python-Runners in AIS.chat (Stand Milestone M15) zusammen.
+ 
+ ---
+ 
+@@ -24,7 +24,7 @@ Diese Dokumentation fasst den verbindlichen technischen Rahmen, die Sicherheitsg
+ - **Warm Worker Lifecycle:** Der Worker und die Pyodide-Instanz bleiben zwischen regulären Läufen warm, um wiederholte Initialisierungszeiten zu vermeiden.
+ - **State-Persistenz im warmen Worker:**
+   - `sys.modules` und importierte Module (inklusive eventuellem Modul-Monkeypatching) bleiben innerhalb desselben Workers erhalten.
+-  - Das virtuelle Dateisystem (MEMFS) behält geschriebene Dateien zwischen Läufen im selben Worker bei.
++  - Dateien außerhalb des laufbezogenen Arbeitsverzeichnisses können im virtuellen Dateisystem (MEMFS) zwischen Läufen desselben Workers bestehen bleiben. Das laufbezogene Verzeichnis wird nach jedem Lauf bereinigt.
+ - **Matplotlib State:** Figures und Plot-Puffer werden vor und nach jedem Lauf explizit über `plt.close("all")` und Bridge-Resets bereinigt; Plots leaken nicht zwischen Läufen.
+ - **Worker-Reset bei Abbruch:** Bei Timeout oder manuellem Cancel wird der Worker terminiert (`worker.terminate()`). Beim nächsten Lauf wird eine vollständig frische Runtime ohne vorherige MEMFS- oder Modulzustände erzeugt.
+ 
+@@ -59,13 +59,14 @@ Pyodide besitzt standardmäßig Zugriff auf das Modul `import js`, welches den g
+ 
+ - **Kein Host-Dateisystem:** Python hat keinerlei Zugriff auf das reale Dateisystem des Rechners (`/Users/...`, `/etc/...`).
+ - **Virtuelles MEMFS:** Python kann im virtuellen Pyodide-In-Memory-Dateisystem (z. B. `/tmp`) Dateien anlegen und lesen.
+-- **Lebensdauer:** MEMFS-Dateien können innerhalb eines warmen Workers fortbestehen, werden jedoch bei einem Worker-Neustart (nach Timeout, Cancel oder Seiten-Reload) vollständig gelöscht.
++- **Lebensdauer:** Jeder Lauf verwendet ein eigenes temporäres Arbeitsverzeichnis unter `/tmp`, das anschließend rekursiv gelöscht wird. Dateien außerhalb dieses Verzeichnisses können innerhalb eines warmen Workers fortbestehen; bei Worker-Neustart (nach Timeout, Cancel oder Seiten-Reload) gehen sie verloren.
+ 
+ ---
+ 
+ ## 6. Pakete & Installation
+ 
+ - **Unterstützter Umfang:** Python-Standardbibliothek, NumPy und Matplotlib.
++- **Nicht Teil des v1-Produktvertrags:** Unter anderem pandas, SciPy, SymPy, seaborn, scikit-learn, plotly, ReportLab und PyPDF. Der Systemprompt weist das Modell an, solche Pakete auch nicht bedingt oder dynamisch zu importieren und keine Installation zu versuchen; dies ist ein Generierungsvertrag, keine vollständige technische Importsperre der Runtime.
+ - **Lokale Auslieferung:** NumPy, Matplotlib und deren Abhängigkeiten werden als statische, vendorte Wheels aus dem App-Asset-Verzeichnis geladen.
+ - **`micropip`:** Ist im lokalen Vendor-Paket nicht enthalten; `import micropip` führt zu einem `ModuleNotFoundError`.
+ - **Paket-Nachladen:** Beliebige Paketinstallationen aus dem Internet sind im aktuellen Scope weder vorgesehen noch unterstützt.
+@@ -78,6 +79,7 @@ Pyodide besitzt standardmäßig Zugriff auf das Modul `import js`, welches den g
+ 
+ - **Execution Timeout:** 10 Sekunden (`PYTHON_EXECUTION_TIMEOUT_MS`). Schützt zuverlässig vor Endlosschleifen (`while True: pass`).
+ - **Manueller Cancel:** Ein Klick auf „Stop“ terminiert den Worker (`worker.terminate()`) sofort.
++- **PDF-Ausgabe:** Höchstens 3 PDF-Dateien pro Lauf, höchstens 10 MiB je Datei und höchstens 20 MiB zusammen. Überschreitungen verhindern die PDF-Publikation und führen zu einem Ausführungsfehler.
+ 
+ ### Derzeit NICHT implementierte Limits
+ 
+@@ -97,8 +99,8 @@ Pyodide besitzt standardmäßig Zugriff auf das Modul `import js`, welches den g
+   - Strukturierte Python-Warnungen (z. B. `UserWarning`, `RuntimeWarning`)
+   - Strukturierte Exceptions mit Traceback
+   - Statische PNG-Plots via Matplotlib
++  - PDF-Dateien via Matplotlib-PDF-Backend und `PdfPages`, auch mit mehreren Seiten. Gültige PDFs aus dem laufbezogenen Arbeitsverzeichnis werden nur nach erfolgreicher Ausführung als Downloadkarten angezeigt.
+ - **Noch nicht unterstützt (geplante Erweiterungen):**
+-  - PDF-Generierung / PDF-Download
+   - Interaktive oder animierte Plots (z. B. Matplotlib-Animationen)
+   - Audio- / Video-Ausgabe
+   - Allgemeine Datei-Uploads oder Downloads
+@@ -117,6 +119,7 @@ Folgende Aussagen sind technisch fundiert und für Präsentationen vertretbar:
+ - _„Python runs in a virtual WebAssembly environment and cannot access the user's host filesystem.“_
+ - _„Each execution receives fresh global variables, and Matplotlib figure states are reset between runs.“_
+ - _„Matplotlib plots are rendered directly into the chat conversation.“_
++- _„Matplotlib can create multi-page PDFs for download after a successful run, within the documented output limits.“_
+ 
+ ---
+ 
+@@ -147,14 +150,14 @@ Für zukünftige Produktions- oder Multi-User-Ausbaustufen können folgende Här
+ 2. **Output Truncation:** Begrenzung von `stdout` und `stderr` auf ein festes Zeichenkontingent (z. B. max. 64 KB).
+ 3. **Plot-Caps:** Beschränkung auf maximal 5 Figures pro Ausführung und Obergrenzen für Pixel-Dimensionen.
+ 4. **Memory Guard:** Evaluierung konfigurierbarer WebAssembly-Heap-Limits.
+-5. **MEMFS-Cleanup:** Automatisches Bereinigen virtueller Dateien zwischen Läufen.
++5. **MEMFS-Cleanup:** Bereinigung von Dateien außerhalb des bereits pro Lauf bereinigten Arbeitsverzeichnisses.
+ 
+ ---
+ 
+-## 13. Zukünftige Relevanz für PDF & Animationen
++## 13. Zukünftige Relevanz für Animationen
+ 
+-Bei der späteren Implementierung von PDF-Dateiausgaben und Matplotlib-Animationen sind die Erkenntnisse dieses Audits zu beachten:
++Bei der späteren Implementierung von Matplotlib-Animationen sind die Erkenntnisse dieses Audits zu beachten:
+ 
+-- **Binäre Nutzlasten:** Plots werden bereits als `Uint8Array` übertragen. Für vielteilige Animationen oder PDFs sollte Zero-Copy Transfer (`postMessage(..., [buffer])`) evaluiert werden, um Speicherduplikation zu vermeiden.
+-- **Object URL Lifecycle:** Das existierende Muster in `code-block.tsx` (`createObjectURL` mit `useEffect`-Cleanup) ist stabil und dient als Vorlage für PDF-Download-Links.
++- **Binäre Nutzlasten:** Plots und PDFs werden bereits als `Uint8Array` übertragen. Für vielteilige Animationen sollte Zero-Copy Transfer (`postMessage(..., [buffer])`) evaluiert werden, um Speicherduplikation zu vermeiden.
++- **Object URL Lifecycle:** Plot- und PDF-Downloads verwenden Object URLs mit Cleanup; Animationen benötigen eine entsprechende Lebensdauerverwaltung.
+ - **Frame- & Speicherlimits:** Animationen erfordern strikte Begrenzungen von Framerate und Auflösung, um Worker-OOMs zu verhindern.

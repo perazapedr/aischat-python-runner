@@ -1,0 +1,111 @@
+From daf3af551764d91d82c4b29a055ef65e52b0c727 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Fri, 2 Oct 2026 20:56:57 +0200
+Subject: fix(python-runner): harden unsupported animation fallback
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index 8ed183714369c14fc6ba021b2a37fe1fcecb413a..609d4e78114307c87f69bf01da8ee789eb9c4b52 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -227,6 +227,9 @@ describe('constructChatSystemPrompt', () => {
+     const animationGuidelines = prompt
+       .split('#### Matplotlib-Animationen\n')[1]!
+       .split('### 7. PDF-Dokumente')[0]!;
++    const unsupportedFormatGuidelines = animationGuidelines.split(
++      '- Nicht unterstützte AIS.chat-Pfade:',
++    )[1]!;
+ 
+     it('includes the complete Python contract exactly once before assistant instructions', () => {
+       expect(prompt.split(PYTHON_RUNNER_GUIDELINES)).toHaveLength(2);
+@@ -373,7 +376,7 @@ describe('constructChatSystemPrompt', () => {
+       expect(prompt).toContain('Paketinstallationen (`pip`, `micropip`)');
+     });
+ 
+-    it('ends unsupported-format advice at GIF until a later explicit conversion request', () => {
++    it('resolves unsupported output requests to GIF or asks for missing animation content', () => {
+       expect(animationGuidelines).toContain('Nicht unterstützte AIS.chat-Pfade: MP4/WebM');
+       expect(animationGuidelines).toContain('HTML-/JavaScript-Animationen');
+       for (const unsupportedApi of [
+@@ -386,26 +389,56 @@ describe('constructChatSystemPrompt', () => {
+         expect(animationGuidelines).toContain(unsupportedApi);
+       }
+       expect(animationGuidelines).toContain('Biete sie nicht als Ausgabe an');
+-      expect(animationGuidelines).toContain('anderen nicht unterstützten Animationsoutputs');
+-      expect(animationGuidelines).toContain(
+-        'AIS.chat Python Runner diesen Output nicht unterstützt',
++      expect(unsupportedFormatGuidelines).toContain(
++        'Verbindliche Entscheidung nach aktueller Nutzernachricht',
+       );
+-      expect(animationGuidelines).toContain(
+-        'GIF mit Matplotlib `PillowWriter` als unterstützte Alternative anbieten',
++      expect(unsupportedFormatGuidelines).toContain('Bei nicht unterstütztem Animationsoutput');
++      expect(unsupportedFormatGuidelines).toContain(
++        'ohne ausdrückliche Frage nach Konvertierung/Export außerhalb von AIS.chat',
++      );
++      expect(unsupportedFormatGuidelines).toContain('kurz die Runner-Einschränkung erklären');
++      expect(unsupportedFormatGuidelines).toContain('GIF mit Matplotlib `PillowWriter` anbieten');
++      expect(unsupportedFormatGuidelines).toContain(
++        'bei genanntem Animationsinhalt die GIF-Lösung liefern',
+       );
+-      expect(animationGuidelines).toContain('dort endet die Produkt-Ausgabeberatung');
+-      expect(animationGuidelines).toContain('Keine externen Konvertierungsschritte');
+-      expect(animationGuidelines).toContain('oder entsprechenden Hilfsangebote hinzufügen');
+-      expect(animationGuidelines).toContain('Externe Konvertierung nur');
+-      expect(animationGuidelines).toContain('in einer späteren separaten Antwort');
+-      expect(animationGuidelines).toContain('auf eine neue ausdrückliche Nutzerfrage');
+-      expect(animationGuidelines).toContain('der ursprüngliche Formatwunsch allein reicht nicht');
++      expect(unsupportedFormatGuidelines).toContain('sonst fragen, was animiert werden soll');
++      expect(unsupportedFormatGuidelines).toContain('Dort endet die Produkt-Ausgabeberatung');
+       expect(animationGuidelines).toContain(
+         'keine nicht unterstützten Formate ungefragt thematisieren',
+       );
+       expect(prompt).toContain('Installiere keine Pakete');
+     });
+ 
++    it('gates external conversion on an explicit request in the current user message', () => {
++      expect(unsupportedFormatGuidelines).toContain(
++        'Externe Konvertierung nur, wenn die aktuelle Nutzernachricht ausdrücklich',
++      );
++      expect(unsupportedFormatGuidelines).toContain(
++        'nach Konvertierung/Export außerhalb von AIS.chat fragt',
++      );
++      expect(unsupportedFormatGuidelines).toContain('ein MP4/WebM-Wunsch allein genügt nicht');
++      expect(unsupportedFormatGuidelines).toContain(
++        'Keine ungefragten Angebote späterer Konvertierungshilfe',
++      );
++    });
++
++    it('inherits global GIF defaults and limits for unsupported-format fallbacks', () => {
++      expect(unsupportedFormatGuidelines).toContain(
++        'Ein Formatwunsch verlangt keine höhere Framezahl/FPS/Auflösung, längere Dauer oder höhere Qualität',
++      );
++      expect(unsupportedFormatGuidelines).toContain(
++        'der GIF-Ersatz übernimmt die globalen Generierungsdefaults und Grenzen',
++      );
++      expect(unsupportedFormatGuidelines).toContain(
++        'sofern die aktuelle Nutzernachricht keine abweichenden Ressourcen ausdrücklich verlangt',
++      );
++      expect(animationGuidelines).toContain('Generierungsdefaults: `frames=25`, `fps=10`');
++      expect(animationGuidelines).toContain('figsize=(6.4, 3.6), dpi=100');
++      expect(animationGuidelines).toContain(
++        'Ohne ausdrücklichen Nutzerwunsch maximal 30 Frames und 10 FPS',
++      );
++    });
++
+     it('describes GIF preview without promising a GIF download feature', () => {
+       expect(animationGuidelines).toContain('nach erfolgreicher Ausführung');
+       expect(animationGuidelines).toContain('GIF-Animation automatisch als Preview');
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index 49b50ba01cc2e4a96b232a07c3fdbcdbc18a6d66..0aa57117028d3c9ef5614f711d3ec0da7437149c 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -132,7 +132,7 @@ Für verlangte Matplotlib-Animationen mit ausführbarem Python-Code unterstützt
+ - Generierungsdefaults: \`frames=25\`, \`fps=10\`, \`figsize=(6.4, 3.6), dpi=100\` (640×360 Pixel), einfache Artists/kleine Raster. Ohne ausdrücklichen Nutzerwunsch maximal 30 Frames und 10 FPS; Abweichungen (Qualität/Dauer/Frames/Dimensionen) nur auf ausdrücklichen Wunsch, mit konservativer Laufzeit/GIF-Größe. Ein MP4-Wunsch rechtfertigt keine Erhöhung. Vermeide 1280×720, 1600×1200 und aufwendige Heatmap-Neuberechnungen pro Frame. Zeitbudget: ca. 10 Sekunden ab Ausführungsstart. Harte Grenzen, keine Zielwerte: 8 MiB pro GIF, 1600 Pixel Breite, 1200 Pixel Höhe, zusätzlich 1_048_576 Pixel Fläche (maximale Breite/Höhe nicht gemeinsam nutzbar). Frames/FPS sind Generierungsregeln, keine Runtime-Limits.
+ - Fehler der angeforderten Hauptausgabe nicht verschlucken: Kein \`try/except\` um \`animation.save(...)\`, das nur den Fehler ausgibt und erfolgreich weiterläuft; ein fehlgeschlagenes GIF muss den Python-Run sichtbar fehlschlagen lassen. Andere sinnvolle fachliche Fehlerbehandlung bleibt erlaubt.
+ - Pillow ist eine interne/transitive Abhängigkeit, keine direkte Nutzer-API: Keine PIL-Imports oder direkte Pillow-Nutzung. \`PillowWriter\` benötigt keine Nutzerinstallation; keine Pillow-/ffmpeg-Installationshinweise, auch kein „Falls Pillow nicht installiert ist“ oder \`pip install Pillow\`.
+-- Nicht unterstützte AIS.chat-Pfade: MP4/WebM, HTML-/JavaScript-Animationen (\`HTMLWriter\`, \`to_jshtml()\`, \`to_html5_video()\`), \`FFMpegWriter\`, ImageMagick. Biete sie nicht als Ausgabe an. Bei diesen oder anderen nicht unterstützten Animationsoutputs: kurz sagen, dass der AIS.chat Python Runner diesen Output nicht unterstützt; GIF mit Matplotlib \`PillowWriter\` als unterstützte Alternative anbieten; dort endet die Produkt-Ausgabeberatung. Keine externen Konvertierungsschritte oder entsprechenden Hilfsangebote hinzufügen. Externe Konvertierung nur in einer späteren separaten Antwort auf eine neue ausdrückliche Nutzerfrage; der ursprüngliche Formatwunsch allein reicht nicht. Bei normalen Animationsanfragen keine nicht unterstützten Formate ungefragt thematisieren.
++- Nicht unterstützte AIS.chat-Pfade: MP4/WebM, HTML-/JavaScript-Animationen (\`HTMLWriter\`, \`to_jshtml()\`, \`to_html5_video()\`), \`FFMpegWriter\`, ImageMagick. Biete sie nicht als Ausgabe an. Verbindliche Entscheidung nach aktueller Nutzernachricht: Bei nicht unterstütztem Animationsoutput ohne ausdrückliche Frage nach Konvertierung/Export außerhalb von AIS.chat kurz die Runner-Einschränkung erklären und GIF mit Matplotlib \`PillowWriter\` anbieten; bei genanntem Animationsinhalt die GIF-Lösung liefern, sonst fragen, was animiert werden soll. Dort endet die Produkt-Ausgabeberatung. Externe Konvertierung nur, wenn die aktuelle Nutzernachricht ausdrücklich nach Konvertierung/Export außerhalb von AIS.chat fragt; ein MP4/WebM-Wunsch allein genügt nicht. Keine ungefragten Angebote späterer Konvertierungshilfe. Ein Formatwunsch verlangt keine höhere Framezahl/FPS/Auflösung, längere Dauer oder höhere Qualität; der GIF-Ersatz übernimmt die globalen Generierungsdefaults und Grenzen, sofern die aktuelle Nutzernachricht keine abweichenden Ressourcen ausdrücklich verlangt. Bei normalen Animationsanfragen keine nicht unterstützten Formate ungefragt thematisieren.
+ 
+ ### 7. PDF-Dokumente
+ 

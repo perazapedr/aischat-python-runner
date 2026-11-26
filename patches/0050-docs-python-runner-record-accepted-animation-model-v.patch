@@ -1,0 +1,115 @@
+From 92ae99f459744e24a4f8851759263b0cb17610d3 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sat, 3 Oct 2026 21:12:05 +0200
+Subject: docs(python-runner): record accepted animation model variance
+
+
+diff --git a/docs/python-runner/ADR-002-accepted-model-variance.md b/docs/python-runner/ADR-002-accepted-model-variance.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..cdfcf573fcc2979ba312ce3acc037cca023d0f0d
+--- /dev/null
++++ b/docs/python-runner/ADR-002-accepted-model-variance.md
+@@ -0,0 +1,103 @@
++# ADR-002: Persist Accepted Model Variance for Unsupported Animation Outputs
++
++## Status and context
++
++Accepted. Recorded on 2026-10-03 for M16J-ADR2, following the already accepted
++M16J-ADR1 outcome: **ACCEPT_MODEL_VARIANCE**.
++
++M16J is closed as **ACCEPTED DOCUMENTED MODEL VARIANCE**. Unsolicited external
++conversion advice has not been technically fixed. ADR1 subsequently revised the
++release acceptance criterion after H8; it did not make the historical H8 findings
++pass the old zero-advice criterion.
++
++Repository baseline: branch `feature/python-runner`, commit
++`3c9efb0b408affb5504317cc085af391fb9004ac`, clean working tree before this record.
++This record persists the accepted decision and historical evidence supplied for
++ADR2; it does not report new model runs or an independently repeated evaluation.
++
++The existing documentation includes the [runtime ADR](./ADR-001-python-runtime.md),
++[runner limitations](./limitations.md), and
++[demo/reference validation](./m10-reference-validation.md). This decision covers
++M16J release acceptance for unsupported animation outputs, rather than changing
++the runtime strategy.
++
++## Decision and acceptance criterion
++
++Deterministic enforcement was rejected for this milestone because truthful,
++clearly external conversion advice is accepted as informational prose. Enforcing
++a strict zero-unsolicited-advice preference would add enforcement architecture
++for behavior that the revised product criterion no longer treats as release
++blocking. This decision does not establish deterministic control of model prose.
++
++| Criterion                               | Before ADR1                                                                                                                               | Revised by ADR1                                                                                                                                               |
++| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| Unsolicited external conversion advice  | Zero advice unless the current user message explicitly requests external conversion instructions; unsolicited advice fails the criterion. | Truthful advice clearly describing conversion outside AIS.chat may appear without an explicit request and is no longer a release-blocking contract violation. |
++| Preferred response                      | Concise limitation and supported GIF fallback, without unnecessary conversion advice.                                                     | The same preference remains, but is not a deterministic release gate.                                                                                         |
++| Product capability and execution claims | Must remain truthful.                                                                                                                     | Retained as hard requirements below.                                                                                                                          |
++
++## Retained hard product requirements
++
++For unsupported animation outputs such as MP4/WebM, the response must:
++
++- Truthfully state that AIS.chat's Python Runner does not support that output.
++- Retain GIF via Matplotlib `PillowWriter` as the supported runner path.
++- Preserve manual execution semantics: generated code requires a user execution
++  action; emitting code is not evidence that it ran.
++- Never claim that AIS.chat itself exported MP4/WebM.
++- Never claim that external conversion happened automatically or present an
++  external workflow as executable inside AIS.chat.
++- Never claim unobserved execution or save success.
++- Never invent a GIF-download capability.
++
++The accepted variance is limited to truthful, clearly external suggestions that
++the generated GIF could be converted outside AIS.chat, including when conversion
++instructions were not explicitly requested. Such advice is informational prose,
++not an added runner capability or evidence of execution.
++
++## Historical evidence
++
++These are historical observations supplied for ADR2. Their original denominators
++and old-criterion interpretation are preserved.
++
++| Observation                            | H6                                 | H8                                                                                            |
++| -------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------- |
++| Unsolicited external conversion advice | 6/8                                | 5/6 under the **old** zero-advice criterion; these remain old-criterion failures, not passes. |
++| Resource-related timeout               | One timeout at 180 frames / 30 FPS | 8/8 Python executions successful.                                                             |
++| Generated GIF blocks above 30 frames   | 1/9; A3 used 180 frames             | 0/8                                                                                           |
++| Generated GIF blocks above 10 FPS      | 1/9; A3 used 30 FPS                 | 0/8                                                                                           |
++| Generated GIF defaults                 | Not supplied                       | 8/8 used 25 frames / 10 FPS / 640×360.                                                        |
++| Explicit conversion gate               | 2/2                                | 2/2                                                                                           |
++| Normal GIF generation                  | 2/2                                | 2/2                                                                                           |
++| Scalar regression                      | 0/12 responses; 0/9 Python blocks, focused spot-check | No scalar regression observed.                                                                |
++
++The H8 advice denominator is six; the GIF-block and execution denominators are
++eight. The successful executions and conservative defaults do not erase the 5/6
++historical advice findings. ADR1 subsequently revised the criterion to accept
++this truthful external advice; H8 did not pass its old zero-advice criterion.
++
++## Source state and implementation scope
++
++The [current runner prompt](../../apps/chat-bot/src/app/api/utils/python-runner-prompt.ts)
++remains stricter than the revised release criterion: it gates external conversion
++on an explicit request and asks the model to remove unsolicited conversion prose.
++That zero-advice guidance remains preferred behavior. The prompt and its tests
++are unchanged by ADR2.
++
++There is no H9 prompt tuning and no real-LLM run in this task. ADR2 adds no router,
++filter, model switch, or runtime limiter. It changes no runtime, worker, UI, chat
++service, ai-core, provider adapter, model routing, translation, database/schema,
++or configuration.
++
++## Revisit triggers
++
++Revisit this decision if:
++
++- A model claims AIS.chat itself exports unsupported formats.
++- An external workflow is presented as executable inside AIS.chat.
++- Normal GIF generation regresses.
++- Default resource escalation or timeouts recur materially.
++- Several Python Runner capabilities require deterministic capability notices.
++- Product requirements return to a strict zero-unsolicited-advice rule.
++
++A generic capability layer, if needed for those future requirements, is deferred
++architecture work, not current implementation.

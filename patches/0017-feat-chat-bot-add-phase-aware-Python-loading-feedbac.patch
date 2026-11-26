@@ -1,0 +1,639 @@
+From f7e4b25feae45cd34abec2581c013d62971b4502 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 22 Sep 2026 20:58:15 +0200
+Subject: feat(chat-bot): add phase-aware Python loading feedback
+
+
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index 3242d69b56d24291bb12df9ed99a0a5e5567b9cb..bf465470903398870191934a9bb7d5110fa420ce 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -55,7 +55,8 @@
+   "python-code-block": {
+     "run": "تشغيل Python",
+     "stop": "إيقاف التنفيذ",
+-    "loading": "جارٍ تحميل Python…",
++    "loading": "جارٍ بدء تشغيل Python…",
++    "loading-packages": "جارٍ تحميل الحزم…",
+     "running": "جارٍ التنفيذ…",
+     "output": "المخرجات",
+     "warnings": "التحذيرات",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index d899961ecd1479541edd2d24c2f7133781852650..3bad7dd1b7e58a62bc610eb93cbc368d5d7e089b 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -863,7 +863,8 @@
+   "python-code-block": {
+     "run": "Python ausführen",
+     "stop": "Ausführung stoppen",
+-    "loading": "Python wird geladen …",
++    "loading": "Python wird gestartet …",
++    "loading-packages": "Pakete werden geladen …",
+     "running": "Wird ausgeführt …",
+     "output": "Ausgabe",
+     "warnings": "Warnungen",
+@@ -890,7 +891,8 @@
+     "status-label": "Status",
+     "status": {
+       "idle": "Bereit",
+-      "loading": "Pyodide wird geladen",
++      "loading": "Python wird gestartet",
++      "loading-packages": "Pakete werden geladen",
+       "running": "Python wird ausgeführt",
+       "success": "Erfolgreich",
+       "error": "Fehler"
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index 50dd315cf150f9f541a1f0876e16c65547e861df..dd71a3c9d3b5ce4c10140ff52d815ed8ade7e4cb 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -55,7 +55,8 @@
+   "python-code-block": {
+     "run": "Run Python",
+     "stop": "Stop execution",
+-    "loading": "Loading Python…",
++    "loading": "Starting Python…",
++    "loading-packages": "Loading packages…",
+     "running": "Running…",
+     "output": "Output",
+     "warnings": "Warnings",
+@@ -82,7 +83,8 @@
+     "status-label": "Status",
+     "status": {
+       "idle": "Ready",
+-      "loading": "Loading Pyodide",
++      "loading": "Starting Python",
++      "loading-packages": "Loading packages",
+       "running": "Running Python",
+       "success": "Success",
+       "error": "Error"
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index 7747839a8221011444fc506e53d2d3fcad61b626..4991935ce042b7c62c8c943b946328118ad1c541 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -55,7 +55,8 @@
+   "python-code-block": {
+     "run": "Exécuter Python",
+     "stop": "Arrêter l’exécution",
+-    "loading": "Chargement de Python…",
++    "loading": "Démarrage de Python…",
++    "loading-packages": "Chargement des paquets…",
+     "running": "Exécution…",
+     "output": "Sortie",
+     "warnings": "Avertissements",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index 92fd19b1843ebeefe180baf1ca228d7335e1a1aa..fd0e50deeaec1f23dd9b08a562a9b6e90411fb67 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -55,7 +55,8 @@
+   "python-code-block": {
+     "run": "Esegui Python",
+     "stop": "Interrompi esecuzione",
+-    "loading": "Caricamento di Python…",
++    "loading": "Avvio di Python…",
++    "loading-packages": "Caricamento dei pacchetti…",
+     "running": "Esecuzione…",
+     "output": "Output",
+     "warnings": "Avvisi",
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 986b6c78a5389bbb7a8c3123b1e6ae93793e17f4..171ca7af240e109207618c4500da05e2acccef65 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -26,7 +26,7 @@ type CodeBlockProps = Omit<React.ComponentProps<'code'>, 'children' | 'className
+   enablePythonExecution: boolean;
+ };
+ 
+-type ExecutionStatus = 'idle' | 'loading' | 'running' | 'success' | 'error';
++type ExecutionStatus = 'idle' | 'loading' | 'loading-packages' | 'running' | 'success' | 'error';
+ 
+ export default function CodeBlock({
+   code,
+@@ -43,7 +43,7 @@ export default function CodeBlock({
+     language,
+     enablePythonExecution,
+   });
+-  const isBusy = status === 'loading' || status === 'running';
++  const isBusy = status === 'loading' || status === 'loading-packages' || status === 'running';
+ 
+   useEffect(() => {
+     if (!result?.plots || result.plots.length === 0) {
+@@ -72,8 +72,15 @@ export default function CodeBlock({
+ 
+     try {
+       await loadPythonRuntime();
+-      setStatus('running');
+-      const executionResult = await executePython(code);
++      const executionResult = await executePython(code, {
++        onPhaseChange(phase) {
++          if (phase === 'loading-packages') {
++            setStatus('loading-packages');
++          } else if (phase === 'executing') {
++            setStatus('running');
++          }
++        },
++      });
+       setResult(executionResult);
+       setStatus(executionResult.status);
+     } catch (error) {
+@@ -115,6 +122,20 @@ export default function CodeBlock({
+                   {t('loading')}
+                 </Button>
+               )}
++              {status === 'loading-packages' && (
++                <Button
++                  type="button"
++                  variant="ghost"
++                  size="sm"
++                  onClick={stopPython}
++                  aria-label={t('stop')}
++                  title={t('stop')}
++                  data-testid="stop-python-code"
++                >
++                  <Spinner aria-label={t('loading-packages')} />
++                  {t('loading-packages')}
++                </Button>
++              )}
+               {status === 'running' && (
+                 <Button
+                   type="button"
+@@ -122,10 +143,11 @@ export default function CodeBlock({
+                   size="sm"
+                   onClick={stopPython}
+                   aria-label={t('stop')}
++                  title={t('stop')}
+                   data-testid="stop-python-code"
+                 >
+                   <StopIcon className="w-4 h-4" data-icon="inline-start" />
+-                  {t('stop')}
++                  {t('running')}
+                 </Button>
+               )}
+               {!isBusy && (
+diff --git a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+index a2f756f04a75d469fbc8864804d0a8a815c11d80..8887f961bcb6bcf7c43e7f0be89a69edc9e870f8 100644
+--- a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
++++ b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+@@ -21,7 +21,7 @@ import {
+   loadPythonRuntime,
+ } from '@/services/python-runtime/python-worker-client';
+ 
+-type ExecutionStatus = 'idle' | 'loading' | 'running' | 'success' | 'error';
++type ExecutionStatus = 'idle' | 'loading' | 'loading-packages' | 'running' | 'success' | 'error';
+ 
+ const SUCCESS_CODE = `print("Hallo aus Python")
+ print(2 + 3)`;
+@@ -49,7 +49,7 @@ export function PythonRuntimePoc() {
+   const [status, setStatus] = useState<ExecutionStatus>('idle');
+   const [result, setResult] = useState<PythonExecutionResult>();
+   const [plotUrls, setPlotUrls] = useState<string[]>([]);
+-  const isBusy = status === 'loading' || status === 'running';
++  const isBusy = status === 'loading' || status === 'loading-packages' || status === 'running';
+ 
+   useEffect(() => {
+     if (!result?.plots || result.plots.length === 0) {
+@@ -89,8 +89,15 @@ export function PythonRuntimePoc() {
+ 
+     try {
+       await loadPythonRuntime();
+-      setStatus('running');
+-      const executionResult = await executePython(code);
++      const executionResult = await executePython(code, {
++        onPhaseChange(phase) {
++          if (phase === 'loading-packages') {
++            setStatus('loading-packages');
++          } else if (phase === 'executing') {
++            setStatus('running');
++          }
++        },
++      });
+       setResult(executionResult);
+       setStatus(executionResult.status);
+     } catch (error) {
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 6962cd3ee6a97b57d95e854a24ecbf40edcb9610..b825db34ea2e3028e116bdaac3248dc1ac0420cb 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -601,6 +601,74 @@ describe('executePython', () => {
+       expect(order).toEqual(['loadPackage', 'onExecutionStarted', 'execute']);
+     });
+ 
++    it('calls onPhaseChange("loading-packages") before loadPackage begins when cold packages are needed', async () => {
++      const order: string[] = [];
++      const runtime = createRuntime(async () => {
++        order.push('execute');
++      });
++      const originalLoadPackage = runtime.loadPackage;
++      runtime.loadPackage = vi.fn(async (pkg: string | string[] | unknown) => {
++        order.push(`loadPackage:${pkg}`);
++        return originalLoadPackage(pkg as never);
++      });
++
++      const onPhaseChange = vi.fn((phase: string) => {
++        order.push(`onPhaseChange:${phase}`);
++      });
++      const onExecutionStarted = vi.fn(() => {
++        order.push('onExecutionStarted');
++      });
++
++      await executePython(runtime, 'import matplotlib.pyplot as plt\nprint(1)', {
++        onPhaseChange,
++        onExecutionStarted,
++      });
++
++      expect(onPhaseChange).toHaveBeenCalledTimes(1);
++      expect(onPhaseChange).toHaveBeenCalledWith('loading-packages');
++      expect(order).toEqual([
++        'onPhaseChange:loading-packages',
++        'loadPackage:matplotlib',
++        'onExecutionStarted',
++        'execute',
++      ]);
++    });
++
++    it('calls onPhaseChange("loading-packages") when numpy is cold', async () => {
++      const runtime = createRuntime();
++      const onPhaseChange = vi.fn();
++
++      await executePython(runtime, 'import numpy as np\nprint(np.zeros(2))', {
++        onPhaseChange,
++      });
++
++      expect(onPhaseChange).toHaveBeenCalledWith('loading-packages');
++    });
++
++    it('does not call onPhaseChange when packages are already loaded (warm run)', async () => {
++      const runtime = createRuntime(() => undefined, '', {
++        loadedPackages: { matplotlib: 'default' },
++      });
++      const onPhaseChange = vi.fn();
++
++      await executePython(runtime, 'import matplotlib.pyplot as plt\nprint(1)', {
++        onPhaseChange,
++      });
++
++      expect(onPhaseChange).not.toHaveBeenCalled();
++    });
++
++    it('does not call onPhaseChange when code uses only standard library', async () => {
++      const runtime = createRuntime();
++      const onPhaseChange = vi.fn();
++
++      await executePython(runtime, 'import math\nprint(math.sqrt(4))', {
++        onPhaseChange,
++      });
++
++      expect(onPhaseChange).not.toHaveBeenCalled();
++    });
++
+     it('handles package load failure as a runtime error and does not call onExecutionStarted', async () => {
+       const runtime = createRuntime(() => undefined, '', {
+         loadPackageError: new Error('Failed to fetch package wheel'),
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index 78eb9e082017e324a89d5a96bd72171aaa28de69..9acf7c82b994b90d5ed26ec8419120b800222725 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -176,17 +176,23 @@ export function configureMatplotlib(runtime: PyodideInterface): void {
+   isMatplotlibConfigured = true;
+ }
+ 
+-async function preparePackages(runtime: PyodideInterface, code: string): Promise<void> {
++async function preparePackages(
++  runtime: PyodideInterface,
++  code: string,
++  options?: ExecutePythonOptions,
++): Promise<void> {
+   const needsMatplotlib = checkNeedsMatplotlib(runtime, code);
+   const needsNumpy = checkNeedsNumpy(runtime, code);
+ 
+   if (needsMatplotlib) {
+     if (!runtime.loadedPackages['matplotlib']) {
++      options?.onPhaseChange?.('loading-packages');
+       await runtime.loadPackage('matplotlib');
+     }
+     configureMatplotlib(runtime);
+   } else if (needsNumpy) {
+     if (!runtime.loadedPackages['numpy']) {
++      options?.onPhaseChange?.('loading-packages');
+       await runtime.loadPackage('numpy');
+     }
+   }
+@@ -310,6 +316,7 @@ function normalizeExecutionError(runtime: PyodideInterface, error: unknown): Pyt
+ 
+ export type ExecutePythonOptions = {
+   onExecutionStarted?: () => void;
++  onPhaseChange?: (phase: 'loading-packages') => void;
+ };
+ 
+ export async function executePython(
+@@ -328,7 +335,7 @@ export async function executePython(
+ 
+     try {
+       configureWarningBridge(runtime);
+-      await preparePackages(runtime, code);
++      await preparePackages(runtime, code, options);
+       options?.onExecutionStarted?.();
+ 
+       resetMatplotlibState(runtime);
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+index f65ec6807f94180fe6c6ba8c6b50f7e85aaec396..20956c0386e4b1928699f407c1f531bc3bd03ac6 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+@@ -64,9 +64,10 @@ describe('python-runtime-types', () => {
+     expect(describeError(timeoutError)).toBe('timeout');
+   });
+ 
+-  it('discriminates all PythonWorkerResponse variants including execution-started', () => {
++  it('discriminates all PythonWorkerResponse variants including execution-started and execution-phase', () => {
+     const responses: import('./python-runtime-types').PythonWorkerResponse[] = [
+       { type: 'initialized', id: 'init-1' },
++      { type: 'execution-phase', id: 'exec-1', phase: 'loading-packages' },
+       { type: 'execution-started', id: 'exec-1' },
+       {
+         type: 'result',
+@@ -81,7 +82,21 @@ describe('python-runtime-types', () => {
+     ];
+ 
+     const types = responses.map((r) => r.type);
+-    expect(types).toEqual(['initialized', 'execution-started', 'result', 'error']);
++    expect(types).toEqual([
++      'initialized',
++      'execution-phase',
++      'execution-started',
++      'result',
++      'error',
++    ]);
++  });
++
++  it('supports PythonExecutionPhase variants', () => {
++    const phases: import('./python-runtime-types').PythonExecutionPhase[] = [
++      'loading-packages',
++      'executing',
++    ];
++    expect(phases).toEqual(['loading-packages', 'executing']);
+   });
+ 
+   it('supports PythonPlot and PythonWarning, and ensures PythonExecutionResult is structuredClone compatible', () => {
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+index ae4ee9902ba41c2c90868ec8121439feddbccbc0..96e980a3d207af9094e12345129ee6fba07e3e4a 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+@@ -60,11 +60,18 @@ export type PythonWorkerRequest =
+       code: string;
+     };
+ 
++export type PythonExecutionPhase = 'loading-packages' | 'executing';
++
+ export type PythonWorkerResponse =
+   | {
+       type: 'initialized';
+       id: string;
+     }
++  | {
++      type: 'execution-phase';
++      id: string;
++      phase: PythonExecutionPhase;
++    }
+   | {
+       type: 'execution-started';
+       id: string;
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+index 5e9f26353f35b308518c8eb4d8bd6849d9d87364..a83337b31880917fa7e5f36ee137106988a0a224 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+@@ -763,4 +763,134 @@ describe('PythonWorkerClient', () => {
+       }
+     });
+   });
++
++  describe('execution-phase and phase-aware lifecycle', () => {
++    it('notifies onPhaseChange with "loading-packages" when receiving execution-phase', async () => {
++      const { client, worker } = createClient();
++      await initializeClient(client, worker);
++
++      const phases: string[] = [];
++      const execution = client.executePython('import numpy as np', {
++        onPhaseChange: (phase) => phases.push(phase),
++      });
++      await flushMicrotasks();
++      const req = getMessage(worker, 1);
++
++      worker.respond({ type: 'execution-phase', id: req.id, phase: 'loading-packages' });
++      expect(phases).toEqual(['loading-packages']);
++
++      worker.respond({ type: 'execution-started', id: req.id });
++      expect(phases).toEqual(['loading-packages', 'executing']);
++
++      worker.respond({ type: 'result', id: req.id, result: SUCCESS_RESULT });
++      await expect(execution).resolves.toEqual(SUCCESS_RESULT);
++    });
++
++    it('does not start timeout upon execution-phase (timeout starts only upon execution-started)', async () => {
++      vi.useFakeTimers();
++      try {
++        const { client, worker } = createClient(new MockWorker(), 500);
++        await initializeClient(client, worker);
++
++        const phases: string[] = [];
++        const execution = client.executePython('import matplotlib', {
++          onPhaseChange: (phase) => phases.push(phase),
++        });
++        await flushMicrotasks();
++        const req = getMessage(worker, 1);
++
++        // Package loading phase begins
++        worker.respond({ type: 'execution-phase', id: req.id, phase: 'loading-packages' });
++        expect(phases).toEqual(['loading-packages']);
++
++        // Advance 1000ms in loading-packages (longer than 500ms timeout)
++        await vi.advanceTimersByTimeAsync(1000);
++        expect(worker.terminate).not.toHaveBeenCalled();
++
++        // User code execution starts now
++        worker.respond({ type: 'execution-started', id: req.id });
++        expect(phases).toEqual(['loading-packages', 'executing']);
++
++        // Advance 499ms (should not timeout yet)
++        await vi.advanceTimersByTimeAsync(499);
++        expect(worker.terminate).not.toHaveBeenCalled();
++
++        // Advance 1ms more -> 500ms total since execution-started -> timeout fires!
++        await vi.advanceTimersByTimeAsync(1);
++        expect(worker.terminate).toHaveBeenCalledOnce();
++
++        await expect(execution).resolves.toEqual({
++          status: 'error',
++          stdout: '',
++          stderr: '',
++          warnings: [],
++          plots: [],
++          error: { kind: 'timeout' },
++        });
++      } finally {
++        vi.useRealTimers();
++      }
++    });
++
++    it('supports cancellation during loading-packages phase', async () => {
++      const { client, worker } = createClient();
++      await initializeClient(client, worker);
++
++      const phases: string[] = [];
++      const execution = client.executePython('import matplotlib', {
++        onPhaseChange: (phase) => phases.push(phase),
++      });
++      await flushMicrotasks();
++      const req = getMessage(worker, 1);
++
++      worker.respond({ type: 'execution-phase', id: req.id, phase: 'loading-packages' });
++      expect(phases).toEqual(['loading-packages']);
++
++      // User cancels during package loading
++      client.cancelCurrentExecution();
++
++      await expect(execution).resolves.toEqual({
++        status: 'error',
++        stdout: '',
++        stderr: '',
++        warnings: [],
++        plots: [],
++        error: { kind: 'cancelled' },
++      });
++      expect(worker.terminate).toHaveBeenCalledOnce();
++    });
++
++    it('ignores stale execution-phase message with unknown id', async () => {
++      const { client, worker } = createClient();
++      await initializeClient(client, worker);
++
++      const phases: string[] = [];
++      client.executePython('x = 1', {
++        onPhaseChange: (phase) => phases.push(phase),
++      });
++
++      expect(() => {
++        worker.respond({ type: 'execution-phase', id: 'unknown-id', phase: 'loading-packages' });
++      }).not.toThrow();
++
++      expect(phases).toEqual([]);
++    });
++
++    it('works normally when onPhaseChange is omitted', async () => {
++      const { client, worker } = createClient();
++      await initializeClient(client, worker);
++
++      const execution = client.executePython('import numpy as np');
++      await flushMicrotasks();
++      const req = getMessage(worker, 1);
++
++      expect(() => {
++        worker.respond({ type: 'execution-phase', id: req.id, phase: 'loading-packages' });
++        worker.respond({ type: 'execution-started', id: req.id });
++        worker.respond({ type: 'result', id: req.id, result: SUCCESS_RESULT });
++      }).not.toThrow();
++
++      await expect(execution).resolves.toEqual(SUCCESS_RESULT);
++    });
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+index 640c17a0010ccdee3a3c3647fdbdcd39d9d4bf3c..bccac6baa7415f52e30081ab4d8c93bd52d773a7 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+@@ -5,11 +5,17 @@ import {
+   createPythonCancelledError,
+   createPythonTimeoutError,
+   PYTHON_EXECUTION_TIMEOUT_MS,
++  type PythonExecutionPhase,
+   type PythonExecutionResult,
+   type PythonWorkerRequest,
+   type PythonWorkerResponse,
+ } from './python-runtime-types';
+ 
++export type ExecutePythonClientOptions = {
++  timeoutMs?: number;
++  onPhaseChange?: (phase: PythonExecutionPhase) => void;
++};
++
+ type WorkerEventMap = {
+   error: ErrorEvent;
+   message: MessageEvent<PythonWorkerResponse>;
+@@ -33,6 +39,7 @@ type PendingRequest = {
+   type: 'initialize' | 'execute';
+   id: string;
+   timeoutMs?: number;
++  onPhaseChange?: (phase: PythonExecutionPhase) => void;
+   resolve: (response: PythonWorkerResponse) => void;
+   reject: (error: Error) => void;
+ };
+@@ -88,10 +95,10 @@ export class PythonWorkerClient {
+ 
+   async executePython(
+     code: string,
+-    options?: { timeoutMs?: number },
++    options?: ExecutePythonClientOptions,
+   ): Promise<PythonExecutionResult> {
+     await this.loadPythonRuntime();
+-    const response = await this.sendExecutionRequest(code, options?.timeoutMs);
++    const response = await this.sendExecutionRequest(code, options);
+ 
+     if (response.type === 'result') {
+       return response.result;
+@@ -139,7 +146,7 @@ export class PythonWorkerClient {
+ 
+   private sendExecutionRequest(
+     code: string,
+-    timeoutMs = this.defaultTimeoutMs,
++    options?: ExecutePythonClientOptions,
+   ): Promise<PythonWorkerResponse> {
+     const worker = this.getWorker();
+     const id = `python-${this.nextRequestId++}`;
+@@ -148,7 +155,8 @@ export class PythonWorkerClient {
+       const pending: PendingRequest = {
+         type: 'execute',
+         id,
+-        timeoutMs,
++        timeoutMs: options?.timeoutMs ?? this.defaultTimeoutMs,
++        onPhaseChange: options?.onPhaseChange,
+         resolve,
+         reject,
+       };
+@@ -255,9 +263,17 @@ export class PythonWorkerClient {
+       return;
+     }
+ 
++    if (response.type === 'execution-phase') {
++      if (request.type === 'execute') {
++        request.onPhaseChange?.(response.phase);
++      }
++      return;
++    }
++
+     if (response.type === 'execution-started') {
+       if (request.type === 'execute') {
+         this.startExecutionTimeout(response.id, request.timeoutMs ?? this.defaultTimeoutMs);
++        request.onPhaseChange?.('executing');
+       }
+       return;
+     }
+@@ -313,7 +329,7 @@ export function loadPythonRuntime(): Promise<void> {
+ 
+ export function executePython(
+   code: string,
+-  options?: { timeoutMs?: number },
++  options?: ExecutePythonClientOptions,
+ ): Promise<PythonExecutionResult> {
+   return pythonWorkerClient.executePython(code, options);
+ }
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker.ts b/apps/chat-bot/src/services/python-runtime/python-worker.ts
+index cfcc81af282d3473e1f2c9c76272407865571b8d..9be8262a81fb17972df2c2170209a7bb87c6646e 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker.ts
+@@ -48,6 +48,9 @@ workerScope.addEventListener('message', (event) => {
+     try {
+       const runtime = await loadPythonRuntime();
+       const result = await executePython(runtime, request.code, {
++        onPhaseChange: (phase) => {
++          workerScope.postMessage({ type: 'execution-phase', id: request.id, phase });
++        },
+         onExecutionStarted: () => {
+           workerScope.postMessage({ type: 'execution-started', id: request.id });
+         },

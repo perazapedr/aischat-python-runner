@@ -1,0 +1,1247 @@
+From bd3178a977ebdcc7d45b643cd0feaa7cf76d5d8f Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Wed, 23 Sep 2026 16:14:42 +0200
+Subject: fix(seed): route mock models directly and preserve provider ownership
+
+
+diff --git a/.github/workflows/e2e.yml b/.github/workflows/e2e.yml
+index b06053ed05a51b123d16964c080816c4beec541b..59134241fb491afba237d84022f2b01eb09f7355 100644
+--- a/.github/workflows/e2e.yml
++++ b/.github/workflows/e2e.yml
+@@ -126,7 +126,7 @@ jobs:
+           LLM_GPT5MINI_API_KEY: ${{ secrets.LLM_GPT5MINI_API_KEY }}
+           LLM_GPT5MINI_BASE_URL: ${{ secrets.LLM_GPT5MINI_BASE_URL }}
+           LLM_MOCK_API_KEY: mock-api-key
+-          LLM_MOCK_BASE_URL: http://mock-llm:6556
++          LLM_MOCK_BASE_URL: http://localhost:6556/v1
+ 
+       - name: Run migrations and seed database (if applicable)
+         run: pnpm --filter @ais-chat/shared db:migrate && pnpm --filter @ais-chat/shared db:seed
+diff --git a/apps/chat-bot/e2e/README.md b/apps/chat-bot/e2e/README.md
+index 3602fed2868d839e6cbc750a8290297a009daf63..00df89558da5667abc3fa9a4d7b0a351df35c0c2 100644
+--- a/apps/chat-bot/e2e/README.md
++++ b/apps/chat-bot/e2e/README.md
+@@ -9,11 +9,12 @@ Most e2e tests use a local mock Azure/OpenAI Responses-compatible server (`servi
+ as the default text model instead of calling real LLMs. The mock server streams deterministic SSE
+ responses and can be controlled with `MOCK_LLM_COMMANDS` to trigger tool calls.
+ 
+-Seeded e2e models are routed through Bifrost, including the mock models. Make sure Bifrost is
+-running and `BIFROST_ADMIN_URL`, `BIFROST_ADMIN_USERNAME`, and `BIFROST_ADMIN_PASSWORD` are
+-configured when seeding so the mock provider key is synced.
+-For local Docker Compose runs, leave `LLM_MOCK_BASE_URL` unset or set it to `http://mock-llm:6556`;
+-the URL must be reachable from the Bifrost container, not from the host.
++Seeded real-provider models are routed through Bifrost. Mock models use their OpenAI-compatible
++endpoint directly so their custom base URL cannot override Bifrost's provider-wide OpenAI endpoint.
++Make sure Bifrost is running and `BIFROST_ADMIN_URL`, `BIFROST_ADMIN_USERNAME`, and
++`BIFROST_ADMIN_PASSWORD` are configured when seeding the real-provider models.
++For local Docker Compose runs, leave `LLM_MOCK_BASE_URL` unset or set it to `http://localhost:6556/v1`;
++the URL must be reachable from the host process running AIS.chat.
+ 
+ ### Starting the mock LLM locally
+ 
+diff --git a/packages/api-database/src/bifrost-provider-sync/client.test.ts b/packages/api-database/src/bifrost-provider-sync/client.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c982e9d2a95342de783b0067a92b72d23ca8d94a
+--- /dev/null
++++ b/packages/api-database/src/bifrost-provider-sync/client.test.ts
+@@ -0,0 +1,260 @@
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import type { BifrostKey } from './types';
++import {
++  getBifrostProviderKeyUpdate,
++  getBifrostProviderKeysToReconcile,
++  getBifrostProviderKeysToDelete,
++  getUpdateProviderPayload,
++  reconcileBifrostProviderKeyModelAliases,
++  shouldClearBifrostNetworkConfig,
++  syncBifrostProvider,
++} from './client';
++import { getBifrostModelAlias } from '../llm-model';
++
++afterEach(() => {
++  vi.unstubAllGlobals();
++});
++
++function key(name: string, id: string): BifrostKey & { id: string } {
++  return { id, name, value: 'redacted', models: ['gpt-5-mini'], weight: 1 };
++}
++
++describe('getUpdateProviderPayload', () => {
++  it('clears a proven stale seed-owned mock URL when the desired provider uses its default', () => {
++    expect(
++      getUpdateProviderPayload(
++        { provider: 'openai', keys: [] },
++        {
++          name: 'openai',
++          network_config: {
++            base_url: 'http://mock-llm:6556',
++            allow_private_network: true,
++          },
++        },
++        { clearNetworkConfig: true },
++      ),
++    ).toEqual({ network_config: null });
++  });
++
++  it('applies an intentionally configured custom endpoint', () => {
++    const desiredNetworkConfig = { base_url: 'https://gateway.example.test/v1' };
++    expect(
++      getUpdateProviderPayload(
++        { provider: 'openai', keys: [], network_config: desiredNetworkConfig },
++        { name: 'openai', network_config: { base_url: 'http://mock-llm:6556' } },
++        { clearNetworkConfig: true },
++      ),
++    ).toEqual({ network_config: desiredNetworkConfig });
++  });
++
++  it('preserves an administrator endpoint when it is not proven seed-owned', () => {
++    const adminNetworkConfig = { base_url: 'https://admin-gateway.example.test/v1' };
++    expect(
++      getUpdateProviderPayload(
++        { provider: 'openai', keys: [] },
++        { name: 'openai', network_config: adminNetworkConfig },
++      ),
++    ).toEqual({ network_config: adminNetworkConfig });
++  });
++});
++
++describe('seed-owned Bifrost cleanup', () => {
++  const legacyMockKey = key('openai-a5de1f9d', 'legacy-mock');
++  const adminKey = { ...key('openai-deadbeef', 'admin-custom'), weight: 5 };
++  const realSeedKey = key('openai-c21a18ff', 'real-seed');
++  const cleanup = {
++    deletableKeyNames: [legacyMockKey.name, realSeedKey.name],
++    networkConfigOwnerKeyNames: [legacyMockKey.name],
++    clearableNetworkBaseUrls: ['http://mock-llm:6556'],
++  };
++
++  it('removes obsolete seed-owned mock state but preserves administrator-created keys', () => {
++    expect(
++      getBifrostProviderKeysToDelete(
++        [legacyMockKey, adminKey, realSeedKey],
++        [realSeedKey],
++        cleanup,
++      ),
++    ).toEqual([legacyMockKey]);
++    expect(adminKey).toEqual({
++      id: 'admin-custom',
++      name: 'openai-deadbeef',
++      value: 'redacted',
++      models: ['gpt-5-mini'],
++      weight: 5,
++    });
++  });
++
++  it('clears a legacy mock URL only when the matching seed-owned key exists', () => {
++    const providerConfig = { provider: 'openai' as const, keys: [realSeedKey] };
++    const existingProvider = {
++      name: 'openai' as const,
++      network_config: { base_url: 'http://mock-llm:6556', allow_private_network: true },
++    };
++
++    expect(
++      shouldClearBifrostNetworkConfig(
++        providerConfig,
++        existingProvider,
++        [legacyMockKey, adminKey],
++        cleanup,
++      ),
++    ).toBe(true);
++    expect(
++      shouldClearBifrostNetworkConfig(providerConfig, existingProvider, [adminKey], cleanup),
++    ).toBe(false);
++    expect(
++      shouldClearBifrostNetworkConfig(
++        providerConfig,
++        existingProvider,
++        [realSeedKey, adminKey],
++        cleanup,
++      ),
++    ).toBe(false);
++  });
++});
++
++describe('AIS.chat model alias reconciliation', () => {
++  const modelAliasA = getBifrostModelAlias('00000000-0000-0000-0000-00000000000a');
++  const modelAliasB = getBifrostModelAlias('00000000-0000-0000-0000-00000000000b');
++  const cleanup = {
++    deletableKeyNames: ['openai-seedowned'],
++    networkConfigOwnerKeyNames: [],
++    clearableNetworkBaseUrls: [],
++  };
++
++  it('removes the only stale AIS.chat alias without changing the administrator-owned key', () => {
++    const adminKey = {
++      ...key('admin-openai', 'admin-key-id'),
++      value: { value: 'redacted-credential', from_env: false },
++      models: [modelAliasA],
++      aliases: { [modelAliasA]: 'gpt-5-mini' },
++      weight: 7,
++      enabled: false,
++      description: 'administrator description',
++    };
++
++    const reconciledKeys = getBifrostProviderKeysToReconcile([adminKey], [], cleanup);
++
++    expect(reconciledKeys).toEqual([
++      {
++        ...adminKey,
++        models: [],
++        aliases: undefined,
++      },
++    ]);
++    expect(reconciledKeys[0]).toMatchObject({
++      id: adminKey.id,
++      name: adminKey.name,
++      value: adminKey.value,
++      weight: adminKey.weight,
++      enabled: adminKey.enabled,
++      description: adminKey.description,
++    });
++    expect(getBifrostProviderKeysToDelete([adminKey], [], cleanup)).toEqual([]);
++  });
++
++  it('updates rather than deletes an administrator key with a removed mapping', async () => {
++    const adminKey = {
++      ...key('admin-openai', 'admin-key-id'),
++      value: { value: 'redacted-credential', from_env: false },
++      models: [modelAliasA],
++      aliases: { [modelAliasA]: 'gpt-5-mini' },
++      weight: 7,
++      enabled: false,
++    };
++    const fetchMock = vi
++      .fn<typeof fetch>()
++      .mockResolvedValueOnce(Response.json({ name: 'openai' }))
++      .mockResolvedValueOnce(Response.json({ keys: [adminKey] }))
++      .mockResolvedValueOnce(Response.json({}))
++      .mockResolvedValueOnce(Response.json({}));
++    vi.stubGlobal('fetch', fetchMock);
++
++    await syncBifrostProvider({
++      bifrostAdminUrl: 'http://localhost:8089',
++      providerConfig: { provider: 'openai', keys: [] },
++      cleanup,
++    });
++
++    expect(fetchMock).toHaveBeenCalledTimes(4);
++    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
++    const [updateUrl, updateInit] = fetchMock.mock.calls[3]!;
++    expect(updateUrl).toBeInstanceOf(URL);
++    expect((updateUrl as URL).href).toBe(
++      'http://localhost:8089/api/providers/openai/keys/admin-key-id',
++    );
++    expect(updateInit?.method).toBe('PUT');
++    expect(JSON.parse(updateInit?.body as string)).toEqual(
++      JSON.parse(JSON.stringify({ ...adminKey, models: [], aliases: undefined })),
++    );
++  });
++
++  it('removes one obsolete AIS.chat alias while retaining another current model mapping', () => {
++    const adminKey = {
++      ...key('admin-openai', 'admin-key-id'),
++      models: [modelAliasA, modelAliasB],
++      aliases: {
++        [modelAliasA]: 'gpt-5-mini',
++        [modelAliasB]: 'gpt-4.1-mini',
++      },
++      weight: 7,
++      enabled: true,
++    };
++    const desiredKey = {
++      ...adminKey,
++      value: 'different-database-credential',
++      models: [modelAliasB],
++      aliases: { [modelAliasB]: 'gpt-4.1-mini' },
++      weight: 1,
++      enabled: false,
++    };
++
++    const update = getBifrostProviderKeyUpdate(adminKey, desiredKey, cleanup);
++
++    expect(update).toEqual({
++      ...adminKey,
++      models: [modelAliasB],
++      aliases: { [modelAliasB]: 'gpt-4.1-mini' },
++    });
++    expect(update.value).toBe(adminKey.value);
++    expect(update.weight).toBe(adminKey.weight);
++    expect(update.enabled).toBe(adminKey.enabled);
++  });
++
++  it('preserves foreign models, aliases, and key configuration exactly', () => {
++    const foreignAliasConfig = {
++      model_id: 'external-deployment',
++      model_name: 'External model',
++    };
++    const adminKey = {
++      ...key('admin-openai', 'admin-key-id'),
++      models: ['foreign-model', modelAliasA],
++      aliases: {
++        'foreign-model': foreignAliasConfig,
++        [modelAliasA]: 'gpt-5-mini',
++      },
++      weight: 9,
++      enabled: true,
++      use_for_batch_api: true,
++    };
++
++    const reconciled = reconcileBifrostProviderKeyModelAliases(adminKey);
++
++    expect(reconciled).toEqual({
++      ...adminKey,
++      models: ['foreign-model'],
++      aliases: { 'foreign-model': foreignAliasConfig },
++    });
++  });
++
++  it('does not update an administrator key that has no stale AIS.chat aliases', () => {
++    const adminKey = {
++      ...key('admin-openai', 'admin-key-id'),
++      models: ['foreign-model'],
++      aliases: { 'foreign-model': 'external-deployment' },
++    };
++
++    expect(getBifrostProviderKeysToReconcile([adminKey], [], cleanup)).toEqual([]);
++  });
++});
+diff --git a/packages/api-database/src/bifrost-provider-sync/client.ts b/packages/api-database/src/bifrost-provider-sync/client.ts
+index 9b2278ed45c08fd804397db6ff08046c41e36a40..84e7931143a0c2f9df18529186e04334edad40bb 100644
+--- a/packages/api-database/src/bifrost-provider-sync/client.ts
++++ b/packages/api-database/src/bifrost-provider-sync/client.ts
+@@ -6,6 +6,13 @@ import {
+   BifrostProviderSyncLogger,
+ } from './types';
+ import { assertBifrostResponse, bifrostFetch } from './http';
++import { isBifrostModelAlias } from '../llm-model';
++
++export type BifrostProviderCleanup = {
++  deletableKeyNames: readonly string[];
++  networkConfigOwnerKeyNames: readonly string[];
++  clearableNetworkBaseUrls: readonly string[];
++};
+ 
+ /**
+  * Applies one provider config and all of its keys to Bifrost.
+@@ -18,26 +25,22 @@ export async function syncBifrostProvider({
+   bifrostAdminUsername,
+   bifrostAdminPassword,
+   providerConfig,
++  cleanup,
+   logger,
+ }: {
+   bifrostAdminUrl: string;
+   bifrostAdminUsername?: string;
+   bifrostAdminPassword?: string;
+   providerConfig: BifrostProviderConfig;
++  cleanup?: BifrostProviderCleanup;
+   logger?: BifrostProviderSyncLogger;
+ }): Promise<void> {
+-  await ensureBifrostProvider({
++  const existingKeysBeforeSync = await ensureBifrostProvider({
+     bifrostAdminUrl,
+     bifrostAdminUsername,
+     bifrostAdminPassword,
+     providerConfig,
+-    logger,
+-  });
+-  const existingKeysBeforeSync = await listBifrostProviderKeys({
+-    bifrostAdminUrl,
+-    bifrostAdminUsername,
+-    bifrostAdminPassword,
+-    provider: providerConfig.provider,
++    cleanup,
+     logger,
+   });
+   await Promise.all(
+@@ -49,15 +52,27 @@ export async function syncBifrostProvider({
+         provider: providerConfig.provider,
+         key,
+         existingKeys: existingKeysBeforeSync,
++        cleanup,
+         logger,
+       }),
+     ),
+   );
+-  const desiredKeyNames = new Set(providerConfig.keys.map(({ name }) => name.toLowerCase()));
+   await Promise.all(
+-    existingKeysBeforeSync
+-      .filter(({ name, id }) => id && !desiredKeyNames.has(name.toLowerCase()))
+-      .map((key) =>
++    getBifrostProviderKeysToReconcile(existingKeysBeforeSync, providerConfig.keys, cleanup).map(
++      (key) =>
++        updateBifrostProviderKey({
++          bifrostAdminUrl,
++          bifrostAdminUsername,
++          bifrostAdminPassword,
++          provider: providerConfig.provider,
++          key,
++          logger,
++        }),
++    ),
++  );
++  await Promise.all(
++    getBifrostProviderKeysToDelete(existingKeysBeforeSync, providerConfig.keys, cleanup).map(
++      (key) =>
+         deleteBifrostProviderKey({
+           bifrostAdminUrl,
+           bifrostAdminUsername,
+@@ -66,10 +81,111 @@ export async function syncBifrostProvider({
+           keyId: key.id!,
+           logger,
+         }),
+-      ),
++    ),
++  );
++}
++
++export function reconcileBifrostProviderKeyModelAliases(
++  existingKey: BifrostKey,
++  desiredKey?: BifrostKey,
++): BifrostKey {
++  const models = [
++    ...existingKey.models.filter((model) => !isBifrostModelAlias(model)),
++    ...(desiredKey?.models.filter(isBifrostModelAlias) ?? []),
++  ];
++  const aliases = Object.fromEntries([
++    ...Object.entries(existingKey.aliases ?? {}).filter(
++      ([modelAlias]) => !isBifrostModelAlias(modelAlias),
++    ),
++    ...Object.entries(desiredKey?.aliases ?? {}).filter(([modelAlias]) =>
++      isBifrostModelAlias(modelAlias),
++    ),
++  ]);
++
++  return {
++    ...existingKey,
++    models: [...new Set(models)],
++    ...(Object.keys(aliases).length > 0 ? { aliases } : { aliases: undefined }),
++  };
++}
++
++export function getBifrostProviderKeysToReconcile(
++  existingKeys: BifrostKey[],
++  desiredKeys: BifrostKey[],
++  cleanup?: BifrostProviderCleanup,
++): Array<BifrostKey & { id: string }> {
++  if (!cleanup) return [];
++
++  const desiredKeyNames = new Set(desiredKeys.map(({ name }) => name.toLowerCase()));
++  const deletableKeyNames = new Set(cleanup.deletableKeyNames.map((name) => name.toLowerCase()));
++
++  return existingKeys.flatMap((existingKey) => {
++    const normalizedName = existingKey.name.toLowerCase();
++    if (
++      !existingKey.id ||
++      desiredKeyNames.has(normalizedName) ||
++      deletableKeyNames.has(normalizedName)
++    ) {
++      return [];
++    }
++
++    const reconciledKey = reconcileBifrostProviderKeyModelAliases(existingKey);
++    return hasSameModelAliases(existingKey, reconciledKey)
++      ? []
++      : [{ ...reconciledKey, id: existingKey.id }];
++  });
++}
++
++export function getBifrostProviderKeyUpdate(
++  existingKey: BifrostKey & { id: string },
++  desiredKey: BifrostKey,
++  cleanup?: BifrostProviderCleanup,
++): BifrostKey & { id: string } {
++  const reconciledKey = reconcileBifrostProviderKeyModelAliases(existingKey, desiredKey);
++  const isSeedOwned = cleanup?.deletableKeyNames.some(
++    (name) => name.toLowerCase() === existingKey.name.toLowerCase(),
++  );
++
++  if (cleanup && !isSeedOwned) {
++    return { ...reconciledKey, id: existingKey.id };
++  }
++
++  return {
++    ...existingKey,
++    ...desiredKey,
++    models: reconciledKey.models,
++    aliases: reconciledKey.aliases,
++    id: existingKey.id,
++  };
++}
++
++function hasSameModelAliases(left: BifrostKey, right: BifrostKey): boolean {
++  return (
++    JSON.stringify(left.models) === JSON.stringify(right.models) &&
++    JSON.stringify(left.aliases) === JSON.stringify(right.aliases)
+   );
+ }
+ 
++export function getBifrostProviderKeysToDelete(
++  existingKeys: BifrostKey[],
++  desiredKeys: BifrostKey[],
++  cleanup?: BifrostProviderCleanup,
++): BifrostKey[] {
++  const desiredKeyNames = new Set(desiredKeys.map(({ name }) => name.toLowerCase()));
++  const deletableKeyNames = cleanup
++    ? new Set(cleanup.deletableKeyNames.map((name) => name.toLowerCase()))
++    : undefined;
++
++  return existingKeys.filter(({ name, id }) => {
++    const normalizedName = name.toLowerCase();
++    return (
++      id !== undefined &&
++      !desiredKeyNames.has(normalizedName) &&
++      (deletableKeyNames === undefined || deletableKeyNames.has(normalizedName))
++    );
++  });
++}
++
+ async function deleteBifrostProviderKey({
+   bifrostAdminUrl,
+   bifrostAdminUsername,
+@@ -102,14 +218,16 @@ async function ensureBifrostProvider({
+   bifrostAdminUsername,
+   bifrostAdminPassword,
+   providerConfig,
++  cleanup,
+   logger,
+ }: {
+   bifrostAdminUrl: string;
+   bifrostAdminUsername?: string;
+   bifrostAdminPassword?: string;
+   providerConfig: BifrostProviderConfig;
++  cleanup?: BifrostProviderCleanup;
+   logger?: BifrostProviderSyncLogger;
+-}): Promise<void> {
++}): Promise<BifrostKey[]> {
+   const providerResponse = await bifrostFetch({
+     bifrostAdminUrl,
+     bifrostAdminUsername,
+@@ -134,7 +252,7 @@ async function ensureBifrostProvider({
+       }),
+       logger,
+     );
+-    return;
++    return [];
+   }
+ 
+   const existingProviderResponse = await assertBifrostResponse(
+@@ -142,6 +260,13 @@ async function ensureBifrostProvider({
+     logger,
+   );
+   const existingProvider = (await existingProviderResponse.json()) as BifrostProviderResponse;
++  const existingKeys = await listBifrostProviderKeys({
++    bifrostAdminUrl,
++    bifrostAdminUsername,
++    bifrostAdminPassword,
++    provider: providerConfig.provider,
++    logger,
++  });
+ 
+   await assertBifrostResponse(
+     bifrostFetch({
+@@ -151,11 +276,54 @@ async function ensureBifrostProvider({
+       path: `/api/providers/${providerConfig.provider}`,
+       init: {
+         method: 'PUT',
+-        body: JSON.stringify(getUpdateProviderPayload(providerConfig, existingProvider)),
++        body: JSON.stringify(
++          getUpdateProviderPayload(providerConfig, existingProvider, {
++            clearNetworkConfig: shouldClearBifrostNetworkConfig(
++              providerConfig,
++              existingProvider,
++              existingKeys,
++              cleanup,
++            ),
++          }),
++        ),
+       },
+     }),
+     logger,
+   );
++  return existingKeys;
++}
++
++export function shouldClearBifrostNetworkConfig(
++  providerConfig: BifrostProviderConfig,
++  existingProvider: BifrostProviderResponse,
++  existingKeys: BifrostKey[],
++  cleanup?: BifrostProviderCleanup,
++): boolean {
++  if (providerConfig.network_config !== undefined || cleanup === undefined) return false;
++
++  const existingBaseUrl = existingProvider.network_config?.base_url;
++  if (
++    existingBaseUrl === undefined ||
++    !cleanup.clearableNetworkBaseUrls.some(
++      (candidate) => normalizeBaseUrl(candidate) === normalizeBaseUrl(existingBaseUrl),
++    )
++  ) {
++    return false;
++  }
++
++  const networkConfigOwnerKeyNames = new Set(
++    cleanup.networkConfigOwnerKeyNames.map((name) => name.toLowerCase()),
++  );
++  return existingKeys.some(({ name }) => networkConfigOwnerKeyNames.has(name.toLowerCase()));
++}
++
++function normalizeBaseUrl(value: string): string {
++  try {
++    const url = new URL(value);
++    return `${url.origin}${url.pathname.replace(/\/$/, '')}`;
++  } catch {
++    return value.replace(/\/$/, '');
++  }
+ }
+ 
+ async function syncBifrostProviderKey({
+@@ -165,6 +333,7 @@ async function syncBifrostProviderKey({
+   provider,
+   key,
+   existingKeys,
++  cleanup,
+   logger,
+ }: {
+   bifrostAdminUrl: string;
+@@ -173,6 +342,7 @@ async function syncBifrostProviderKey({
+   provider: BifrostProvider;
+   key: BifrostKey;
+   existingKeys: BifrostKey[];
++  cleanup?: BifrostProviderCleanup;
+   logger?: BifrostProviderSyncLogger;
+ }): Promise<void> {
+   const existingKey = existingKeys.find(
+@@ -180,19 +350,19 @@ async function syncBifrostProviderKey({
+   );
+ 
+   if (existingKey?.id) {
+-    await assertBifrostResponse(
+-      bifrostFetch({
+-        bifrostAdminUrl,
+-        bifrostAdminUsername,
+-        bifrostAdminPassword,
+-        path: `/api/providers/${provider}/keys/${existingKey.id}`,
+-        init: {
+-          method: 'PUT',
+-          body: JSON.stringify({ ...existingKey, ...key, id: existingKey.id }),
+-        },
+-      }),
+-      logger,
++    const updatedKey = getBifrostProviderKeyUpdate(
++      { ...existingKey, id: existingKey.id },
++      key,
++      cleanup,
+     );
++    await updateBifrostProviderKey({
++      bifrostAdminUrl,
++      bifrostAdminUsername,
++      bifrostAdminPassword,
++      provider,
++      key: updatedKey,
++      logger,
++    });
+     return;
+   }
+ 
+@@ -211,6 +381,36 @@ async function syncBifrostProviderKey({
+   );
+ }
+ 
++async function updateBifrostProviderKey({
++  bifrostAdminUrl,
++  bifrostAdminUsername,
++  bifrostAdminPassword,
++  provider,
++  key,
++  logger,
++}: {
++  bifrostAdminUrl: string;
++  bifrostAdminUsername?: string;
++  bifrostAdminPassword?: string;
++  provider: BifrostProvider;
++  key: BifrostKey & { id: string };
++  logger?: BifrostProviderSyncLogger;
++}): Promise<void> {
++  await assertBifrostResponse(
++    bifrostFetch({
++      bifrostAdminUrl,
++      bifrostAdminUsername,
++      bifrostAdminPassword,
++      path: `/api/providers/${provider}/keys/${key.id}`,
++      init: {
++        method: 'PUT',
++        body: JSON.stringify(key),
++      },
++    }),
++    logger,
++  );
++}
++
+ async function listBifrostProviderKeys({
+   bifrostAdminUrl,
+   bifrostAdminUsername,
+@@ -248,14 +448,15 @@ function getAddProviderPayload(providerConfig: BifrostProviderConfig) {
+   };
+ }
+ 
+-function getUpdateProviderPayload(
++export function getUpdateProviderPayload(
+   providerConfig: BifrostProviderConfig,
+   existingProvider: BifrostProviderResponse,
++  { clearNetworkConfig = false }: { clearNetworkConfig?: boolean } = {},
+ ) {
++  const networkConfig =
++    providerConfig.network_config ?? (clearNetworkConfig ? null : existingProvider.network_config);
+   return {
+-    ...(providerConfig.network_config || existingProvider.network_config
+-      ? { network_config: providerConfig.network_config ?? existingProvider.network_config }
+-      : {}),
++    ...(networkConfig !== undefined ? { network_config: networkConfig } : {}),
+     ...(existingProvider.concurrency_and_buffer_size
+       ? { concurrency_and_buffer_size: existingProvider.concurrency_and_buffer_size }
+       : {}),
+diff --git a/packages/api-database/src/bifrost-provider-sync/index.ts b/packages/api-database/src/bifrost-provider-sync/index.ts
+index 73989af9f8a388b3a18f38b48f1d00ffdcc56003..c00cd6e28e3033fd0505fe13213880eff1e48f23 100644
+--- a/packages/api-database/src/bifrost-provider-sync/index.ts
++++ b/packages/api-database/src/bifrost-provider-sync/index.ts
+@@ -1,6 +1,6 @@
+ import { dbGetAllProviderKeysWithModels, type LlmProviderKeyWithModels } from '../functions';
+ import { BifrostProviderSyncError } from './error';
+-import { syncBifrostProvider } from './client';
++import { syncBifrostProvider, type BifrostProviderCleanup } from './client';
+ import { buildBifrostProviderConfigs } from './provider-config-builder';
+ import { ensureBifrostVirtualKeyProviderAccess } from './virtual-key-sync';
+ import {
+@@ -9,6 +9,14 @@ import {
+   type BifrostProviderSyncOptions,
+ } from './types';
+ 
++export type BifrostProviderCleanupPolicy = Partial<
++  Record<(typeof BIFROST_PROVIDERS)[number], BifrostProviderCleanup>
++>;
++
++type BifrostProviderReconciliationOptions = BifrostProviderSyncOptions & {
++  cleanupPolicy?: BifrostProviderCleanupPolicy;
++};
++
+ /**
+  * Mirrors API DB model/provider configuration into Bifrost.
+  *
+@@ -17,7 +25,7 @@ import {
+  */
+ export async function syncBifrostProviders(
+   providerKeys: LlmProviderKeyWithModels[],
+-  options: BifrostProviderSyncOptions,
++  options: BifrostProviderReconciliationOptions,
+ ): Promise<void> {
+   const { bifrostAdminUrl, bifrostAdminUsername, bifrostAdminPassword, logger } = options;
+   if (!bifrostAdminUrl) {
+@@ -36,6 +44,7 @@ export async function syncBifrostProviders(
+         bifrostAdminUsername,
+         bifrostAdminPassword,
+         providerConfig,
++        cleanup: options.cleanupPolicy?.[providerConfig.provider],
+         logger,
+       });
+     } catch (error) {
+@@ -65,7 +74,7 @@ export async function syncBifrostProviders(
+ 
+ async function deleteEmptyManagedProviders(
+   providerConfigs: BifrostProviderConfig[],
+-  options: BifrostProviderSyncOptions,
++  options: BifrostProviderReconciliationOptions,
+ ): Promise<void> {
+   const configuredProviders = new Set(providerConfigs.map(({ provider }) => provider));
+   const emptyProviderConfigs = BIFROST_PROVIDERS.filter(
+@@ -77,6 +86,7 @@ async function deleteEmptyManagedProviders(
+       bifrostAdminUsername: options.bifrostAdminUsername,
+       bifrostAdminPassword: options.bifrostAdminPassword,
+       providerConfig,
++      cleanup: options.cleanupPolicy?.[providerConfig.provider],
+       logger: options.logger,
+     });
+   }
+@@ -105,7 +115,9 @@ export async function syncBifrostProvidersForOrganization(
+   });
+ }
+ 
+-export async function syncAllBifrostProviders(options: BifrostProviderSyncOptions): Promise<void> {
++export async function syncAllBifrostProviders(
++  options: BifrostProviderReconciliationOptions,
++): Promise<void> {
+   await syncBifrostProviders(await dbGetAllProviderKeysWithModels(), options);
+ }
+ 
+diff --git a/packages/api-database/src/bifrost-provider-sync/provider-config-builder/index.ts b/packages/api-database/src/bifrost-provider-sync/provider-config-builder/index.ts
+index 5cd8522a9994a268a0e4dd11e0faa9b966d79a2d..dd425ad88b94c7ad015058dea46f9997a6c92b83 100644
+--- a/packages/api-database/src/bifrost-provider-sync/provider-config-builder/index.ts
++++ b/packages/api-database/src/bifrost-provider-sync/provider-config-builder/index.ts
+@@ -12,8 +12,10 @@ export function buildBifrostProviderConfigs(
+   logger?: BifrostProviderSyncLogger,
+ ): BifrostProviderConfig[] {
+   const configs = providerKeys.flatMap((providerKey) => {
+-    if (!providerKey.isEnabled || providerKey.models.every(({ model }) => model.isDeleted))
+-      return [];
++    const bifrostModels = providerKey.models.filter(
++      ({ model }) => !model.isDeleted && model.useBifrost !== false,
++    );
++    if (!providerKey.isEnabled || bifrostModels.length === 0) return [];
+     const provider = getBifrostProvider(providerKey.provider);
+     if (!provider) {
+       logger?.warning?.('Skipping unsupported provider for Bifrost sync', {
+@@ -23,7 +25,7 @@ export function buildBifrostProviderConfigs(
+       return [];
+     }
+ 
+-    const config = buildProviderConfig(provider, providerKey);
++    const config = buildProviderConfig(provider, { ...providerKey, models: bifrostModels });
+     return config ? [config] : [];
+   });
+ 
+diff --git a/packages/api-database/src/bifrost-provider-sync/types.ts b/packages/api-database/src/bifrost-provider-sync/types.ts
+index 92549dab3eef8453b7593b20ff74fe52a1650c0c..bcd3dd02628044803ce74a97d0a1905ba02669fe 100644
+--- a/packages/api-database/src/bifrost-provider-sync/types.ts
++++ b/packages/api-database/src/bifrost-provider-sync/types.ts
+@@ -10,13 +10,15 @@ export type BifrostSecret =
+       from_env?: boolean;
+     };
+ 
++export type BifrostAlias = string | ({ model_id: string } & Record<string, unknown>);
++
+ export type BifrostKey = {
+   id?: string;
+   name: string;
+   value: BifrostSecret;
+   models: string[];
+   weight: number;
+-  aliases?: Record<string, string>;
++  aliases?: Record<string, BifrostAlias>;
+   azure_key_config?: {
+     endpoint: BifrostSecret;
+   };
+diff --git a/packages/api-database/src/seed-bifrost.test.ts b/packages/api-database/src/seed-bifrost.test.ts
+index 69fc432f79e355c4dcaaa7a8d4c537db5bc5415e..2ae3798c4fad7c18558220c41ef4b8f2047b8c25 100644
+--- a/packages/api-database/src/seed-bifrost.test.ts
++++ b/packages/api-database/src/seed-bifrost.test.ts
+@@ -1,8 +1,10 @@
+-import { describe, expect, it, vi } from 'vitest';
++import { afterEach, describe, expect, it, vi } from 'vitest';
+ import {
+   computeSeedProviderKeyName,
+   createGpt5MiniModel,
+   getKnownSeedProviderKeyNamesForModel,
++  getSeedBifrostCleanupPolicy,
++  getSeedModelRuntimeRouting,
+   GPT5MINI_MODEL_ID,
+   isSeedOwnedProviderKey,
+   isSeedProviderKeyName,
+@@ -15,6 +17,10 @@ vi.mock('./db', () => ({
+   db: {},
+ }));
+ 
++afterEach(() => {
++  vi.unstubAllEnvs();
++});
++
+ describe('parseGpt5MiniProvider', () => {
+   it('defaults to azure when undefined or empty string', () => {
+     expect(parseGpt5MiniProvider(undefined)).toBe('azure');
+@@ -108,6 +114,59 @@ describe('createGpt5MiniModel', () => {
+   });
+ });
+ 
++describe('direct seed model routing', () => {
++  it('keeps direct OpenAI-compatible mock models off Bifrost', () => {
++    const model = {
++      id: '00000000-0000-0000-0000-000000000001',
++      organizationId: '00000000-0000-0000-0000-000000000000',
++      provider: 'openai',
++      name: 'mock-echo-1',
++      displayName: 'Mock LLM',
++      description: '',
++      setting: {
++        provider: 'openai' as const,
++        apiKey: 'mock-key',
++        baseUrl: 'http://localhost:6556/v1',
++      },
++      priceMetadata: {
++        type: 'text' as const,
++        promptTokenPrice: 0,
++        completionTokenPrice: 0,
++      },
++      useBifrost: false,
++    };
++
++    expect(normalizeSeedModelForBifrost(model)).toEqual(model);
++    expect(getSeedModelRuntimeRouting(model)).toEqual({
++      provider: 'openai',
++      setting: model.setting,
++      useBifrost: false,
++    });
++    const cleanup = getSeedBifrostCleanupPolicy([model]);
++    expect(cleanup.openai?.clearableNetworkBaseUrls).toEqual(
++      expect.arrayContaining([
++        'http://localhost:6556/v1',
++        'http://localhost:6556',
++        'http://mock-llm:6556',
++      ]),
++    );
++    expect(cleanup.openai?.deletableKeyNames).toContain(
++      computeSeedProviderKeyName({
++        provider: 'openai',
++        apiKey: 'API_KEY_PLACEHOLDER',
++        baseUrl: 'http://mock-llm:6556',
++      }),
++    );
++    expect(cleanup.openai?.networkConfigOwnerKeyNames).toContain(
++      computeSeedProviderKeyName({
++        provider: 'openai',
++        apiKey: 'API_KEY_PLACEHOLDER',
++        baseUrl: 'http://mock-llm:6556',
++      }),
++    );
++  });
++});
++
+ describe('isSeedProviderKeyName', () => {
+   it('returns true for deterministic seed-generated provider key names', () => {
+     expect(isSeedProviderKeyName('azure-c21a18ff')).toBe(true);
+@@ -169,6 +228,28 @@ describe('isSeedOwnedProviderKey and Adversarial Custom Keys', () => {
+     ).toBe(true);
+   });
+ 
++  it('recognizes the exact legacy internal-key seed fingerprint without broadening ownership', () => {
++    vi.stubEnv('API_KEY', 'legacy-internal-key');
++    vi.stubEnv('LLM_GPT5MINI_API_KEY', 'current-upstream-key');
++    const legacySettings = {
++      provider: 'openai' as const,
++      apiKey: 'legacy-internal-key',
++      baseUrl: DEFAULT_OPENAI_BASE_URL,
++    };
++    const legacyName = computeSeedProviderKeyName(legacySettings);
++    const knownKeys = getKnownSeedProviderKeyNamesForModel(gpt5MiniModel);
++
++    expect(knownKeys).toContain(legacyName);
++    expect(
++      isSeedOwnedProviderKey({
++        name: legacyName,
++        settings: legacySettings,
++        knownSeedKeyNames: knownKeys,
++      }),
++    ).toBe(true);
++    expect(knownKeys).not.toContain('openai-deadbeef');
++  });
++
+   it('ADVERSARIAL: preserves custom keys that mimic seed naming shape (e.g. openai-deadbeef)', () => {
+     const knownKeys = getKnownSeedProviderKeyNamesForModel(gpt5MiniModel);
+ 
+@@ -218,4 +299,41 @@ describe('isSeedOwnedProviderKey and Adversarial Custom Keys', () => {
+       }),
+     ).toBe(false);
+   });
++
++  it('recognizes the legacy Docker-internal mock key during direct-routing migration', () => {
++    const mockModel = {
++      id: 'a0a46b60-41d5-4843-856d-c6d8172f0fca',
++      organizationId: '00000000-0000-0000-0000-000000000000',
++      provider: 'openai',
++      name: 'mock-echo-1',
++      displayName: 'Mock LLM',
++      description: '',
++      setting: {
++        provider: 'openai' as const,
++        apiKey: 'API_KEY_PLACEHOLDER',
++        baseUrl: 'http://localhost:6556',
++      },
++      priceMetadata: {
++        type: 'text' as const,
++        promptTokenPrice: 0,
++        completionTokenPrice: 0,
++      },
++      useBifrost: false,
++    };
++    const legacySettings = {
++      ...mockModel.setting,
++      baseUrl: 'http://mock-llm:6556',
++    };
++
++    expect(getKnownSeedProviderKeyNamesForModel(mockModel)).toContain(
++      computeSeedProviderKeyName(legacySettings),
++    );
++    expect(
++      isSeedOwnedProviderKey({
++        name: computeSeedProviderKeyName(legacySettings),
++        settings: legacySettings,
++        knownSeedKeyNames: getKnownSeedProviderKeyNamesForModel(mockModel),
++      }),
++    ).toBe(true);
++  });
+ });
+diff --git a/packages/api-database/src/seed-bifrost.ts b/packages/api-database/src/seed-bifrost.ts
+index f0f2b70c26c0809004a6de0f5c1d6cad6f3ef5f9..a53cdf981a5160bd9de4219e45c35f34a82958f8 100644
+--- a/packages/api-database/src/seed-bifrost.ts
++++ b/packages/api-database/src/seed-bifrost.ts
+@@ -1,4 +1,7 @@
+-import { syncAllBifrostProviders } from './bifrost-provider-sync';
++import {
++  syncAllBifrostProviders,
++  type BifrostProviderCleanupPolicy,
++} from './bifrost-provider-sync';
+ import { createHash } from 'node:crypto';
+ import { and, eq } from 'drizzle-orm';
+ import { db } from './db';
+@@ -12,6 +15,11 @@ import {
+ } from './schema';
+ 
+ const BIFROST_UPSTREAM_PROVIDERS = new Set(['azure', 'openai', 'ionos', 'google']);
++const KNOWN_MOCK_LLM_BASE_URLS = [
++  'http://localhost:6556/v1',
++  'http://localhost:6556',
++  'http://mock-llm:6556',
++] as const;
+ 
+ export const GPT5MINI_MODEL_ID = 'f1c2d3e4-5b6a-7c8d-9e0f-1a2b3c4d5e6f';
+ 
+@@ -82,6 +90,7 @@ export function createGpt5MiniModel({
+ type SeedModel = LlmInsertModel | LlmModel;
+ 
+ export function normalizeSeedModelForBifrost<TModel extends SeedModel>(model: TModel): TModel {
++  if (model.useBifrost === false) return model;
+   if (!BIFROST_UPSTREAM_PROVIDERS.has(model.setting.provider)) return model;
+ 
+   return {
+@@ -90,6 +99,24 @@ export function normalizeSeedModelForBifrost<TModel extends SeedModel>(model: TM
+   };
+ }
+ 
++export function getSeedModelRuntimeRouting(
++  model: SeedModel,
++): Pick<LlmInsertModel, 'provider' | 'setting' | 'useBifrost'> {
++  if (model.useBifrost === false) {
++    return {
++      provider: model.provider,
++      setting: model.setting,
++      useBifrost: false,
++    };
++  }
++
++  return {
++    provider: 'bifrost',
++    setting: { provider: 'bifrost' },
++    useBifrost: true,
++  };
++}
++
+ export function computeSeedProviderKeyName(settings: SeedModel['setting']): string {
+   const provider = settings.provider;
+   return `${provider}-${createHash('sha256').update(stableStringify(settings)).digest('hex').slice(0, 8)}`;
+@@ -106,9 +133,13 @@ export function getKnownSeedProviderKeyNamesForModel(model: SeedModel): Set<stri
+ 
+   if (model.id === GPT5MINI_MODEL_ID || model.name === 'gpt-5-mini') {
+     const apiKeyCandidates = new Set(
+-      [process.env.LLM_GPT5MINI_API_KEY, 'API_KEY_PLACEHOLDER'].filter(
+-        (k): k is string => typeof k === 'string' && k.length > 0,
+-      ),
++      [
++        process.env.LLM_GPT5MINI_API_KEY,
++        // Legacy local setups sometimes reused the internal AIS.chat API key as the model key.
++        // It is considered only as an exact deterministic seed fingerprint for cleanup.
++        process.env.API_KEY,
++        'API_KEY_PLACEHOLDER',
++      ].filter((k): k is string => typeof k === 'string' && k.length > 0),
+     );
+ 
+     const baseUrlCandidates = new Set(
+@@ -141,6 +172,23 @@ export function getKnownSeedProviderKeyNamesForModel(model: SeedModel): Set<stri
+         seedKeyNames.add(computeSeedProviderKeyName(openaiSettings));
+       }
+     }
++  } else if (model.name === 'mock-echo-1' || model.name === 'mock-echo-2') {
++    const apiKeyCandidates = new Set(
++      [process.env.LLM_MOCK_API_KEY, 'API_KEY_PLACEHOLDER'].filter(
++        (key): key is string => typeof key === 'string' && key.length > 0,
++      ),
++    );
++    const baseUrlCandidates = new Set(
++      [process.env.LLM_MOCK_BASE_URL, ...KNOWN_MOCK_LLM_BASE_URLS].filter(
++        (url): url is string => typeof url === 'string' && url.length > 0,
++      ),
++    );
++
++    for (const apiKey of apiKeyCandidates) {
++      for (const baseUrl of baseUrlCandidates) {
++        seedKeyNames.add(computeSeedProviderKeyName({ provider: 'openai', apiKey, baseUrl }));
++      }
++    }
+   } else {
+     const settings = getProviderKeySettings(model);
+     seedKeyNames.add(computeSeedProviderKeyName(settings));
+@@ -275,11 +323,71 @@ export function normalizeSeedModelsForBifrost<TModel extends SeedModel>(
+   return models.map(normalizeSeedModelForBifrost);
+ }
+ 
+-export async function syncSeedModelsToBifrost(): Promise<void> {
++export function getSeedBifrostCleanupPolicy(models: SeedModel[]): BifrostProviderCleanupPolicy {
++  type Provider = 'azure' | 'openai' | 'vertex' | 'ionos';
++  const cleanupByProvider = new Map<
++    Provider,
++    {
++      deletableKeyNames: Set<string>;
++      networkConfigOwnerKeyNames: Set<string>;
++      clearableNetworkBaseUrls: Set<string>;
++    }
++  >();
++  const getCleanup = (provider: Provider) => {
++    const cleanup = cleanupByProvider.get(provider) ?? {
++      deletableKeyNames: new Set<string>(),
++      networkConfigOwnerKeyNames: new Set<string>(),
++      clearableNetworkBaseUrls: new Set<string>(),
++    };
++    cleanupByProvider.set(provider, cleanup);
++    return cleanup;
++  };
++  for (const provider of ['azure', 'openai', 'vertex', 'ionos'] as const) getCleanup(provider);
++
++  for (const model of models) {
++    const knownSeedKeyNames = getKnownSeedProviderKeyNamesForModel(model);
++    for (const keyName of knownSeedKeyNames) {
++      const seedProvider = keyName.slice(0, keyName.indexOf('-'));
++      const bifrostProvider = seedProvider === 'google' ? 'vertex' : seedProvider;
++      if (
++        bifrostProvider === 'azure' ||
++        bifrostProvider === 'openai' ||
++        bifrostProvider === 'vertex' ||
++        bifrostProvider === 'ionos'
++      ) {
++        getCleanup(bifrostProvider).deletableKeyNames.add(keyName);
++      }
++    }
++
++    if (model.name === 'mock-echo-1' || model.name === 'mock-echo-2') {
++      const mockCleanup = getCleanup('openai');
++      for (const keyName of knownSeedKeyNames) {
++        mockCleanup.networkConfigOwnerKeyNames.add(keyName);
++      }
++      for (const baseUrl of [process.env.LLM_MOCK_BASE_URL, ...KNOWN_MOCK_LLM_BASE_URLS]) {
++        if (baseUrl) mockCleanup.clearableNetworkBaseUrls.add(baseUrl);
++      }
++    }
++  }
++
++  return Object.fromEntries(
++    [...cleanupByProvider.entries()].map(([provider, cleanup]) => [
++      provider,
++      {
++        deletableKeyNames: [...cleanup.deletableKeyNames],
++        networkConfigOwnerKeyNames: [...cleanup.networkConfigOwnerKeyNames],
++        clearableNetworkBaseUrls: [...cleanup.clearableNetworkBaseUrls],
++      },
++    ]),
++  );
++}
++
++export async function syncSeedModelsToBifrost(models: SeedModel[]): Promise<void> {
+   await syncAllBifrostProviders({
+     bifrostAdminUrl: process.env.BIFROST_ADMIN_URL,
+     bifrostAdminUsername: process.env.BIFROST_ADMIN_USERNAME,
+     bifrostAdminPassword: process.env.BIFROST_ADMIN_PASSWORD,
++    cleanupPolicy: getSeedBifrostCleanupPolicy(models),
+     logger: {
+       info: (message, context) => {
+         console.log(message, context ?? '');
+diff --git a/packages/api-database/src/seed-from-stage.ts b/packages/api-database/src/seed-from-stage.ts
+index 08d5e62b6b9c1e61b2957bb89e1da11e0406d90c..1bb56b2d61abc01c71b9f4507291960726dce519 100644
+--- a/packages/api-database/src/seed-from-stage.ts
++++ b/packages/api-database/src/seed-from-stage.ts
+@@ -139,7 +139,7 @@ export async function seedDatabase() {
+       .onConflictDoNothing()
+       .returning();
+ 
+-    await syncSeedModelsToBifrost();
++    await syncSeedModelsToBifrost(models);
+ 
+     // 6. Summary
+     console.log('Database seeding completed successfully!');
+diff --git a/packages/api-database/src/seed.ts b/packages/api-database/src/seed.ts
+index dcd57c6da4f877fd74f7f147f587ae269a8f8675..ef8bdef9a1775b979457af41c9b932a4d098abc5 100644
+--- a/packages/api-database/src/seed.ts
++++ b/packages/api-database/src/seed.ts
+@@ -19,6 +19,7 @@ import {
+ import { and, eq, inArray, ne } from 'drizzle-orm';
+ import {
+   createGpt5MiniModel,
++  getSeedModelRuntimeRouting,
+   normalizeSeedModelsForBifrost,
+   parseGpt5MiniProvider,
+   seedProviderKeysForModels,
+@@ -42,7 +43,7 @@ const gpt5miniApiKey = process.env.LLM_GPT5MINI_API_KEY ?? 'API_KEY_PLACEHOLDER'
+ const gpt5miniBaseUrl = process.env.LLM_GPT5MINI_BASE_URL ?? 'PLACEHOLDER_BASE_URL';
+ const gpt5miniProvider = parseGpt5MiniProvider(process.env.LLM_GPT5MINI_PROVIDER);
+ const mockLlmApiKey = process.env.LLM_MOCK_API_KEY ?? 'API_KEY_PLACEHOLDER';
+-const mockLlmBaseUrl = process.env.LLM_MOCK_BASE_URL ?? 'http://mock-llm:6556';
++const mockLlmBaseUrl = process.env.LLM_MOCK_BASE_URL ?? 'http://localhost:6556/v1';
+ const seedEnv = process.env as Record<string, string | undefined>;
+ const googleProjectId = seedEnv.LLM_GOOGLE_PROJECT_ID;
+ const googleLocation = seedEnv.LLM_GOOGLE_LOCATION;
+@@ -55,7 +56,7 @@ const llamaGuardEndpointHost = seedEnv.LLM_LLAMA_GUARD_ENDPOINT_HOST;
+ // See services/mock-llm/ for the server implementation.
+ const mockLlm: LlmInsertModel = {
+   organizationId: ORGANIZATION_ID,
+-  provider: 'bifrost',
++  provider: 'openai',
+   name: 'mock-echo',
+   displayName: 'Mock LLM',
+   description: 'Mock LLM for e2e testing — echoes back the received prompt',
+@@ -69,6 +70,7 @@ const mockLlm: LlmInsertModel = {
+     promptTokenPrice: 0,
+     completionTokenPrice: 0,
+   },
++  useBifrost: false,
+ };
+ 
+ // All prices are rough estimates, probably outdated and just for mocking purposes
+@@ -341,29 +343,28 @@ export async function seedDatabase(): Promise<ApiDatabaseSeedResult> {
+     );
+ 
+     for (const model of DEFAULT_MODELS) {
++      const runtimeRouting = getSeedModelRuntimeRouting(model);
+       await db
+         .insert(llmModelTable)
+         .values({
+           ...model,
+-          provider: 'bifrost',
+-          setting: { provider: 'bifrost' },
+-          useBifrost: true,
++          ...runtimeRouting,
+         })
+         .onConflictDoUpdate({
+           target: llmModelTable.id,
+           set: {
+-            provider: 'bifrost',
++            provider: runtimeRouting.provider,
+             name: model.name,
+             displayName: model.displayName,
+             description: model.description,
+-            setting: { provider: 'bifrost' },
++            setting: runtimeRouting.setting,
+             priceMetadata: model.priceMetadata,
+             supportedImageFormats: model.supportedImageFormats,
+             imageGenerationConfig: model.imageGenerationConfig,
+             additionalParameters: model.additionalParameters,
+             isNew: model.isNew,
+             isDeleted: model.isDeleted,
+-            useBifrost: true,
++            useBifrost: runtimeRouting.useBifrost,
+           },
+         });
+ 
+@@ -476,7 +477,7 @@ export async function seedDatabase(): Promise<ApiDatabaseSeedResult> {
+       }
+     }
+ 
+-    await syncSeedModelsToBifrost();
++    await syncSeedModelsToBifrost(seedModels);
+ 
+     // Print API key in a format parseable by CI (e.g. DE_TEST_API_KEY=sk_...)
+     const apiKeyEnvVar = `${PROJECT_ID.replace('-', '_')}_API_KEY`;

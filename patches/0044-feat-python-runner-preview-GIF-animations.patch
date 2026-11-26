@@ -1,0 +1,615 @@
+From bd48d9409a7f5fe75dd398a0fbb246facb0ef6be Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Fri, 2 Oct 2026 05:45:13 +0200
+Subject: feat(python-runner): preview GIF animations
+
+
+diff --git a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+index ab4e3f9d79a4b81806151de0d24b4ea10e675c2e..755c15808b80f5531a3489d695196783701da61f 100644
+--- a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
++++ b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+@@ -225,6 +225,98 @@ print("RECOVERED_AFTER_CANCEL")
+     );
+   });
+ 
++  test('previews a real FuncAnimation GIF alongside PNG, PDF and stdout', async ({
++    page,
++  }, testInfo) => {
++    const markdown = `Zeige eine kleine Animation und die anderen Python-Ausgaben.
++
++\`\`\`python
++import matplotlib.pyplot as plt
++from matplotlib.animation import FuncAnimation, PillowWriter
++
++fig, ax = plt.subplots(figsize=(4.8, 3.2), dpi=100)
++ax.set_xlim(0, 3)
++ax.set_ylim(0, 3)
++point, = ax.plot([], [], "o")
++
++def update(frame):
++    point.set_data([frame], [frame])
++    return (point,)
++
++animation = FuncAnimation(fig, update, frames=4, interval=100)
++animation.save("animation.gif", writer=PillowWriter(fps=10))
++plt.close(fig)
++
++static_fig, static_ax = plt.subplots(figsize=(3.2, 2.4), dpi=100)
++static_ax.plot([0, 1], [0, 1])
++static_fig.savefig("together.pdf")
++plt.show()
++print("GIF_PREVIEW_READY")
++\`\`\``;
++
++    await sendMessage(page, markdown);
++    const block = pythonBlockContaining(
++      page.getByLabel('assistant message 1'),
++      'GIF_PREVIEW_READY',
++    );
++    await block.getByTestId('run-python-code').click();
++    await expect(block.getByTestId('python-code-output')).toContainText('GIF_PREVIEW_READY', {
++      timeout: 90_000,
++    });
++    await expect(block.getByTestId('python-code-error')).toHaveCount(0);
++
++    const gif = block.getByTestId('python-animation-0');
++    await expect(gif).toBeVisible();
++    await expect(gif).toHaveAttribute('alt', 'Python-Animation');
++    await expect(gif).toHaveAttribute('src', /^blob:/);
++    await expect(gif).toHaveAttribute('width', '480');
++    await expect(gif).toHaveAttribute('height', '320');
++    await expect
++      .poll(() =>
++        gif.evaluate((image: HTMLImageElement) => ({
++          complete: image.complete,
++          width: image.naturalWidth,
++          height: image.naturalHeight,
++        })),
++      )
++      .toEqual({ complete: true, width: 480, height: 320 });
++
++    await expect(block.getByTestId('python-plot-0')).toBeVisible();
++    await expect(block.getByTestId('python-pdf-filename-0')).toHaveText('together.pdf');
++    await expect(block.getByTestId('download-pdf-button-0')).toBeVisible();
++    await expect(block.getByTestId('python-code-animations').getByRole('button')).toHaveCount(0);
++    const previews = block.getByTestId('python-code-animations');
++    const desktopScreenshot = testInfo.outputPath('gif-preview-desktop.png');
++    await previews.screenshot({ path: desktopScreenshot });
++    await testInfo.attach('gif-preview-desktop', {
++      path: desktopScreenshot,
++      contentType: 'image/png',
++    });
++
++    await page.setViewportSize({ width: 375, height: 812 });
++    await expect
++      .poll(() =>
++        gif.evaluate((image) => {
++          const bounds = image.getBoundingClientRect();
++          const container = image.parentElement!.getBoundingClientRect();
++          return (
++            bounds.width < 480 &&
++            bounds.left >= container.left &&
++            bounds.right <= container.right &&
++            Math.abs(bounds.width / bounds.height - 1.5) < 0.03 &&
++            document.documentElement.scrollWidth <= document.documentElement.clientWidth
++          );
++        }),
++      )
++      .toBe(true);
++    const mobileScreenshot = testInfo.outputPath('gif-preview-mobile.png');
++    await previews.screenshot({ path: mobileScreenshot });
++    await testInfo.attach('gif-preview-mobile', {
++      path: mobileScreenshot,
++      contentType: 'image/png',
++    });
++  });
++
+   test('generates PDF and PNG in same run, displays PDF download UI, and triggers browser download', async ({
+     page,
+   }) => {
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index cb782645c0277d46e39db46d61432432256f6f08..8a81b577134fe83a65943e6c5b0d8ed9b13b1c9e 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -69,6 +69,7 @@
+     "traceback": "تتبّع الخطأ",
+     "unknown-error": "خطأ غير معروف",
+     "plot-alt": "مخطط بايثون {index}",
++    "animation-alt": "رسوم بايثون المتحركة",
+     "pdf-badge": "PDF",
+     "download": "تنزيل",
+     "download-pdf-aria": "تنزيل {filename}"
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index de920be00473d5d020237f70b9b276d596cf305f..8dac86fc2b014922f0900fcea0a35811d4e5f684 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -877,6 +877,7 @@
+     "traceback": "Traceback",
+     "unknown-error": "Unbekannter Fehler",
+     "plot-alt": "Python-Plot {index}",
++    "animation-alt": "Python-Animation",
+     "pdf-badge": "PDF",
+     "download": "Herunterladen",
+     "download-pdf-aria": "{filename} herunterladen"
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index 2ecec5129d7019e9bdbd438057d92acb5439abf3..38979be85a21982309d96749938c0dada02ce38c 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -69,6 +69,7 @@
+     "traceback": "Traceback",
+     "unknown-error": "Unknown error",
+     "plot-alt": "Python plot {index}",
++    "animation-alt": "Python animation",
+     "pdf-badge": "PDF",
+     "download": "Download",
+     "download-pdf-aria": "Download {filename}"
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index 1a879b7b028070d95fbec0b0d8c84e10d22ecb19..eb404ffb05bebfc79468a490d0d70a7d87a2efa3 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -69,6 +69,7 @@
+     "traceback": "Traceback",
+     "unknown-error": "Erreur inconnue",
+     "plot-alt": "Graphique Python {index}",
++    "animation-alt": "Animation Python",
+     "pdf-badge": "PDF",
+     "download": "Télécharger",
+     "download-pdf-aria": "Télécharger {filename}"
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index 98027d298b213cdee68c1bac5f5d3ce58330c42e..a7b818dee5dbaad9bd6b328de5cf21a8bc2a919b 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -69,6 +69,7 @@
+     "traceback": "Traceback",
+     "unknown-error": "Errore sconosciuto",
+     "plot-alt": "Grafico Python {index}",
++    "animation-alt": "Animazione Python",
+     "pdf-badge": "PDF",
+     "download": "Scarica",
+     "download-pdf-aria": "Scarica {filename}"
+diff --git a/apps/chat-bot/src/components/chat/code-block.test.tsx b/apps/chat-bot/src/components/chat/code-block.test.tsx
+index 60272571d834833426ec1d8bfae972556f739e96..b78a9fe83bfc1a9d9a9a6996dd1d4f39cf1a8ff1 100644
+--- a/apps/chat-bot/src/components/chat/code-block.test.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.test.tsx
+@@ -2,7 +2,12 @@
+ import React, { act } from 'react';
+ import { createRoot, Root } from 'react-dom/client';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+-import type { PythonExecutionResult } from '@/services/python-runtime/python-runtime-types';
++import {
++  createPythonCancelledError,
++  createPythonRuntimeError,
++  createPythonTimeoutError,
++  type PythonExecutionResult,
++} from '@/services/python-runtime/python-runtime-types';
+ import CodeBlock from './code-block';
+ import MarkdownDisplay from './markdown-display';
+ import * as pdfDownloadModule from './code-block-pdf-download';
+@@ -28,6 +33,9 @@ vi.mock('next-intl', () => ({
+         stderr: 'Diagnoseausgabe (stderr)',
+         'no-output': 'Keine Ausgabe',
+         error: 'Python-Fehler',
++        cancelled: 'Die Python-Ausführung wurde gestoppt.',
++        timeout: 'Die Python-Ausführung wurde wegen Zeitüberschreitung beendet.',
++        'animation-alt': 'Python-Animation',
+         'pdf-badge': 'PDF',
+         download: 'Herunterladen',
+       };
+@@ -60,6 +68,8 @@ vi.mock('../common/clipboard-button', () => ({
+ const mockExecutePython = vi.fn();
+ const mockLoadPythonRuntime = vi.fn().mockResolvedValue(undefined);
+ const mockCancelCurrentExecution = vi.fn();
++const mockCreateObjectURL = vi.fn<(blob: Blob) => string>();
++const mockRevokeObjectURL = vi.fn<(url: string) => void>();
+ 
+ vi.mock('@/services/python-runtime/python-worker-client', () => ({
+   loadPythonRuntime: () => mockLoadPythonRuntime(),
+@@ -68,9 +78,10 @@ vi.mock('@/services/python-runtime/python-worker-client', () => ({
+   isPythonWorkerCancelledError: () => false,
+ }));
+ 
+-describe('CodeBlock PDF UI integration', () => {
++describe('CodeBlock output UI integration', () => {
+   let container: HTMLDivElement;
+   let root: Root;
++  let mounted: boolean;
+ 
+   beforeEach(() => {
+     (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+@@ -78,19 +89,49 @@ describe('CodeBlock PDF UI integration', () => {
+     container = document.createElement('div');
+     document.body.appendChild(container);
+     root = createRoot(container);
++    mounted = true;
+     mockExecutePython.mockReset();
+     mockLoadPythonRuntime.mockClear();
+     mockCancelCurrentExecution.mockClear();
++    mockCreateObjectURL.mockReset();
++    mockCreateObjectURL.mockImplementation(
++      () => `blob:output-${mockCreateObjectURL.mock.calls.length}`,
++    );
++    mockRevokeObjectURL.mockReset();
++    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) =>
++      mockCreateObjectURL(blob as Blob),
++    );
++    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(mockRevokeObjectURL);
+   });
+ 
+   afterEach(async () => {
+-    await act(async () => {
+-      root.unmount();
+-    });
++    await unmount();
++    expect(mockRevokeObjectURL.mock.calls.map(([url]) => url).sort()).toEqual(
++      mockCreateObjectURL.mock.results.map(({ value }) => value).sort(),
++    );
+     container.remove();
+     vi.restoreAllMocks();
+   });
+ 
++  async function unmount() {
++    if (mounted) {
++      await act(async () => root.unmount());
++      mounted = false;
++    }
++  }
++
++  async function flushAnimationFrame() {
++    await act(async () => {
++      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
++    });
++  }
++
++  async function clickRun() {
++    const runButton = container.querySelector<HTMLButtonElement>('[data-testid="run-python-code"]');
++    expect(runButton).not.toBeNull();
++    await act(async () => runButton!.click());
++  }
++
+   async function renderAndRun(resultToReturn: PythonExecutionResult) {
+     mockExecutePython.mockResolvedValueOnce(resultToReturn);
+ 
+@@ -100,17 +141,220 @@ describe('CodeBlock PDF UI integration', () => {
+       );
+     });
+ 
+-    const runButton = container.querySelector(
+-      '[data-testid="run-python-code"]',
+-    ) as HTMLButtonElement;
+-    expect(runButton).not.toBeNull();
++    await clickRun();
++    await flushAnimationFrame();
++  }
+ 
++  const dummyPdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]); // 8 bytes
++
++  function gifResult(marker = 1): Extract<PythonExecutionResult, { status: 'success' }> {
++    return {
++      status: 'success',
++      stdout: '',
++      stderr: '',
++      warnings: [],
++      plots: [],
++      animations: [
++        {
++          mimeType: 'image/gif',
++          data: new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, marker]),
++          width: 160,
++          height: 120,
++        },
++      ],
++    };
++  }
++
++  function animationImage() {
++    return container.querySelector<HTMLImageElement>('[data-testid="python-animation-0"]');
++  }
++
++  it('renders one GIF Blob with unchanged bytes, dimensions and a responsive accessible image', async () => {
++    const result = gifResult();
++    await renderAndRun(result);
++
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
++    const blob = mockCreateObjectURL.mock.calls[0]![0];
++    expect(blob).toBeInstanceOf(Blob);
++    expect(blob.type).toBe('image/gif');
++    const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
++      const reader = new FileReader();
++      reader.onload = () => resolve(reader.result as ArrayBuffer);
++      reader.onerror = () => reject(reader.error);
++      reader.readAsArrayBuffer(blob);
++    });
++    expect(new Uint8Array(bytes)).toEqual(result.animations![0]!.data);
++
++    const image = animationImage();
++    expect(image?.getAttribute('src')).toBe('blob:output-1');
++    expect(image?.alt).toBe('Python-Animation');
++    expect(image?.width).toBe(160);
++    expect(image?.height).toBe(120);
++    expect(image?.classList.contains('max-w-full')).toBe(true);
++    expect(image?.classList.contains('h-auto')).toBe(true);
++    expect(container.querySelector('[data-testid="python-code-output"]')).toBeNull();
++    expect(container.querySelector('[data-testid^="download-"]')).toBeNull();
++    expect(container.querySelector('video, canvas')).toBeNull();
++  });
++
++  it.each([undefined, []])(
++    'does not create GIF UI for absent or empty animations (%s)',
++    async (animations) => {
++      await renderAndRun({
++        status: 'success',
++        stdout: '',
++        stderr: '',
++        warnings: [],
++        plots: [],
++        animations,
++      });
++      expect(container.querySelector('[data-testid="python-code-animations"]')).toBeNull();
++      expect(mockCreateObjectURL).not.toHaveBeenCalled();
++      expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++        'Keine Ausgabe',
++      );
++    },
++  );
++
++  it('keeps GIF, PNG, PDF, stdout, stderr and warnings together and cleans up both image URLs', async () => {
++    const result = gifResult();
++    await renderAndRun({
++      ...result,
++      stdout: 'GIF_STDOUT',
++      stderr: 'GIF_STDERR',
++      warnings: [{ category: 'UserWarning', message: 'GIF_WARNING' }],
++      plots: [
++        { mimeType: 'image/png', data: new Uint8Array([0x89, 0x50]), width: 320, height: 240 },
++      ],
++      pdfs: [{ mimeType: 'application/pdf', filename: 'together.pdf', data: dummyPdfBytes }],
++    });
++
++    expect(container.querySelector('[data-testid="python-code-output"]')?.textContent).toContain(
++      'GIF_STDOUT',
++    );
++    expect(container.querySelector('[data-testid="python-code-stderr"]')?.textContent).toContain(
++      'GIF_STDERR',
++    );
++    expect(container.querySelector('[data-testid="python-code-warnings"]')?.textContent).toContain(
++      'GIF_WARNING',
++    );
++    expect(container.querySelector('[data-testid="python-pdf-filename-0"]')?.textContent).toBe(
++      'together.pdf',
++    );
++    const plot = container.querySelector<HTMLImageElement>('[data-testid="python-plot-0"]');
++    expect(plot?.width).toBe(320);
++    expect(plot?.height).toBe(240);
++    expect(plot?.getAttribute('src')).toBe('blob:output-1');
++    expect(animationImage()?.getAttribute('src')).toBe('blob:output-2');
++    expect(mockCreateObjectURL.mock.calls.map(([blob]) => blob.type)).toEqual([
++      'image/png',
++      'image/gif',
++    ]);
++    expect(mockRevokeObjectURL).not.toHaveBeenCalled();
++
++    await unmount();
++    expect(mockRevokeObjectURL).toHaveBeenCalledTimes(2);
++    expect(mockRevokeObjectURL).toHaveBeenCalledWith('blob:output-1');
++    expect(mockRevokeObjectURL).toHaveBeenCalledWith('blob:output-2');
++  });
++
++  it('keeps the same GIF URL on a parent rerender', async () => {
++    await renderAndRun(gifResult());
++    const image = animationImage();
+     await act(async () => {
+-      runButton.click();
++      root.render(
++        <CodeBlock
++          code="import matplotlib"
++          language="python"
++          enablePythonExecution
++          title="Rerender"
++        />,
++      );
+     });
+-  }
++    await flushAnimationFrame();
++    expect(animationImage()).toBe(image);
++    expect(animationImage()?.getAttribute('src')).toBe('blob:output-1');
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
++    expect(mockRevokeObjectURL).not.toHaveBeenCalled();
++  });
+ 
+-  const dummyPdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]); // 8 bytes
++  it('revokes A immediately during a pending rerun and publishes only B after it completes', async () => {
++    await renderAndRun(gifResult(1));
++    let finishRun!: (result: PythonExecutionResult) => void;
++    mockExecutePython.mockImplementationOnce(
++      () =>
++        new Promise<PythonExecutionResult>((resolve) => {
++          finishRun = resolve;
++        }),
++    );
++    await clickRun();
++
++    expect(animationImage()).toBeNull();
++    expect(mockRevokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:output-1');
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
++    expect(container.querySelector('[data-testid="stop-python-code"]')).not.toBeNull();
++
++    await act(async () => finishRun(gifResult(2)));
++    // The old URL must never be shown with the new result, even before its frame callback.
++    expect(animationImage()).toBeNull();
++    await flushAnimationFrame();
++    expect(animationImage()?.getAttribute('src')).toBe('blob:output-2');
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(2);
++    expect(mockRevokeObjectURL).toHaveBeenCalledTimes(1);
++  });
++
++  it.each([
++    {
++      kind: 'python',
++      type: 'ValueError',
++      message: 'GIF_ERROR',
++      traceback: 'Traceback: GIF_ERROR',
++    } as const,
++    createPythonRuntimeError(new Error('GIF_RUNTIME_ERROR')),
++    createPythonCancelledError(),
++    createPythonTimeoutError(),
++  ])('clears GIF output and revokes its URL before a subsequent $kind error', async (error) => {
++    await renderAndRun(gifResult());
++    await renderAndRun({ status: 'error', stdout: '', stderr: '', warnings: [], plots: [], error });
++    expect(animationImage()).toBeNull();
++    expect(container.querySelector('[data-testid="python-code-animations"]')).toBeNull();
++    expect(container.querySelector('[data-testid="python-code-error"]')).not.toBeNull();
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
++    expect(mockRevokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:output-1');
++  });
++
++  it('cleans up a GIF when the next success result has no animation', async () => {
++    await renderAndRun(gifResult());
++    await renderAndRun({
++      status: 'success',
++      stdout: 'TEXT_ONLY',
++      stderr: '',
++      warnings: [],
++      plots: [],
++    });
++    expect(animationImage()).toBeNull();
++    expect(mockRevokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:output-1');
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
++  });
++
++  it('revokes the GIF URL on unmount', async () => {
++    await renderAndRun(gifResult());
++    await unmount();
++    expect(mockRevokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:output-1');
++  });
++
++  it('revokes a GIF URL on unmount before its image is published', async () => {
++    await act(async () =>
++      root.render(<CodeBlock code="import matplotlib" language="python" enablePythonExecution />),
++    );
++    mockExecutePython.mockResolvedValueOnce(gifResult());
++    await clickRun();
++    expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
++    await unmount();
++    await flushAnimationFrame();
++    expect(animationImage()).toBeNull();
++    expect(mockRevokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:output-1');
++  });
+ 
+   it('keeps a long Python source line in a scrollable code area within the Markdown width', async () => {
+     const longLine = `very_long_text = "${'x'.repeat(500)}"`;
+@@ -154,7 +398,9 @@ describe('CodeBlock PDF UI integration', () => {
+   });
+ 
+   it('Requirement B: renders single PDF output element with filename, human-readable size, and accessible download button', async () => {
+-    const triggerPdfDownloadSpy = vi.spyOn(pdfDownloadModule, 'triggerPdfDownload');
++    const triggerPdfDownloadSpy = vi
++      .spyOn(pdfDownloadModule, 'triggerPdfDownload')
++      .mockImplementation(() => {});
+ 
+     await renderAndRun({
+       status: 'success',
+@@ -284,10 +530,6 @@ describe('CodeBlock PDF UI integration', () => {
+     const pngBuffer = new Uint8Array(24);
+     pngBuffer.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+ 
+-    const createObjectURLSpy = vi
+-      .spyOn(window.URL, 'createObjectURL')
+-      .mockReturnValue('blob:http://localhost/png-uuid');
+-
+     await renderAndRun({
+       status: 'success',
+       stdout: '',
+@@ -303,15 +545,9 @@ describe('CodeBlock PDF UI integration', () => {
+       ],
+     });
+ 
+-    // Flush requestAnimationFrame for plots
+-    await act(async () => {
+-      await new Promise((resolve) => setTimeout(resolve, 50));
+-    });
+-
+     // Both plot and PDF containers are present
+     expect(container.querySelector('[data-testid="python-code-plots"]')).not.toBeNull();
+     expect(container.querySelector('[data-testid="python-code-pdfs"]')).not.toBeNull();
+-    createObjectURLSpy.mockRestore();
+   });
+ 
+   it('Requirement H: existing stdout, stderr, warnings, and error blocks continue to render', async () => {
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 154febc1aa8c47f1af9d5750bf71e3d1f378eb69..112cd24456f12c13e9b6a286258f0e9c8533279a 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -42,6 +42,10 @@ export default function CodeBlock({
+   const [status, setStatus] = useState<ExecutionStatus>('idle');
+   const [result, setResult] = useState<PythonExecutionResult>();
+   const [plotUrls, setPlotUrls] = useState<string[]>([]);
++  const [animationPreview, setAnimationPreview] = useState<{
++    result: PythonExecutionResult;
++    urls: string[];
++  }>();
+   const isPythonExecutable = isExecutablePythonCodeBlock({
+     code,
+     language,
+@@ -71,6 +75,25 @@ export default function CodeBlock({
+     };
+   }, [result?.plots]);
+ 
++  useEffect(() => {
++    if (result?.status !== 'success' || !result.animations?.length) {
++      const animationFrame = requestAnimationFrame(() => setAnimationPreview(undefined));
++      return () => cancelAnimationFrame(animationFrame);
++    }
++
++    const urls = result.animations.map((animation) =>
++      URL.createObjectURL(new Blob([animation.data], { type: animation.mimeType })),
++    );
++    const animationFrame = requestAnimationFrame(() => setAnimationPreview({ result, urls }));
++
++    return () => {
++      cancelAnimationFrame(animationFrame);
++      for (const url of urls) {
++        URL.revokeObjectURL(url);
++      }
++    };
++  }, [result]);
++
+   async function runPython() {
+     if (isRunningRef.current) {
+       return;
+@@ -266,6 +289,28 @@ export default function CodeBlock({
+           ))}
+         </div>
+       )}
++      {isPythonExecutable &&
++        result?.status === 'success' &&
++        animationPreview?.result === result &&
++        animationPreview.urls.length > 0 && (
++          <div
++            className="border-x border-b bg-background p-3 flex flex-col items-center gap-3"
++            data-testid="python-code-animations"
++          >
++            {animationPreview.urls.map((url, index) => (
++              /* eslint-disable-next-line @next/next/no-img-element */
++              <img
++                key={url}
++                src={url}
++                alt={t('animation-alt')}
++                className="max-w-full h-auto rounded border"
++                data-testid={`python-animation-${index}`}
++                width={result.animations?.[index]?.width}
++                height={result.animations?.[index]?.height}
++              />
++            ))}
++          </div>
++        )}
+       {isPythonExecutable &&
+         result?.status === 'success' &&
+         result.pdfs &&
+@@ -329,6 +374,7 @@ export default function CodeBlock({
+         !result.stderr &&
+         (!result.warnings || result.warnings.length === 0) &&
+         (!result.plots || result.plots.length === 0) &&
++        (!result.animations || result.animations.length === 0) &&
+         (!result.pdfs || result.pdfs.length === 0) && (
+           <div className="border-x border-b bg-muted p-3" data-testid="python-code-output">
+             <pre className="whitespace-pre-wrap font-mono">{t('no-output')}</pre>

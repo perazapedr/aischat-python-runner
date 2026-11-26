@@ -1,0 +1,933 @@
+From 0cdb8c72cd10d487aa9027de977da43e67b876b2 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sat, 19 Sep 2026 20:13:48 +0200
+Subject: feat(chat-bot): structure Python output and errors
+
+
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index bd61dda58b994d2faec7e514c205611eb24503e0..f2f535324a47e63c4efb4f6ba72eeee0896faf8d 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -57,8 +57,11 @@
+     "loading": "جارٍ تحميل Python…",
+     "running": "جارٍ التنفيذ…",
+     "output": "المخرجات",
++    "stderr": "مخرجات الخطأ",
+     "no-output": "لا توجد مخرجات",
+     "error": "خطأ Python",
++    "runtime-error": "خطأ في بيئة Python",
++    "traceback": "تتبّع الخطأ",
+     "unknown-error": "خطأ غير معروف"
+   },
+   "python-runtime-poc": {
+@@ -78,8 +81,10 @@
+       "error": "خطأ"
+     },
+     "output-label": "stdout",
++    "stderr-label": "stderr",
+     "no-output": "لا يوجد إخراج",
+-    "error-label": "فشل التنفيذ",
++    "python-error-label": "خطأ Python",
++    "runtime-error-label": "خطأ في بيئة Python",
+     "unknown-error": "خطأ غير معروف"
+   }
+ }
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index 15fed4f2dccaa1d6e6477e754f4478316b830838..c5db08471a65ed5bdc90525fd4571b87860836f5 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -865,8 +865,11 @@
+     "loading": "Python wird geladen …",
+     "running": "Wird ausgeführt …",
+     "output": "Ausgabe",
++    "stderr": "Fehlerausgabe",
+     "no-output": "Keine Ausgabe",
+     "error": "Python-Fehler",
++    "runtime-error": "Fehler der Python-Umgebung",
++    "traceback": "Traceback",
+     "unknown-error": "Unbekannter Fehler"
+   },
+   "python-runtime-poc": {
+@@ -886,8 +889,10 @@
+       "error": "Fehler"
+     },
+     "output-label": "stdout",
++    "stderr-label": "stderr",
+     "no-output": "Keine Ausgabe",
+-    "error-label": "Ausführung fehlgeschlagen",
++    "python-error-label": "Python-Fehler",
++    "runtime-error-label": "Fehler der Python-Umgebung",
+     "unknown-error": "Unbekannter Fehler"
+   }
+ }
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index a2e5cad582d892db854ea210f1966f408ec5105a..ece93fb3d388df832ecad143646cb440f24d4b85 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -57,8 +57,11 @@
+     "loading": "Loading Python…",
+     "running": "Running…",
+     "output": "Output",
++    "stderr": "Error output",
+     "no-output": "No output",
+     "error": "Python error",
++    "runtime-error": "Python environment error",
++    "traceback": "Traceback",
+     "unknown-error": "Unknown error"
+   },
+   "python-runtime-poc": {
+@@ -78,8 +81,10 @@
+       "error": "Error"
+     },
+     "output-label": "stdout",
++    "stderr-label": "stderr",
+     "no-output": "No output",
+-    "error-label": "Execution failed",
++    "python-error-label": "Python error",
++    "runtime-error-label": "Python environment error",
+     "unknown-error": "Unknown error"
+   }
+ }
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index 63fc2af486b6cc77d52bb3703d3b5ce0921f141b..bc853d0a0790a213ccfbd87d6474057bd046742a 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -57,8 +57,11 @@
+     "loading": "Chargement de Python…",
+     "running": "Exécution…",
+     "output": "Sortie",
++    "stderr": "Sortie d’erreur",
+     "no-output": "Aucune sortie",
+     "error": "Erreur Python",
++    "runtime-error": "Erreur de l’environnement Python",
++    "traceback": "Traceback",
+     "unknown-error": "Erreur inconnue"
+   },
+   "python-runtime-poc": {
+@@ -78,8 +81,10 @@
+       "error": "Erreur"
+     },
+     "output-label": "stdout",
++    "stderr-label": "stderr",
+     "no-output": "Aucune sortie",
+-    "error-label": "Échec de l’exécution",
++    "python-error-label": "Erreur Python",
++    "runtime-error-label": "Erreur de l’environnement Python",
+     "unknown-error": "Erreur inconnue"
+   }
+ }
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index af1357f36bb12a0a517a00443a20fadf0a0b2af1..39fa4ad2b3e842a45db6e1e4590a688589a145e4 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -57,8 +57,11 @@
+     "loading": "Caricamento di Python…",
+     "running": "Esecuzione…",
+     "output": "Output",
++    "stderr": "Output degli errori",
+     "no-output": "Nessun output",
+     "error": "Errore Python",
++    "runtime-error": "Errore dell’ambiente Python",
++    "traceback": "Traceback",
+     "unknown-error": "Errore sconosciuto"
+   },
+   "python-runtime-poc": {
+@@ -78,8 +81,10 @@
+       "error": "Errore"
+     },
+     "output-label": "stdout",
++    "stderr-label": "stderr",
+     "no-output": "Nessun output",
+-    "error-label": "Esecuzione non riuscita",
++    "python-error-label": "Errore Python",
++    "runtime-error-label": "Errore dell’ambiente Python",
+     "unknown-error": "Errore sconosciuto"
+   }
+ }
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index dfb2d28926a762a58b598e8883256ce37d7ce323..b2ddee74a439ddc42fc2c45650b63aced81b7b4d 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -7,7 +7,12 @@ import { useTranslations } from 'next-intl';
+ import React, { useState } from 'react';
+ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+ import { nightOwl } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+-import { executePython, loadPythonRuntime } from '@/services/python-runtime/pyodide-runtime';
++import {
++  createPythonRuntimeError,
++  executePython,
++  loadPythonRuntime,
++  type PythonExecutionResult,
++} from '@/services/python-runtime/pyodide-runtime';
+ import CopyToClipboardButton from '../common/clipboard-button';
+ 
+ type CodeBlockProps = Omit<React.ComponentProps<'code'>, 'children' | 'className'> & {
+@@ -26,24 +31,27 @@ export default function CodeBlock({
+ }: CodeBlockProps) {
+   const t = useTranslations('python-code-block');
+   const [status, setStatus] = useState<ExecutionStatus>('idle');
+-  const [output, setOutput] = useState('');
+-  const [errorMessage, setErrorMessage] = useState('');
++  const [result, setResult] = useState<PythonExecutionResult>();
+   const isPythonExecutable = enablePythonExecution && language === 'python';
+   const isBusy = status === 'loading' || status === 'running';
+ 
+   async function runPython() {
+     setStatus('loading');
+-    setOutput('');
+-    setErrorMessage('');
++    setResult(undefined);
+ 
+     try {
+       const runtime = await loadPythonRuntime();
+       setStatus('running');
+-      const stdout = await executePython(runtime, code);
+-      setOutput(stdout);
+-      setStatus('success');
++      const executionResult = await executePython(runtime, code);
++      setResult(executionResult);
++      setStatus(executionResult.status);
+     } catch (error) {
+-      setErrorMessage(error instanceof Error ? error.message : t('unknown-error'));
++      setResult({
++        status: 'error',
++        stdout: '',
++        stderr: '',
++        error: createPythonRuntimeError(error),
++      });
+       setStatus('error');
+     }
+   }
+@@ -91,20 +99,50 @@ export default function CodeBlock({
+       >
+         {code}
+       </SyntaxHighlighter>
+-      {isPythonExecutable && status === 'success' && (
++      {isPythonExecutable && result?.stdout && (
+         <div className="border-x border-b bg-muted p-3" data-testid="python-code-output">
+           <div className="mb-2 font-medium">{t('output')}</div>
+-          <pre className="whitespace-pre-wrap font-mono">{output || t('no-output')}</pre>
++          <pre className="overflow-auto whitespace-pre-wrap font-mono">{result.stdout}</pre>
+         </div>
+       )}
+-      {isPythonExecutable && status === 'error' && (
++      {isPythonExecutable && result?.stderr && (
++        <div
++          className="border-destructive/30 bg-destructive/5 border-x border-b p-3"
++          data-testid="python-code-stderr"
++        >
++          <div className="mb-2 font-medium">{t('stderr')}</div>
++          <pre className="overflow-auto whitespace-pre-wrap font-mono">{result.stderr}</pre>
++        </div>
++      )}
++      {isPythonExecutable && result?.status === 'success' && !result.stdout && !result.stderr && (
++        <div className="border-x border-b bg-muted p-3" data-testid="python-code-output">
++          <pre className="whitespace-pre-wrap font-mono">{t('no-output')}</pre>
++        </div>
++      )}
++      {isPythonExecutable && result?.status === 'error' && (
+         <div
+           className="border-destructive/50 bg-destructive/10 text-destructive whitespace-pre-wrap border-x border-b p-3"
+           data-testid="python-code-error"
+           role="alert"
+         >
+-          <div className="mb-2 font-medium">{t('error')}</div>
+-          <pre className="whitespace-pre-wrap font-mono">{errorMessage}</pre>
++          <div className="mb-2 font-medium">
++            {result.error.kind === 'python' ? t('error') : t('runtime-error')}
++          </div>
++          {result.error.kind === 'python' ? (
++            <>
++              <div className="font-mono">
++                {result.error.type}: {result.error.message}
++              </div>
++              <div className="mt-3 mb-1 font-medium">{t('traceback')}</div>
++              <pre className="max-h-96 overflow-auto whitespace-pre-wrap font-mono">
++                {result.error.traceback}
++              </pre>
++            </>
++          ) : (
++            <pre className="overflow-auto whitespace-pre-wrap font-mono">
++              {result.error.message || t('unknown-error')}
++            </pre>
++          )}
+         </div>
+       )}
+     </div>
+diff --git a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+index 916d81f356ae2578b1d4b37c560e87568586bdf1..b910a2dbc1050bea0fe185768cc9b81d5f0ddf73 100644
+--- a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
++++ b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+@@ -11,7 +11,12 @@ import {
+   CardTitle,
+ } from '@ais-chat/ui/components/card';
+ import { Spinner } from '@ais-chat/ui/components/spinner';
+-import { executePython, loadPythonRuntime } from '@/services/python-runtime/pyodide-runtime';
++import {
++  createPythonRuntimeError,
++  executePython,
++  loadPythonRuntime,
++  type PythonExecutionResult,
++} from '@/services/python-runtime/pyodide-runtime';
+ 
+ type ExecutionStatus = 'idle' | 'loading' | 'running' | 'success' | 'error';
+ 
+@@ -22,23 +27,26 @@ const ERROR_CODE = 'raise ValueError("M3 test")';
+ export function PythonRuntimePoc() {
+   const t = useTranslations('python-runtime-poc');
+   const [status, setStatus] = useState<ExecutionStatus>('idle');
+-  const [output, setOutput] = useState('');
+-  const [errorMessage, setErrorMessage] = useState('');
++  const [result, setResult] = useState<PythonExecutionResult>();
+   const isBusy = status === 'loading' || status === 'running';
+ 
+   async function run(code: string) {
+     setStatus('loading');
+-    setOutput('');
+-    setErrorMessage('');
++    setResult(undefined);
+ 
+     try {
+       const runtime = await loadPythonRuntime();
+       setStatus('running');
+-      const stdout = await executePython(runtime, code);
+-      setOutput(stdout);
+-      setStatus('success');
++      const executionResult = await executePython(runtime, code);
++      setResult(executionResult);
++      setStatus(executionResult.status);
+     } catch (error) {
+-      setErrorMessage(error instanceof Error ? error.message : t('unknown-error'));
++      setResult({
++        status: 'error',
++        stdout: '',
++        stderr: '',
++        error: createPythonRuntimeError(error),
++      });
+       setStatus('error');
+     }
+   }
+@@ -76,25 +84,56 @@ export function PythonRuntimePoc() {
+           <span className="font-medium">{t('status-label')}:</span> {t(`status.${status}`)}
+         </div>
+ 
+-        {status === 'success' && (
++        {result?.stdout && (
+           <div>
+             <div className="mb-2 text-sm font-medium">{t('output-label')}</div>
+             <pre
+               className="bg-muted min-h-20 whitespace-pre-wrap rounded-md p-4 text-sm"
+               data-testid="python-runtime-output"
+             >
+-              {output || t('no-output')}
++              {result.stdout}
+             </pre>
+           </div>
+         )}
+ 
+-        {status === 'error' && (
++        {result?.stderr && (
++          <div>
++            <div className="mb-2 text-sm font-medium">{t('stderr-label')}</div>
++            <pre className="bg-muted whitespace-pre-wrap rounded-md p-4 text-sm">
++              {result.stderr}
++            </pre>
++          </div>
++        )}
++
++        {result?.status === 'success' && !result.stdout && !result.stderr && (
++          <div className="bg-muted rounded-md p-4 text-sm" data-testid="python-runtime-output">
++            {t('no-output')}
++          </div>
++        )}
++
++        {result?.status === 'error' && (
+           <div
+             className="border-destructive/50 bg-destructive/10 text-destructive rounded-md border p-4 text-sm whitespace-pre-wrap"
+             data-testid="python-runtime-error"
+             role="alert"
+           >
+-            <span className="font-medium">{t('error-label')}:</span> {errorMessage}
++            <div className="font-medium">
++              {result.error.kind === 'python' ? t('python-error-label') : t('runtime-error-label')}
++            </div>
++            {result.error.kind === 'python' ? (
++              <>
++                <div className="mt-2 font-mono">
++                  {result.error.type}: {result.error.message}
++                </div>
++                <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap font-mono">
++                  {result.error.traceback}
++                </pre>
++              </>
++            ) : (
++              <pre className="mt-2 overflow-auto whitespace-pre-wrap font-mono">
++                {result.error.message || t('unknown-error')}
++              </pre>
++            )}
+           </div>
+         )}
+       </CardContent>
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index ba4cac4fc8d7fef598a673b422b13ab82809d3f4..03837a489629ed51e06197c117ebbb8a565be387 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -5,39 +5,220 @@ vi.mock('client-only', () => ({}));
+ 
+ import { executePython } from './pyodide-runtime';
+ 
++class MockPythonError extends Error {
++  type: string;
++
++  constructor(type: string, message: string) {
++    super(message);
++    this.type = type;
++  }
++}
++
++type OutputHandler = (message: string) => void;
++
++type FakeExecution = (context: {
++  code: string;
++  writeStdout: OutputHandler;
++  writeStderr: OutputHandler;
++}) => Promise<void> | void;
++
++function createRuntime(execute: FakeExecution, pythonErrorMessage = '') {
++  let stdoutHandler: OutputHandler | undefined;
++  let stderrHandler: OutputHandler | undefined;
++
++  const runtime = {
++    ffi: { PythonError: MockPythonError },
++    setStdout: vi.fn((options?: { batched?: OutputHandler }) => {
++      stdoutHandler = options?.batched;
++    }),
++    setStderr: vi.fn((options?: { batched?: OutputHandler }) => {
++      stderrHandler = options?.batched;
++    }),
++    runPython: vi.fn(() => pythonErrorMessage),
++    runPythonAsync: vi.fn(async (code: string) => {
++      await execute({
++        code,
++        writeStdout: (message) => stdoutHandler?.(message),
++        writeStderr: (message) => stderrHandler?.(message),
++      });
++    }),
++  };
++
++  return runtime as unknown as PyodideInterface;
++}
++
+ describe('executePython', () => {
+-  it('serializes executions so their stdout handlers cannot overlap', async () => {
++  it('captures one stdout line', async () => {
++    const runtime = createRuntime(({ writeStdout }) => writeStdout('Test'));
++
++    await expect(executePython(runtime, 'print("Test")')).resolves.toEqual({
++      status: 'success',
++      stdout: 'Test',
++      stderr: '',
++    });
++  });
++
++  it('returns a successful result when code produces no output', async () => {
++    const runtime = createRuntime(() => undefined);
++
++    await expect(executePython(runtime, 'x = 2 + 3')).resolves.toEqual({
++      status: 'success',
++      stdout: '',
++      stderr: '',
++    });
++  });
++
++  it('preserves the order of multiple stdout lines', async () => {
++    const runtime = createRuntime(({ writeStdout }) => {
++      writeStdout('0');
++      writeStdout('1');
++      writeStdout('2');
++    });
++
++    await expect(executePython(runtime, 'for i in range(3): print(i)')).resolves.toEqual({
++      status: 'success',
++      stdout: '0\n1\n2',
++      stderr: '',
++    });
++  });
++
++  it('captures stderr separately from stdout', async () => {
++    const runtime = createRuntime(({ writeStderr }) => writeStderr('warning'));
++
++    await expect(
++      executePython(runtime, 'import sys; print("warning", file=sys.stderr)'),
++    ).resolves.toEqual({
++      status: 'success',
++      stdout: '',
++      stderr: 'warning',
++    });
++  });
++
++  it('captures stdout and stderr in the same execution', async () => {
++    const runtime = createRuntime(({ writeStdout, writeStderr }) => {
++      writeStdout('normal');
++      writeStderr('warning');
++    });
++
++    await expect(executePython(runtime, 'stdout and stderr')).resolves.toEqual({
++      status: 'success',
++      stdout: 'normal',
++      stderr: 'warning',
++    });
++  });
++
++  it('returns structured Python exception details', async () => {
++    const traceback = 'Traceback (most recent call last):\nValueError: M5 test';
++    const runtime = createRuntime(() => {
++      throw new MockPythonError('ValueError', traceback);
++    }, 'M5 test');
++
++    await expect(executePython(runtime, 'raise ValueError("M5 test")')).resolves.toEqual({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      error: {
++        kind: 'python',
++        type: 'ValueError',
++        message: 'M5 test',
++        traceback,
++      },
++    });
++  });
++
++  it('preserves stdout and stderr produced before a Python exception', async () => {
++    const traceback = 'Traceback (most recent call last):\nRuntimeError: broken';
++    const runtime = createRuntime(({ writeStdout, writeStderr }) => {
++      writeStdout('before');
++      writeStderr('stderr before');
++      throw new MockPythonError('RuntimeError', traceback);
++    }, 'broken');
++
++    await expect(executePython(runtime, 'output then error')).resolves.toMatchObject({
++      status: 'error',
++      stdout: 'before',
++      stderr: 'stderr before',
++      error: {
++        kind: 'python',
++        type: 'RuntimeError',
++        message: 'broken',
++        traceback,
++      },
++    });
++  });
++
++  it('does not retain output or errors between executions', async () => {
++    const runtime = createRuntime(({ code, writeStdout }) => {
++      if (code === 'first') {
++        throw new MockPythonError('ValueError', 'ValueError: first');
++      }
++      writeStdout('second');
++    }, 'first');
++
++    await expect(executePython(runtime, 'first')).resolves.toMatchObject({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      error: { kind: 'python', type: 'ValueError' },
++    });
++    await expect(executePython(runtime, 'second')).resolves.toEqual({
++      status: 'success',
++      stdout: 'second',
++      stderr: '',
++    });
++  });
++
++  it('returns technical execution failures as runtime errors', async () => {
++    const runtime = createRuntime(() => {
++      throw new Error('runtime failed');
++    });
++
++    await expect(executePython(runtime, 'code')).resolves.toEqual({
++      status: 'error',
++      stdout: '',
++      stderr: '',
++      error: { kind: 'runtime', message: 'runtime failed' },
++    });
++  });
++
++  it('serializes executions so their stdout and stderr handlers cannot overlap', async () => {
+     let releaseFirstExecution: (() => void) | undefined;
+     const firstExecutionCanFinish = new Promise<void>((resolve) => {
+       releaseFirstExecution = resolve;
+     });
+-    let writeStdout: ((message: string) => void) | undefined;
+-
+-    const runPythonAsync = vi.fn(async (code: string) => {
++    const runtime = createRuntime(async ({ code, writeStdout, writeStderr }) => {
+       if (code === 'first') {
+         await firstExecutionCanFinish;
+       }
+ 
+-      writeStdout?.(`output:${code}`);
++      writeStdout(`stdout:${code}`);
++      writeStderr(`stderr:${code}`);
+     });
+-    const runtime = {
+-      setStdout(options?: { batched?: (message: string) => void }) {
+-        writeStdout = options?.batched;
+-      },
+-      runPythonAsync,
+-    } as unknown as PyodideInterface;
+ 
+     const firstExecution = executePython(runtime, 'first');
+-    await vi.waitFor(() => expect(runPythonAsync).toHaveBeenCalledTimes(1));
++    await vi.waitFor(() => expect(runtime.runPythonAsync).toHaveBeenCalledTimes(1));
+ 
+     const secondExecution = executePython(runtime, 'second');
+     await Promise.resolve();
+-    expect(runPythonAsync).toHaveBeenCalledTimes(1);
++    expect(runtime.runPythonAsync).toHaveBeenCalledTimes(1);
+ 
+     releaseFirstExecution?.();
+ 
+-    await expect(firstExecution).resolves.toBe('output:first');
+-    await expect(secondExecution).resolves.toBe('output:second');
+-    expect(runPythonAsync.mock.calls.map(([code]) => code)).toEqual(['first', 'second']);
++    await expect(firstExecution).resolves.toMatchObject({
++      status: 'success',
++      stdout: 'stdout:first',
++      stderr: 'stderr:first',
++    });
++    await expect(secondExecution).resolves.toMatchObject({
++      status: 'success',
++      stdout: 'stdout:second',
++      stderr: 'stderr:second',
++    });
++    expect(vi.mocked(runtime.runPythonAsync).mock.calls.map(([code]) => code)).toEqual([
++      'first',
++      'second',
++    ]);
++    expect(runtime.setStdout).toHaveBeenLastCalledWith();
++    expect(runtime.setStderr).toHaveBeenLastCalledWith();
+   });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index 0cfb4ecd6337c5ba153ed5b2e193798bc89c3645..0618363d217c278efd15a542d8eb41c70d24a8c0 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -6,6 +6,38 @@ import pyodidePackage from 'pyodide/package.json';
+ let runtimePromise: Promise<PyodideInterface> | undefined;
+ let executionQueue = Promise.resolve();
+ 
++export type PythonExecutionError =
++  | {
++      kind: 'python';
++      type: string;
++      message: string;
++      traceback: string;
++    }
++  | {
++      kind: 'runtime';
++      message: string;
++    };
++
++export type PythonExecutionResult =
++  | {
++      status: 'success';
++      stdout: string;
++      stderr: string;
++    }
++  | {
++      status: 'error';
++      stdout: string;
++      stderr: string;
++      error: PythonExecutionError;
++    };
++
++export function createPythonRuntimeError(error: unknown): PythonExecutionError {
++  return {
++    kind: 'runtime',
++    message: error instanceof Error ? error.message : String(error),
++  };
++}
++
+ export async function loadPythonRuntime(): Promise<PyodideInterface> {
+   const indexURL = `/vendor/pyodide/${pyodidePackage.version}/`;
+   const moduleURL = `${indexURL}pyodide.mjs`;
+@@ -24,20 +56,78 @@ export async function loadPythonRuntime(): Promise<PyodideInterface> {
+   }
+ }
+ 
+-export async function executePython(runtime: PyodideInterface, code: string): Promise<string> {
++function getPythonExceptionMessage(runtime: PyodideInterface, fallback: string): string {
++  try {
++    const message = runtime.runPython('str(__import__("sys").last_exc)');
++    return typeof message === 'string' ? message : fallback;
++  } catch {
++    return fallback;
++  }
++}
++
++function normalizeExecutionError(runtime: PyodideInterface, error: unknown): PythonExecutionError {
++  if (error instanceof runtime.ffi.PythonError) {
++    return {
++      kind: 'python',
++      type: error.type,
++      message: getPythonExceptionMessage(runtime, error.message),
++      traceback: error.message,
++    };
++  }
++
++  return createPythonRuntimeError(error);
++}
++
++export async function executePython(
++  runtime: PyodideInterface,
++  code: string,
++): Promise<PythonExecutionResult> {
+   const execution = executionQueue.then(async () => {
+     const stdout: string[] = [];
+-
+-    runtime.setStdout({
+-      batched: (message) => stdout.push(message),
+-    });
++    const stderr: string[] = [];
++    let executionError: unknown;
+ 
+     try {
++      runtime.setStdout({
++        batched: (message) => stdout.push(message),
++      });
++      runtime.setStderr({
++        batched: (message) => stderr.push(message),
++      });
+       await runtime.runPythonAsync(code);
+-      return stdout.join('\n');
++    } catch (error) {
++      executionError = error;
+     } finally {
+-      runtime.setStdout();
++      try {
++        runtime.setStdout();
++      } catch (error) {
++        executionError ??= error;
++      }
++
++      try {
++        runtime.setStderr();
++      } catch (error) {
++        executionError ??= error;
++      }
+     }
++
++    const capturedOutput = {
++      stdout: stdout.join('\n'),
++      stderr: stderr.join('\n'),
++    };
++
++    if (executionError !== undefined) {
++      return {
++        status: 'error' as const,
++        ...capturedOutput,
++        error: normalizeExecutionError(runtime, executionError),
++      };
++    }
++
++    return {
++      status: 'success' as const,
++      ...capturedOutput,
++    };
+   });
+ 
+   executionQueue = execution.then(
+diff --git a/docs/python-runner/m5-output-errors.md b/docs/python-runner/m5-output-errors.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d0c9fb92c22bc5780055fbcd9738049c7aed0f9
+--- /dev/null
++++ b/docs/python-runner/m5-output-errors.md
+@@ -0,0 +1,187 @@
++# M5 – Python Output and Error Handling
++
++## Goal
++
++M5 replaces the previous stdout-or-thrown-error boundary with a small typed result model. It keeps
++the M4 execution flow, assistant-only gating, per-block state, shared main-thread runtime, and
++serialized execution while separating stdout, stderr, Python exceptions, and technical runtime
++errors.
++
++## Previous State
++
++`executePython(runtime, code)` returned a stdout string and propagated every Python or JavaScript
++error. `CodeBlock` caught the unknown error and rendered its message as a Python error. stderr was
++not captured, and stdout produced before an exception was lost with the rejected promise.
++
++## Runtime Result Model
++
++`pyodide-runtime.ts` exports these actual result and error types:
++
++```ts
++type PythonExecutionError =
++  | {
++      kind: 'python';
++      type: string;
++      message: string;
++      traceback: string;
++    }
++  | {
++      kind: 'runtime';
++      message: string;
++    };
++
++type PythonExecutionResult =
++  | {
++      status: 'success';
++      stdout: string;
++      stderr: string;
++    }
++  | {
++      status: 'error';
++      stdout: string;
++      stderr: string;
++      error: PythonExecutionError;
++    };
++```
++
++Expected code-execution failures are returned as data. Runtime loading remains a separate async
++operation which can reject; `createPythonRuntimeError` normalizes such loader failures before they
++enter UI state.
++
++## stdout Handling
++
++Each execution installs Pyodide's supported batched stdout handler. Handler calls are collected in
++order and joined with newline characters. The arrays are local to one queued execution, so output
++does not leak into later runs. Successful code without output returns an empty string.
++
++The batched API reports complete lines without their newline as well as explicitly flushed partial
++lines without distinguishing the two. Joining batches preserves normal `print()` output and is the
++smallest behavior consistent with the existing M3/M4 implementation. It is not a byte-perfect
++terminal stream.
++
++## stderr Handling
++
++Each execution also installs Pyodide's supported `setStderr({ batched })` handler. stderr is stored
++separately from stdout and returned in every result. The UI renders it in its own localized
++`Error output` section as plain text.
++
++Reference: <https://pyodide.org/en/stable/usage/streams.html>
++
++## Python Exceptions
++
++Pyodide converts Python exceptions to `runtime.ffi.PythonError`. M5 uses `instanceof` against that
++runtime class instead of parsing a traceback string to identify the category. `PythonError.type`
++provides the exception class name, and `PythonError.message` provides Pyodide's formatted traceback.
++
++The short Python exception message is read as a string inside Python from `sys.last_exc`. This
++avoids retaining a `PyProxy` or Python stack-frame reference. If that lookup unexpectedly fails,
++the formatted Pyodide message is retained as the fallback message.
++
++Reference: <https://pyodide.org/en/stable/usage/type-conversions.html#errors>
++
++## Runtime Errors
++
++Errors that are not `runtime.ffi.PythonError` become `{ kind: 'runtime', message }`. Loader failures
++are normalized to the same error variant by the caller. The UI therefore labels technical failures
++as Python environment errors rather than claiming that the submitted Python code is invalid.
++
++## Output Preservation on Failure
++
++stdout and stderr arrays remain available when `runPythonAsync` throws. The resulting error object
++contains both captured streams and the normalized error. The UI renders any captured streams before
++the error details.
++
++## Execution Serialization
++
++The M4 module-level promise chain remains in place. Each execution installs and owns both handlers
++only after the preceding execution settles. A rejected internal promise is still converted to a
++settled queue tail so later runs continue.
++
++Both handlers are reset independently in `finally`. If setup, execution, or handler cleanup throws,
++the first technical failure is returned while cleanup of the other handler is still attempted.
++
++## UI Representation
++
++`CodeBlock` stores a normalized `PythonExecutionResult`; it does not inspect Pyodide objects.
++
++- stdout is rendered as plain text under a localized output heading.
++- stderr is rendered as plain text in a separate, restrained error-output section.
++- a successful execution with neither stream shows the existing localized no-output message.
++- a Python error shows its type and message plus a bounded, scrollable plain-text traceback.
++- a technical failure uses a distinct localized Python-environment heading.
++
++The existing run/copy toolbar, syntax highlighting, code layout, exact `python` identifier,
++assistant-only gating, and streaming gating are unchanged.
++
++## Files Changed
++
++- `apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts`
++- `apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts`
++- `apps/chat-bot/src/components/chat/code-block.tsx`
++- `apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx`
++- `apps/chat-bot/messages/ar.json`
++- `apps/chat-bot/messages/de.json`
++- `apps/chat-bot/messages/en.json`
++- `apps/chat-bot/messages/fr.json`
++- `apps/chat-bot/messages/it.json`
++- `docs/python-runner/m5-output-errors.md`
++
++## Tests
++
++The focused runtime tests cover:
++
++- one stdout line and multiple ordered stdout lines;
++- successful execution without output;
++- stderr alone and stdout plus stderr;
++- structured Python exceptions;
++- stdout and stderr retained before an exception;
++- clean output and error state on the next run;
++- technical runtime-error classification;
++- serialized handler ownership and handler reset.
++
++The repository quality gates and production build are recorded in the completion report after their
++final execution.
++
++No component-test library is currently configured for the Node-based chat-app Vitest setup, so M5
++does not add a new framework solely for UI assertions. The result UI was verified in the browser.
++
++## Browser Verification
++
++The local authenticated chat at `http://localhost:3000` was verified with headless Google Chrome
++against a temporary conversation which was deleted afterward.
++
++- Four assistant Python blocks exposed four run actions.
++- `print("Hallo"); print(2 + 3)` displayed `Hallo` followed by `5`.
++- stdout and explicit stderr appeared in separate sections.
++- `print("vor dem Fehler")` remained visible beside the structured `ValueError: Browser M5` and
++  traceback.
++- A following block displayed `funktioniert wieder` without previous output or error state.
++- User Python and JavaScript blocks exposed no additional run actions.
++- The first chat execution requested the same five Pyodide files from
++  `/vendor/pyodide/314.0.7/`; later chat executions added no requests and no third-party request was
++  observed.
++- `/python-runtime-poc` displayed `Hallo aus Python` and `5`; its second execution reused the
++  runtime without more asset requests.
++
++## Known Limitations
++
++- Python still runs on the browser main thread and can block the UI.
++- There is no timeout, cancellation, interruption, memory limit, or security sandbox.
++- Runtime globals persist and executions are globally serialized.
++- Batched Pyodide handlers cannot distinguish a completed line from a manually flushed partial
++  line, so this is structured text capture rather than terminal emulation.
++- Python exception details are limited to the structured type and formatted traceback exposed by
++  Pyodide plus the short message read from `sys.last_exc`.
++- Output is unbounded; the UI constrains traceback height but no runtime output-size limit exists.
++
++## Scope Boundary to M6
++
++M5 does not add a Web Worker or change the public result semantics in anticipation of one. M6 can
++move execution behind a worker message boundary while preserving the `PythonExecutionResult`
++shape and the existing UI.
++
++## Open Questions
++
++- Should M6 transfer complete results only, or stream stdout/stderr events before completion?
++- Should output-size limits be introduced with the worker protocol or with later security work?
++- Should queued executions eventually expose a distinct waiting state?

@@ -1,0 +1,30 @@
+From e26b7bd49a599ee5f37a3742f117e0c1cb58cdfa Mon Sep 17 00:00:00 2001
+From: perazapedr <pedro.perazagonzalez@uni-siegen.de>
+Date: Thu, 26 Nov 2026 15:18:08 +0100
+Subject: docs: document Python runner research edition
+
+
+diff --git a/README.md b/README.md
+index 035b5cddfc21aae40595f6c9a45a0da4849ea9b5..47c4f14af8c510742b265d1bc71cc52da1934207 100644
+--- a/README.md
++++ b/README.md
+@@ -1,9 +1,19 @@
+ # AIS.chat
+ 
++## Modified research edition
++
++This research and development prototype is a modified version of [FWU-DE/ais-chat](https://github.com/FWU-DE/ais-chat), based on commit `c54ae7bbb4f24d1e0b779d622c77ad46e12a013e`. It incorporates Python Runner development through 13 November 2026. The publication notice was added on 26 November 2026. You may reuse the source code under the [GNU Affero General Public License, version 3](LICENSE).
++
++Users can run Python code blocks from assistant messages in their browser. Pyodide runs Python in a Web Worker with the standard library, NumPy for numerical calculations, and Matplotlib for visualization. The runner displays text, static PNG charts and GIF animations, and offers PDF downloads. DOCX and XLSX export are unsupported. The runner keeps output in the chat interface without automatically sending it back to the language model. The model may run on an external service.
++
++The worker is not a fully isolated sandbox and can make network requests through browser and Pyodide APIs. Execution time and output sizes are limited. See the [Python Runner contract](docs/python-runner/limitations.md) and the [local development instructions](#local-development-from-source). Configure your own provider credentials for real model calls.
++
+ ## Self-Hosted / Quick Start
+ 
+ This guide helps you run AIS.chat using pre-built Docker images with minimal configuration.
+ 
++The Quick Start uses pre-built FWU upstream images, which may omit the Python Runner changes described here. To run this research edition, follow the [local development instructions](#local-development-from-source) using this repository's source code.
++
+ > [!NOTE]
+ > The Docker Compose setup and credentials described in this section are intended **only for local exploration and testing**.
+ > They use hard-coded default secrets and users and are **not safe for production deployments**.

@@ -1,0 +1,1170 @@
+From 30780c62a48f54376bf60d216f22847379d8686a Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 22 Sep 2026 02:13:10 +0200
+Subject: feat(chat-bot): separate Python warnings from stderr errors
+
+
+diff --git a/apps/chat-bot/messages/ar.json b/apps/chat-bot/messages/ar.json
+index 4e21f80567badd9ffe7767948f795b4e90977e07..3242d69b56d24291bb12df9ed99a0a5e5567b9cb 100644
+--- a/apps/chat-bot/messages/ar.json
++++ b/apps/chat-bot/messages/ar.json
+@@ -58,7 +58,8 @@
+     "loading": "جارٍ تحميل Python…",
+     "running": "جارٍ التنفيذ…",
+     "output": "المخرجات",
+-    "stderr": "مخرجات الخطأ",
++    "warnings": "التحذيرات",
++    "stderr": "مخرجات التشخيص (stderr)",
+     "no-output": "لا توجد مخرجات",
+     "error": "خطأ Python",
+     "cancelled": "تم إيقاف تنفيذ Python.",
+@@ -76,6 +77,7 @@
+     "run": "اختبار Python",
+     "run-error": "اختبار الخطأ",
+     "run-matplotlib": "اختبار Matplotlib",
++    "run-warning": "اختبار التحذير",
+     "working": "Python قيد التشغيل",
+     "status-label": "الحالة",
+     "status": {
+@@ -86,7 +88,8 @@
+       "error": "خطأ"
+     },
+     "output-label": "stdout",
+-    "stderr-label": "stderr",
++    "warnings-label": "التحذيرات:",
++    "stderr-label": "مخرجات التشخيص (stderr)",
+     "plot-label": "مخرجات المخطط",
+     "plot-alt": "مخطط بايثون {index}",
+     "no-output": "لا يوجد إخراج",
+diff --git a/apps/chat-bot/messages/de.json b/apps/chat-bot/messages/de.json
+index ca273285dea4c1017ac4af01f7b73e9cae29b0be..d899961ecd1479541edd2d24c2f7133781852650 100644
+--- a/apps/chat-bot/messages/de.json
++++ b/apps/chat-bot/messages/de.json
+@@ -866,7 +866,8 @@
+     "loading": "Python wird geladen …",
+     "running": "Wird ausgeführt …",
+     "output": "Ausgabe",
+-    "stderr": "Fehlerausgabe",
++    "warnings": "Warnungen",
++    "stderr": "Diagnoseausgabe (stderr)",
+     "no-output": "Keine Ausgabe",
+     "error": "Python-Fehler",
+     "cancelled": "Die Python-Ausführung wurde gestoppt.",
+@@ -884,6 +885,7 @@
+     "run": "Python testen",
+     "run-error": "Fehler testen",
+     "run-matplotlib": "Matplotlib testen",
++    "run-warning": "Warnung testen",
+     "working": "Python wird ausgeführt",
+     "status-label": "Status",
+     "status": {
+@@ -894,7 +896,8 @@
+       "error": "Fehler"
+     },
+     "output-label": "stdout",
+-    "stderr-label": "stderr",
++    "warnings-label": "Warnungen:",
++    "stderr-label": "Diagnoseausgabe (stderr)",
+     "plot-label": "Plot-Ausgabe",
+     "plot-alt": "Python-Plot {index}",
+     "no-output": "Keine Ausgabe",
+diff --git a/apps/chat-bot/messages/en.json b/apps/chat-bot/messages/en.json
+index eec36b98502d6479e727bcd58722445f169441f0..50dd315cf150f9f541a1f0876e16c65547e861df 100644
+--- a/apps/chat-bot/messages/en.json
++++ b/apps/chat-bot/messages/en.json
+@@ -58,7 +58,8 @@
+     "loading": "Loading Python…",
+     "running": "Running…",
+     "output": "Output",
+-    "stderr": "Error output",
++    "warnings": "Warnings",
++    "stderr": "Diagnostic output (stderr)",
+     "no-output": "No output",
+     "error": "Python error",
+     "cancelled": "Python execution was stopped.",
+@@ -76,6 +77,7 @@
+     "run": "Test Python",
+     "run-error": "Test error",
+     "run-matplotlib": "Test Matplotlib",
++    "run-warning": "Test warning",
+     "working": "Python is running",
+     "status-label": "Status",
+     "status": {
+@@ -86,7 +88,8 @@
+       "error": "Error"
+     },
+     "output-label": "stdout",
+-    "stderr-label": "stderr",
++    "warnings-label": "Warnings:",
++    "stderr-label": "Diagnostic output (stderr)",
+     "plot-label": "Plot output",
+     "plot-alt": "Python plot {index}",
+     "no-output": "No output",
+diff --git a/apps/chat-bot/messages/fr.json b/apps/chat-bot/messages/fr.json
+index 87ee77993aa34da235141a6d278db4c960e5833b..7747839a8221011444fc506e53d2d3fcad61b626 100644
+--- a/apps/chat-bot/messages/fr.json
++++ b/apps/chat-bot/messages/fr.json
+@@ -58,7 +58,8 @@
+     "loading": "Chargement de Python…",
+     "running": "Exécution…",
+     "output": "Sortie",
+-    "stderr": "Sortie d’erreur",
++    "warnings": "Avertissements",
++    "stderr": "Sortie de diagnostic (stderr)",
+     "no-output": "Aucune sortie",
+     "error": "Erreur Python",
+     "cancelled": "L’exécution de Python a été arrêtée.",
+@@ -76,6 +77,7 @@
+     "run": "Tester Python",
+     "run-error": "Tester une erreur",
+     "run-matplotlib": "Tester Matplotlib",
++    "run-warning": "Tester un avertissement",
+     "working": "Python est en cours d’exécution",
+     "status-label": "État",
+     "status": {
+@@ -86,7 +88,8 @@
+       "error": "Erreur"
+     },
+     "output-label": "stdout",
+-    "stderr-label": "stderr",
++    "warnings-label": "Avertissements :",
++    "stderr-label": "Sortie de diagnostic (stderr)",
+     "plot-label": "Sortie graphique",
+     "plot-alt": "Graphique Python {index}",
+     "no-output": "Aucune sortie",
+diff --git a/apps/chat-bot/messages/it.json b/apps/chat-bot/messages/it.json
+index 84295d5d37a38d7926457f81549d4fa6efb5e948..92fd19b1843ebeefe180baf1ca228d7335e1a1aa 100644
+--- a/apps/chat-bot/messages/it.json
++++ b/apps/chat-bot/messages/it.json
+@@ -58,7 +58,8 @@
+     "loading": "Caricamento di Python…",
+     "running": "Esecuzione…",
+     "output": "Output",
+-    "stderr": "Output degli errori",
++    "warnings": "Avvisi",
++    "stderr": "Output diagnostico (stderr)",
+     "no-output": "Nessun output",
+     "error": "Errore Python",
+     "cancelled": "L'esecuzione di Python è stata interrotta.",
+@@ -76,6 +77,7 @@
+     "run": "Testa Python",
+     "run-error": "Testa errore",
+     "run-matplotlib": "Testa Matplotlib",
++    "run-warning": "Testa avviso",
+     "working": "Python è in esecuzione",
+     "status-label": "Stato",
+     "status": {
+@@ -86,7 +88,8 @@
+       "error": "Errore"
+     },
+     "output-label": "stdout",
+-    "stderr-label": "stderr",
++    "warnings-label": "Avvisi:",
++    "stderr-label": "Output diagnostico (stderr)",
+     "plot-label": "Output grafico",
+     "plot-alt": "Grafico Python {index}",
+     "no-output": "Nessun output",
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index a78ca821961a7f3ae783cac91839548ef4cb295f..3cf602e3b7468c1468b460d271d99107d277dc9d 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ 
+-import { PlayIcon } from '@phosphor-icons/react';
++import { PlayIcon, WarningIcon } from '@phosphor-icons/react';
+ import { Button } from '@ui/components/button';
+ import { Spinner } from '@ui/components/spinner';
+ import { useTranslations } from 'next-intl';
+@@ -76,6 +76,7 @@ export default function CodeBlock({
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        warnings: [],
+         plots: [],
+         error: createPythonRuntimeError(error),
+       });
+@@ -158,12 +159,39 @@ export default function CodeBlock({
+           <pre className="overflow-auto whitespace-pre-wrap font-mono">{result.stdout}</pre>
+         </div>
+       )}
++      {isPythonExecutable && result?.warnings && result.warnings.length > 0 && (
++        <div
++          className="border-warning/40 bg-warning/10 border-x border-b p-3 text-foreground"
++          data-testid="python-code-warnings"
++        >
++          <div className="mb-2 flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-200">
++            <WarningIcon
++              className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
++              aria-hidden="true"
++            />
++            <span>{t('warnings')}</span>
++          </div>
++          <div className="flex flex-col gap-2">
++            {result.warnings.map((warning, index) => (
++              <div key={index} className="font-mono text-xs">
++                <span className="font-semibold text-amber-800 dark:text-amber-300">
++                  {warning.category}
++                </span>
++                {warning.lineNumber !== undefined && (
++                  <span className="text-muted-foreground"> (line {warning.lineNumber})</span>
++                )}
++                : <span>{warning.message}</span>
++              </div>
++            ))}
++          </div>
++        </div>
++      )}
+       {isPythonExecutable && result?.stderr && (
+         <div
+-          className="border-destructive/30 bg-destructive/5 border-x border-b p-3"
++          className="border-x border-b bg-muted/60 p-3 text-foreground"
+           data-testid="python-code-stderr"
+         >
+-          <div className="mb-2 font-medium">{t('stderr')}</div>
++          <div className="mb-2 font-medium text-muted-foreground">{t('stderr')}</div>
+           <pre className="overflow-auto whitespace-pre-wrap font-mono">{result.stderr}</pre>
+         </div>
+       )}
+@@ -190,6 +218,7 @@ export default function CodeBlock({
+         result?.status === 'success' &&
+         !result.stdout &&
+         !result.stderr &&
++        (!result.warnings || result.warnings.length === 0) &&
+         (!result.plots || result.plots.length === 0) && (
+           <div className="border-x border-b bg-muted p-3" data-testid="python-code-output">
+             <pre className="whitespace-pre-wrap font-mono">{t('no-output')}</pre>
+diff --git a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+index c3b96e73b8ea57c047c6609b4a28e56240960558..a2f756f04a75d469fbc8864804d0a8a815c11d80 100644
+--- a/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
++++ b/apps/chat-bot/src/components/python-runner/python-runtime-poc.tsx
+@@ -39,6 +39,10 @@ y = x**2
+ plt.plot(x, y)
+ plt.title("Parabel")
+ plt.show()`;
++const WARNING_CODE = `import warnings
++
++warnings.warn("Beispiel-Warnung aus Python", UserWarning)
++print("Berechnung trotz Warnung erfolgreich")`;
+ 
+ export function PythonRuntimePoc() {
+   const t = useTranslations('python-runtime-poc');
+@@ -75,6 +79,7 @@ export function PythonRuntimePoc() {
+       (
+         window as unknown as { __cancelCurrentExecution: typeof cancelCurrentExecution }
+       ).__cancelCurrentExecution = cancelCurrentExecution;
++      (window as unknown as { __runSnippet: (code: string) => Promise<void> }).__runSnippet = run;
+     }
+   }, []);
+ 
+@@ -93,6 +98,7 @@ export function PythonRuntimePoc() {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        warnings: [],
+         plots: [],
+         error: createPythonRuntimeError(error),
+       });
+@@ -133,6 +139,9 @@ export function PythonRuntimePoc() {
+           <Button disabled={isBusy} variant="outline" onClick={() => run(MATPLOTLIB_CODE)}>
+             {t('run-matplotlib')}
+           </Button>
++          <Button disabled={isBusy} variant="outline" onClick={() => run(WARNING_CODE)}>
++            {t('run-warning')}
++          </Button>
+         </div>
+ 
+         <div aria-live="polite" className="text-sm" data-testid="python-runtime-status">
+@@ -143,7 +152,7 @@ export function PythonRuntimePoc() {
+           <div>
+             <div className="mb-2 text-sm font-medium">{t('output-label')}</div>
+             <pre
+-              className="bg-muted min-h-20 whitespace-pre-wrap rounded-md p-4 text-sm"
++              className="bg-muted min-h-20 whitespace-pre-wrap rounded-md p-4 text-sm font-mono"
+               data-testid="python-runtime-output"
+             >
+               {result.stdout}
+@@ -151,10 +160,37 @@ export function PythonRuntimePoc() {
+           </div>
+         )}
+ 
++        {result?.warnings && result.warnings.length > 0 && (
++          <div>
++            <div className="mb-2 text-sm font-medium">{t('warnings-label')}</div>
++            <div
++              className="border-warning/40 bg-warning/10 rounded-md border p-4 text-sm font-mono flex flex-col gap-2"
++              data-testid="python-runtime-warnings"
++            >
++              {result.warnings.map((w, index) => (
++                <div key={index}>
++                  <span className="font-semibold text-amber-800 dark:text-amber-300">
++                    {w.category}
++                  </span>
++                  {w.lineNumber !== undefined && (
++                    <span className="text-muted-foreground"> (line {w.lineNumber})</span>
++                  )}
++                  : <span>{w.message}</span>
++                </div>
++              ))}
++            </div>
++          </div>
++        )}
++
+         {result?.stderr && (
+           <div>
+-            <div className="mb-2 text-sm font-medium">{t('stderr-label')}</div>
+-            <pre className="bg-muted whitespace-pre-wrap rounded-md p-4 text-sm">
++            <div className="mb-2 text-sm font-medium text-muted-foreground">
++              {t('stderr-label')}
++            </div>
++            <pre
++              className="bg-muted/60 whitespace-pre-wrap rounded-md p-4 text-sm font-mono"
++              data-testid="python-runtime-stderr"
++            >
+               {result.stderr}
+             </pre>
+           </div>
+@@ -181,6 +217,7 @@ export function PythonRuntimePoc() {
+         {result?.status === 'success' &&
+           !result.stdout &&
+           !result.stderr &&
++          (!result.warnings || result.warnings.length === 0) &&
+           (!result.plots || result.plots.length === 0) && (
+             <div className="bg-muted rounded-md p-4 text-sm" data-testid="python-runtime-output">
+               {t('no-output')}
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index f7e1c4431cdeb86cb1a88c595f4f58b6a790c550..6962cd3ee6a97b57d95e854a24ecbf40edcb9610 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -10,7 +10,9 @@ import {
+   extractPngDimensions,
+   resetMatplotlibConfigured,
+   resetMatplotlibState,
++  resetWarningBridgeConfigured,
+ } from './pyodide-runtime';
++import type { PythonWarning } from './python-runtime-types';
+ 
+ class MockPythonError extends Error {
+   type: string;
+@@ -27,6 +29,7 @@ type FakeExecution = (context: {
+   code: string;
+   writeStdout: OutputHandler;
+   writeStderr: OutputHandler;
++  emitWarning: (warning: PythonWarning) => void;
+ }) => Promise<void> | void;
+ 
+ function createRuntime(
+@@ -37,6 +40,9 @@ function createRuntime(
+     loadPackageError?: Error;
+     findImportsError?: Error;
+     mockPlots?: Uint8Array[];
++    mockWarnings?: PythonWarning[];
++    stopCaptureError?: Error;
++    onCaptureFigures?: (emitWarning: (warning: PythonWarning) => void) => void;
+   } = {},
+ ) {
+   let stdoutHandler: OutputHandler | undefined;
+@@ -44,10 +50,38 @@ function createRuntime(
+   const loadedPackages = options.loadedPackages ?? {};
+   const pendingPlots = options.mockPlots ? [...options.mockPlots] : [];
+   const currentPlots: Uint8Array[] = [];
++  const pendingWarnings = options.mockWarnings ? [...options.mockWarnings] : [];
++  const currentWarnings: PythonWarning[] = [];
++
++  const emitWarning = (warning: PythonWarning) => {
++    currentWarnings.push(warning);
++  };
++
++  const mockWarningBridge = {
++    start_capture: vi.fn(() => {
++      currentWarnings.splice(0, currentWarnings.length, ...pendingWarnings);
++    }),
++    stop_capture: vi.fn(() => {
++      if (options.stopCaptureError) {
++        throw options.stopCaptureError;
++      }
++      return {
++        toJs: () =>
++          currentWarnings.map((w) => ({
++            category: w.category,
++            message: w.message,
++            filename: w.filename,
++            lineno: (w as any).lineno ?? w.lineNumber,
++          })),
++        destroy: vi.fn(),
++      };
++    }),
++  };
+ 
+   const mockBridge = {
+     captured_plots: currentPlots,
+     capture_figures: vi.fn(() => {
++      options.onCaptureFigures?.(emitWarning);
+       currentPlots.push(...pendingPlots.splice(0, pendingPlots.length));
+     }),
+     reset_matplotlib_state: vi.fn(() => {
+@@ -121,6 +155,16 @@ function createRuntime(
+       if (typeof code === 'string' && code.includes('_ais_plot_bridge')) {
+         return mockBridge;
+       }
++      if (typeof code === 'string' && code.includes('_ais_warning_bridge')) {
++        if (code.includes('start_capture')) {
++          mockWarningBridge.start_capture();
++          return undefined;
++        }
++        if (code.includes('stop_capture')) {
++          return mockWarningBridge.stop_capture();
++        }
++        return mockWarningBridge;
++      }
+       return pythonErrorMessage;
+     }),
+     toPy: vi.fn((obj: Record<string, unknown>) => ({
+@@ -132,6 +176,7 @@ function createRuntime(
+         code,
+         writeStdout: (message) => stdoutHandler?.(message),
+         writeStderr: (message) => stderrHandler?.(message),
++        emitWarning,
+       });
+     }),
+   };
+@@ -142,6 +187,7 @@ function createRuntime(
+ describe('executePython', () => {
+   beforeEach(() => {
+     resetMatplotlibConfigured();
++    resetWarningBridgeConfigured();
+   });
+ 
+   it('captures one stdout line', async () => {
+@@ -151,6 +197,7 @@ describe('executePython', () => {
+       status: 'success',
+       stdout: 'Test',
+       stderr: '',
++      warnings: [],
+       plots: [],
+     });
+   });
+@@ -162,6 +209,7 @@ describe('executePython', () => {
+       status: 'success',
+       stdout: '',
+       stderr: '',
++      warnings: [],
+       plots: [],
+     });
+   });
+@@ -177,6 +225,7 @@ describe('executePython', () => {
+       status: 'success',
+       stdout: '0\n1\n2',
+       stderr: '',
++      warnings: [],
+       plots: [],
+     });
+   });
+@@ -190,6 +239,7 @@ describe('executePython', () => {
+       status: 'success',
+       stdout: '',
+       stderr: 'warning',
++      warnings: [],
+       plots: [],
+     });
+   });
+@@ -204,6 +254,7 @@ describe('executePython', () => {
+       status: 'success',
+       stdout: 'normal',
+       stderr: 'warning',
++      warnings: [],
+       plots: [],
+     });
+   });
+@@ -218,6 +269,7 @@ describe('executePython', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      warnings: [],
+       plots: [],
+       error: {
+         kind: 'python',
+@@ -280,6 +332,7 @@ describe('executePython', () => {
+       status: 'success',
+       stdout: 'second',
+       stderr: '',
++      warnings: [],
+       plots: [],
+     });
+   });
+@@ -293,6 +346,7 @@ describe('executePython', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      warnings: [],
+       plots: [],
+       error: { kind: 'runtime', message: 'runtime failed' },
+     });
+@@ -561,6 +615,7 @@ describe('executePython', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        warnings: [],
+         plots: [],
+         error: {
+           kind: 'runtime',
+@@ -583,6 +638,7 @@ describe('executePython', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        warnings: [],
+         plots: [],
+         error: {
+           kind: 'python',
+@@ -817,4 +873,247 @@ describe('executePython', () => {
+       expect(() => resetMatplotlibState(runtime)).not.toThrow();
+     });
+   });
++
++  describe('structured warnings capture', () => {
++    it('captures Python warnings structured without polluting stderr', async () => {
++      const warning: PythonWarning = {
++        category: 'UserWarning',
++        message: 'AIS_WARNING_TEST',
++        filename: '<stdin>',
++        lineNumber: 3,
++      };
++      const runtime = createRuntime(({ writeStdout, emitWarning }) => {
++        writeStdout('RESULT_OK');
++        emitWarning(warning);
++      });
++
++      const result = await executePython(
++        runtime,
++        'import warnings\nwarnings.warn("AIS_WARNING_TEST", UserWarning)\nprint("RESULT_OK")',
++      );
++
++      expect(result).toEqual({
++        status: 'success',
++        stdout: 'RESULT_OK',
++        stderr: '',
++        warnings: [warning],
++        plots: [],
++      });
++    });
++
++    it('captures NumPy RuntimeWarning cleanly with status success and empty stderr', async () => {
++      const numpyWarning: PythonWarning = {
++        category: 'RuntimeWarning',
++        message: 'Mean of empty slice',
++        filename: '<string>',
++        lineNumber: 2,
++      };
++      const runtime = createRuntime(({ writeStdout, emitWarning }) => {
++        emitWarning(numpyWarning);
++        writeStdout('nan');
++      });
++
++      const result = await executePython(runtime, 'import numpy as np\nprint(np.mean([]))');
++
++      expect(result).toEqual({
++        status: 'success',
++        stdout: 'nan',
++        stderr: '',
++        warnings: [numpyWarning],
++        plots: [],
++      });
++    });
++
++    it('captures manual stderr output separately from warnings', async () => {
++      const runtime = createRuntime(({ writeStdout, writeStderr }) => {
++        writeStdout('regular output');
++        writeStderr('diagnostic log line');
++      });
++
++      const result = await executePython(
++        runtime,
++        'import sys\nprint("regular output")\nprint("diagnostic log line", file=sys.stderr)',
++      );
++
++      expect(result).toEqual({
++        status: 'success',
++        stdout: 'regular output',
++        stderr: 'diagnostic log line',
++        warnings: [],
++        plots: [],
++      });
++    });
++
++    it('captures both warnings and runtime exceptions when both occur', async () => {
++      const warning: PythonWarning = {
++        category: 'UserWarning',
++        message: 'Warning before crash',
++        filename: '<string>',
++        lineNumber: 2,
++      };
++      const traceback = 'Traceback (most recent call last):\nValueError: intentional crash';
++      const runtime = createRuntime(({ emitWarning }) => {
++        emitWarning(warning);
++        throw new MockPythonError('ValueError', traceback);
++      }, 'intentional crash');
++
++      const result = await executePython(
++        runtime,
++        'import warnings\nwarnings.warn("Warning before crash")\nraise ValueError("intentional crash")',
++      );
++
++      expect(result).toEqual({
++        status: 'error',
++        stdout: '',
++        stderr: '',
++        warnings: [warning],
++        plots: [],
++        error: {
++          kind: 'python',
++          type: 'ValueError',
++          message: 'intentional crash',
++          traceback,
++        },
++      });
++    });
++
++    it('supports simultaneous output across stdout, warnings, stderr, and fatal errors', async () => {
++      const warning: PythonWarning = {
++        category: 'FutureWarning',
++        message: 'Deprecating soon',
++        filename: '<string>',
++        lineNumber: 2,
++      };
++      const traceback = 'Traceback (most recent call last):\nRuntimeError: fatal explosion';
++      const runtime = createRuntime(({ writeStdout, writeStderr, emitWarning }) => {
++        writeStdout('step 1 passed');
++        emitWarning(warning);
++        writeStderr('diagnostic checkpoint reached');
++        throw new MockPythonError('RuntimeError', traceback);
++      }, 'fatal explosion');
++
++      const result = await executePython(runtime, 'four channel test');
++
++      expect(result).toEqual({
++        status: 'error',
++        stdout: 'step 1 passed',
++        stderr: 'diagnostic checkpoint reached',
++        warnings: [warning],
++        plots: [],
++        error: {
++          kind: 'python',
++          type: 'RuntimeError',
++          message: 'fatal explosion',
++          traceback,
++        },
++      });
++    });
++
++    it('captures plots and warnings simultaneously when Matplotlib emits warnings', async () => {
++      const buffer = new Uint8Array(24);
++      buffer.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
++      new DataView(buffer.buffer).setUint32(16, 640, false);
++      new DataView(buffer.buffer).setUint32(20, 480, false);
++
++      const warning: PythonWarning = {
++        category: 'UserWarning',
++        message: 'No artists with labels found to put in legend.',
++        filename: '<string>',
++        lineNumber: 4,
++      };
++
++      const runtime = createRuntime(
++        ({ emitWarning }) => {
++          emitWarning(warning);
++        },
++        '',
++        {
++          mockPlots: [buffer],
++        },
++      );
++
++      const result = await executePython(
++        runtime,
++        'import matplotlib.pyplot as plt\nplt.plot([1, 2])\nplt.legend()\nplt.show()',
++      );
++
++      expect(result.status).toBe('success');
++      expect(result.stderr).toBe('');
++      expect(result.warnings).toEqual([warning]);
++      expect(result.plots).toHaveLength(1);
++      expect(result.plots[0]?.data).toEqual(buffer);
++    });
++
++    it('captures warnings emitted during figure capture in result.warnings', async () => {
++      const buffer = new Uint8Array(24);
++      buffer.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
++      new DataView(buffer.buffer).setUint32(16, 640, false);
++      new DataView(buffer.buffer).setUint32(20, 480, false);
++
++      const captureWarning: PythonWarning = {
++        category: 'UserWarning',
++        message: 'tight_layout warning during savefig',
++        filename: 'matplotlib/figure.py',
++        lineNumber: 100,
++      };
++
++      const runtime = createRuntime(() => undefined, '', {
++        mockPlots: [buffer],
++        onCaptureFigures: (emitWarning) => {
++          emitWarning(captureWarning);
++        },
++      });
++
++      const result = await executePython(
++        runtime,
++        'import matplotlib.pyplot as plt\nplt.plot([1, 2])\nplt.show()',
++      );
++
++      expect(result.status).toBe('success');
++      expect(result.stderr).toBe('');
++      expect(result.warnings).toEqual([captureWarning]);
++      expect(result.plots).toHaveLength(1);
++    });
++
++    it('preserves user execution error when warning bridge stop_capture throws', async () => {
++      const userTraceback = 'Traceback...\nValueError: user code blew up';
++      const runtime = createRuntime(
++        () => {
++          throw new MockPythonError('ValueError', userTraceback);
++        },
++        'user code blew up',
++        {
++          stopCaptureError: new Error('Warning bridge teardown failed'),
++        },
++      );
++
++      const result = await executePython(runtime, 'raise ValueError("user code blew up")');
++
++      expect(result).toMatchObject({
++        status: 'error',
++        error: {
++          kind: 'python',
++          type: 'ValueError',
++          message: 'user code blew up',
++          traceback: userTraceback,
++        },
++      });
++    });
++
++    it('reports warning bridge stop_capture failure as runtime error if user code succeeded', async () => {
++      const runtime = createRuntime(() => undefined, '', {
++        stopCaptureError: new Error('Warning bridge teardown failed'),
++      });
++
++      const result = await executePython(runtime, 'x = 1');
++
++      expect(result).toMatchObject({
++        status: 'error',
++        error: {
++          kind: 'runtime',
++          message: 'Warning bridge teardown failed',
++        },
++      });
++    });
++  });
+ });
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index e3db01533c385a6221d724a7b6436d33f40b9a3f..78eb9e082017e324a89d5a96bd72171aaa28de69 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -6,16 +6,22 @@ import {
+   type PythonExecutionError,
+   type PythonExecutionResult,
+   type PythonPlot,
++  type PythonWarning,
+ } from './python-runtime-types';
+ 
+ let runtimePromise: Promise<PyodideInterface> | undefined;
+ let executionQueue = Promise.resolve();
+ let isMatplotlibConfigured = false;
++let isWarningBridgeConfigured = false;
+ 
+ export function resetMatplotlibConfigured(): void {
+   isMatplotlibConfigured = false;
+ }
+ 
++export function resetWarningBridgeConfigured(): void {
++  isWarningBridgeConfigured = false;
++}
++
+ export async function loadPythonRuntime(): Promise<PyodideInterface> {
+   const indexURL = new URL(`/vendor/pyodide/${pyodidePackage.version}/`, globalThis.location.origin)
+     .href;
+@@ -32,6 +38,7 @@ export async function loadPythonRuntime(): Promise<PyodideInterface> {
+   } catch (error) {
+     runtimePromise = undefined;
+     isMatplotlibConfigured = false;
++    isWarningBridgeConfigured = false;
+     throw error;
+   }
+ }
+@@ -64,6 +71,54 @@ export function checkNeedsMatplotlib(runtime: PyodideInterface, code: string): b
+   }
+ }
+ 
++const WARNING_BRIDGE_SETUP_CODE = `
++def _setup_ais_warning_bridge():
++    import sys, types, warnings
++    bridge = sys.modules.get("_ais_warning_bridge")
++    if bridge is None:
++        bridge = types.ModuleType("_ais_warning_bridge")
++        sys.modules["_ais_warning_bridge"] = bridge
++        bridge.active_context = None
++        bridge.log = None
++
++    def _start_warning_capture():
++        bridge.active_context = warnings.catch_warnings(record=True)
++        bridge.log = bridge.active_context.__enter__()
++
++    def _stop_warning_capture():
++        captured = []
++        try:
++            if bridge.log is not None:
++                for item in bridge.log:
++                    captured.append({
++                        "category": item.category.__name__,
++                        "message": str(item.message),
++                        "filename": item.filename,
++                        "lineno": item.lineno,
++                    })
++        finally:
++            if bridge.active_context is not None:
++                ctx = bridge.active_context
++                bridge.active_context = None
++                bridge.log = None
++                ctx.__exit__(None, None, None)
++        return captured
++
++    bridge.start_capture = _start_warning_capture
++    bridge.stop_capture = _stop_warning_capture
++
++_setup_ais_warning_bridge()
++del _setup_ais_warning_bridge
++`;
++
++export function configureWarningBridge(runtime: PyodideInterface): void {
++  if (isWarningBridgeConfigured) {
++    return;
++  }
++  runtime.runPython(WARNING_BRIDGE_SETUP_CODE);
++  isWarningBridgeConfigured = true;
++}
++
+ const MATPLOTLIB_BRIDGE_SETUP_CODE = `
+ def _setup_ais_plot_bridge():
+     import sys, types, io, warnings
+@@ -265,11 +320,14 @@ export async function executePython(
+   const execution = executionQueue.then(async () => {
+     const stdout: string[] = [];
+     const stderr: string[] = [];
++    let warnings: PythonWarning[] = [];
+     let plots: PythonPlot[] = [];
+     let executionError: unknown;
+     let executionGlobals: PyProxy | undefined;
++    let isWarningCaptureActive = false;
+ 
+     try {
++      configureWarningBridge(runtime);
+       await preparePackages(runtime, code);
+       options?.onExecutionStarted?.();
+ 
+@@ -282,6 +340,9 @@ export async function executePython(
+         batched: (message) => stderr.push(message),
+       });
+ 
++      runtime.runPython('__import__("sys").modules["_ais_warning_bridge"].start_capture()');
++      isWarningCaptureActive = true;
++
+       executionGlobals = runtime.toPy({
+         __name__: '__main__',
+       });
+@@ -320,11 +381,41 @@ export async function executePython(
+           executionError ??= error;
+         }
+       }
++
++      if (isWarningCaptureActive) {
++        let warningsPy: PyProxy | undefined;
++        try {
++          warningsPy = runtime.runPython(
++            '__import__("sys").modules["_ais_warning_bridge"].stop_capture()',
++          ) as PyProxy | undefined;
++          if (warningsPy && typeof warningsPy.toJs === 'function') {
++            const rawWarnings = warningsPy.toJs() as Array<{
++              category: string;
++              message: string;
++              filename?: string;
++              lineno?: number;
++            }>;
++            warnings = rawWarnings.map((item) => ({
++              category: item.category,
++              message: item.message,
++              filename: item.filename,
++              lineNumber: item.lineno,
++            }));
++          }
++        } catch (error) {
++          executionError ??= error;
++        } finally {
++          if (warningsPy && typeof warningsPy.destroy === 'function') {
++            warningsPy.destroy();
++          }
++        }
++      }
+     }
+ 
+     const capturedOutput = {
+       stdout: stdout.join('\n'),
+       stderr: stderr.join('\n'),
++      warnings,
+       plots,
+     };
+ 
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+index 7942aabeea2d4db5ecf87ad6780202e3bbf523ad..f65ec6807f94180fe6c6ba8c6b50f7e85aaec396 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.test.ts
+@@ -71,7 +71,7 @@ describe('python-runtime-types', () => {
+       {
+         type: 'result',
+         id: 'exec-1',
+-        result: { status: 'success', stdout: 'hello', stderr: '', plots: [] },
++        result: { status: 'success', stdout: 'hello', stderr: '', warnings: [], plots: [] },
+       },
+       {
+         type: 'error',
+@@ -84,12 +84,20 @@ describe('python-runtime-types', () => {
+     expect(types).toEqual(['initialized', 'execution-started', 'result', 'error']);
+   });
+ 
+-  it('supports PythonPlot and ensures PythonExecutionResult is structuredClone compatible', () => {
++  it('supports PythonPlot and PythonWarning, and ensures PythonExecutionResult is structuredClone compatible', () => {
+     const plotData = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+     const successResult: import('./python-runtime-types').PythonExecutionResult = {
+       status: 'success',
+       stdout: 'done',
+       stderr: '',
++      warnings: [
++        {
++          category: 'UserWarning',
++          message: 'warning message',
++          filename: '<exec>',
++          lineNumber: 2,
++        },
++      ],
+       plots: [
+         {
+           mimeType: 'image/png',
+@@ -104,6 +112,7 @@ describe('python-runtime-types', () => {
+       status: 'error',
+       stdout: 'before error',
+       stderr: '',
++      warnings: [],
+       plots: [
+         {
+           mimeType: 'image/png',
+@@ -121,6 +130,14 @@ describe('python-runtime-types', () => {
+     const clonedSuccess = structuredClone(successResult);
+     expect(clonedSuccess).toEqual(successResult);
+     expect(clonedSuccess.plots[0]?.data).toBeInstanceOf(Uint8Array);
++    expect(clonedSuccess.warnings).toEqual([
++      {
++        category: 'UserWarning',
++        message: 'warning message',
++        filename: '<exec>',
++        lineNumber: 2,
++      },
++    ]);
+ 
+     const clonedError = structuredClone(errorResult);
+     expect(clonedError).toEqual(errorResult);
+diff --git a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+index a139d0115c0a8b3949a7087ae72d61993f2dd71b..ae4ee9902ba41c2c90868ec8121439feddbccbc0 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-runtime-types.ts
+@@ -18,6 +18,13 @@ export type PythonExecutionError =
+       kind: 'timeout';
+     };
+ 
++export type PythonWarning = {
++  category: string;
++  message: string;
++  filename?: string;
++  lineNumber?: number;
++};
++
+ export type PythonPlot = {
+   mimeType: 'image/png';
+   data: Uint8Array<ArrayBuffer>;
+@@ -30,12 +37,14 @@ export type PythonExecutionResult =
+       status: 'success';
+       stdout: string;
+       stderr: string;
++      warnings: PythonWarning[];
+       plots: PythonPlot[];
+     }
+   | {
+       status: 'error';
+       stdout: string;
+       stderr: string;
++      warnings: PythonWarning[];
+       plots: PythonPlot[];
+       error: PythonExecutionError;
+     };
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+index eed46272654a946d52fe3efdff8d811d729ef71f..5e9f26353f35b308518c8eb4d8bd6849d9d87364 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.test.ts
+@@ -13,6 +13,7 @@ const SUCCESS_RESULT: PythonExecutionResult = {
+   status: 'success',
+   stdout: 'done',
+   stderr: '',
++  warnings: [],
+   plots: [],
+ };
+ 
+@@ -153,6 +154,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: 'before',
+       stderr: 'warning',
++      warnings: [],
+       plots: [],
+       error: {
+         kind: 'python',
+@@ -183,6 +185,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      warnings: [],
+       plots: [],
+       error: { kind: 'cancelled' },
+     });
+@@ -209,6 +212,7 @@ describe('PythonWorkerClient', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        warnings: [],
+         plots: [],
+         error: { kind: 'timeout' },
+       });
+@@ -244,6 +248,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      warnings: [],
+       plots: [],
+       error: { kind: 'cancelled' },
+     });
+@@ -272,6 +277,7 @@ describe('PythonWorkerClient', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        warnings: [],
+         plots: [],
+         error: { kind: 'timeout' },
+       });
+@@ -320,6 +326,7 @@ describe('PythonWorkerClient', () => {
+       status: 'success',
+       stdout: 'recovered',
+       stderr: '',
++      warnings: [],
+       plots: [],
+     });
+   });
+@@ -371,6 +378,7 @@ describe('PythonWorkerClient', () => {
+         status: 'success',
+         stdout: 'new worker',
+         stderr: '',
++        warnings: [],
+         plots: [],
+       });
+     } finally {
+@@ -469,6 +477,7 @@ describe('PythonWorkerClient', () => {
+       status: 'success',
+       stdout: 'fresh',
+       stderr: '',
++      warnings: [],
+       plots: [],
+     });
+   });
+@@ -551,6 +560,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      warnings: [],
+       plots: [],
+       error: { kind: 'cancelled' },
+     });
+@@ -559,6 +569,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      warnings: [],
+       plots: [],
+       error: { kind: 'cancelled' },
+     });
+@@ -567,6 +578,7 @@ describe('PythonWorkerClient', () => {
+       status: 'error',
+       stdout: '',
+       stderr: '',
++      warnings: [],
+       plots: [],
+       error: { kind: 'cancelled' },
+     });
+@@ -594,6 +606,7 @@ describe('PythonWorkerClient', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        warnings: [],
+         plots: [],
+         error: { kind: 'timeout' },
+       });
+@@ -602,6 +615,7 @@ describe('PythonWorkerClient', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        warnings: [],
+         plots: [],
+         error: { kind: 'cancelled' },
+       });
+@@ -642,6 +656,7 @@ describe('PythonWorkerClient', () => {
+           status: 'error',
+           stdout: '',
+           stderr: '',
++          warnings: [],
+           plots: [],
+           error: { kind: 'timeout' },
+         });
+@@ -685,6 +700,7 @@ describe('PythonWorkerClient', () => {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        warnings: [],
+         plots: [],
+         error: { kind: 'cancelled' },
+       });
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+index f05fb6c517ecbcc4251fbe318857aa8e082509d8..640c17a0010ccdee3a3c3647fdbdcd39d9d4bf3c 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker-client.ts
+@@ -102,6 +102,7 @@ export class PythonWorkerClient {
+         status: 'error',
+         stdout: '',
+         stderr: '',
++        warnings: [],
+         plots: [],
+         error: response.error,
+       };
+diff --git a/apps/chat-bot/src/services/python-runtime/python-worker.ts b/apps/chat-bot/src/services/python-runtime/python-worker.ts
+index 77367e234aab5576ade1c8112dff9eac8b45fa5e..cfcc81af282d3473e1f2c9c76272407865571b8d 100644
+--- a/apps/chat-bot/src/services/python-runtime/python-worker.ts
++++ b/apps/chat-bot/src/services/python-runtime/python-worker.ts
+@@ -21,6 +21,7 @@ function runtimeErrorResult(error: unknown): PythonExecutionResult {
+     status: 'error',
+     stdout: '',
+     stderr: '',
++    warnings: [],
+     plots: [],
+     error: createPythonRuntimeError(error),
+   };

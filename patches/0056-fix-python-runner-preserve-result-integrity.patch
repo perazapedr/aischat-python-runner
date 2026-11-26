@@ -1,0 +1,500 @@
+From fad0d4fcd06aa5ec219b23776f7de6f7b3a70248 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 6 Oct 2026 09:54:57 +0200
+Subject: fix(python-runner): preserve result integrity
+
+
+diff --git a/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts b/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
+index 782cab046d4d31918268318b05817102aaa7743a..8044268344a4b90529c93f1a263e43a29149aa62 100644
+--- a/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/mathtext-regression.test.ts
+@@ -3,7 +3,7 @@ import { loadPyodide, type PyodideInterface } from 'pyodide';
+ import path from 'node:path';
+ import { executePython } from './pyodide-runtime';
+ 
+-describe('Matplotlib MathText Compatibility Regression (Real Pyodide)', { timeout: 20_000 }, () => {
++describe('Runtime Result Integrity Regression (Real Pyodide)', { timeout: 20_000 }, () => {
+   let pyodide: PyodideInterface;
+   const vendoredAssetsPath =
+     path.resolve(__dirname, '../../../public/vendor/pyodide/314.0.7') + '/';
+@@ -13,6 +13,171 @@ describe('Matplotlib MathText Compatibility Regression (Real Pyodide)', { timeou
+     await pyodide.loadPackage(['numpy', 'matplotlib']);
+   }, 30_000);
+ 
++  it.each(['stdout', 'stderr'] as const)(
++    'attributes unfinished %s to its originating run',
++    async (stream) => {
++      const first = await executePython(
++        pyodide,
++        `import sys\nprint("FIRST", end="", file=sys.${stream})`,
++      );
++      const second = await executePython(
++        pyodide,
++        `import sys\nprint("SECOND", file=sys.${stream})`,
++      );
++      expect(first).toMatchObject({ status: 'success', [stream]: 'FIRST' });
++      expect(second).toMatchObject({ status: 'success', [stream]: 'SECOND' });
++      expect(first[stream === 'stdout' ? 'stderr' : 'stdout']).toBe('');
++    },
++  );
++
++  it.each(['stdout', 'stderr'] as const)(
++    'preserves explicit %s flushes without adding separators or leaking text',
++    async (stream) => {
++      const first = await executePython(
++        pyodide,
++        `import sys
++sys.${stream}.write("FLUSHED")
++sys.${stream}.flush()
++sys.${stream}.write("TAIL")`,
++      );
++      const second = await executePython(
++        pyodide,
++        `import sys\nprint("INDEPENDENT", file=sys.${stream})`,
++      );
++      expect(first).toMatchObject({ status: 'success', [stream]: 'FLUSHEDTAIL' });
++      expect(second).toMatchObject({ status: 'success', [stream]: 'INDEPENDENT' });
++    },
++  );
++
++  it('keeps normal lines, blank lines, separated streams, and split UTF-8 writes intact', async () => {
++    const result = await executePython(
++      pyodide,
++      `import os, sys
++print("line one")
++print()
++print("line two")
++print("diagnostic", file=sys.stderr)
++os.write(1, b'\\xc3')
++os.write(1, b'\\xa4')`,
++    );
++    expect(result).toMatchObject({
++      status: 'success',
++      stdout: 'line one\n\nline two\nä',
++      stderr: 'diagnostic',
++    });
++  });
++
++  it('drains both unfinished streams on a Python error and recovers without contamination', async () => {
++    const first = await executePython(
++      pyodide,
++      `import sys
++print("OUT_BEFORE_ERROR", end="")
++print("ERR_BEFORE_ERROR", end="", file=sys.stderr)
++raise ValueError("USER_ERROR")`,
++    );
++    expect(first).toMatchObject({
++      status: 'error',
++      stdout: 'OUT_BEFORE_ERROR',
++      stderr: 'ERR_BEFORE_ERROR',
++      error: { kind: 'python', type: 'ValueError', message: 'USER_ERROR' },
++    });
++    await expect(executePython(pyodide, 'print("RECOVERED")')).resolves.toMatchObject({
++      status: 'success',
++      stdout: 'RECOVERED',
++      stderr: '',
++      plots: [],
++    });
++  });
++
++  const invalidFigure = `import matplotlib.pyplot as plt
++fig, ax = plt.subplots(figsize=(2, 2))
++ax.set_title(r"$x \\le 1$")`;
++
++  it('surfaces automatic figure capture failure and recovers with a valid PNG', async () => {
++    const failed = await executePython(pyodide, invalidFigure);
++    expect(failed).toMatchObject({
++      status: 'error',
++      error: {
++        kind: 'python',
++        type: 'ValueError',
++        message: expect.stringContaining('ParseFatalException'),
++        traceback: expect.stringContaining('ValueError'),
++      },
++    });
++    const recovered = await executePython(
++      pyodide,
++      'import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nax.plot([0, 1], [0, 1])\nprint("RECOVERED")',
++    );
++    expect(recovered).toMatchObject({ status: 'success', stdout: 'RECOVERED', stderr: '' });
++    expect(recovered.plots).toHaveLength(1);
++    expect(recovered.plots[0]?.data.length).toBeGreaterThan(100);
++  });
++
++  it('preserves primary exception identity when secondary automatic capture fails', async () => {
++    const failed = await executePython(
++      pyodide,
++      `${invalidFigure}\nraise RuntimeError("ORIGINAL_EXCEPTION")`,
++    );
++    expect(failed).toMatchObject({
++      status: 'error',
++      error: {
++        kind: 'python',
++        type: 'RuntimeError',
++        message: 'ORIGINAL_EXCEPTION',
++        traceback: expect.stringContaining('RuntimeError: ORIGINAL_EXCEPTION'),
++      },
++    });
++    if (failed.status === 'error' && failed.error.kind === 'python') {
++      expect(failed.error.traceback).not.toContain('ParseFatalException');
++    }
++    await expect(executePython(pyodide, 'print("RECOVERED_PRIMARY")')).resolves.toMatchObject({
++      status: 'success',
++      stdout: 'RECOVERED_PRIMARY',
++      stderr: '',
++      plots: [],
++    });
++  });
++
++  it.each([13, 27])(
++    'rejects a %i-byte GIF without enough bytes for an image and recovers',
++    async (length) => {
++      const failed = await executePython(
++        pyodide,
++        `header = b'GIF89a' + bytes([16, 0, 16, 0, 0, 0, 0])
++with open("broken.gif", "wb") as output:
++    output.write(header + bytes(${length} - len(header)))`,
++      );
++      expect(failed).toMatchObject({
++        status: 'error',
++        error: { kind: 'runtime', message: expect.stringContaining('Invalid GIF output') },
++      });
++      await expect(executePython(pyodide, 'print("RECOVERED_GIF")')).resolves.toMatchObject({
++        status: 'success',
++        stdout: 'RECOVERED_GIF',
++        stderr: '',
++      });
++    },
++  );
++
++  it('preserves original source semantics for future imports and top-level await', async () => {
++    const result = await executePython(
++      pyodide,
++      `from __future__ import annotations
++import asyncio
++await asyncio.sleep(0)
++def value() -> NotDefined:
++    return 42
++print(__name__)
++print(value.__annotations__["return"])
++print(value())`,
++    );
++    expect(result).toMatchObject({
++      status: 'success',
++      stdout: '__main__\nNotDefined\n42',
++      stderr: '',
++    });
++  });
++
+   it('fails with ParseFatalException when \\le is generated in MathText', async () => {
+     const code = `
+ import matplotlib.pyplot as plt
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 7ebaf94b2e6800c17ae536f8d0775c18af7aff25..05e30803455f28b1414385ed85738c8adcc1423c 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -34,6 +34,12 @@ class MockPythonError extends Error {
+ }
+ 
+ type OutputHandler = (message: string) => void;
++type OutputOptions = { write: (bytes: Uint8Array) => number };
++
++function executionSource(code: string): string {
++  const originalCode = code.match(/\.execute_code\((.*), globals\(\)\)$/)?.[1];
++  return originalCode ? JSON.parse(originalCode) : code;
++}
+ 
+ type FakeExecution = (context: {
+   code: string;
+@@ -261,11 +267,15 @@ function createRuntime(
+       }
+       return [] as never;
+     }),
+-    setStdout: vi.fn((options?: { batched?: OutputHandler }) => {
+-      stdoutHandler = options?.batched;
++    setStdout: vi.fn((options?: OutputOptions) => {
++      stdoutHandler = options
++        ? (message) => options.write(new TextEncoder().encode(`${message}\n`))
++        : undefined;
+     }),
+-    setStderr: vi.fn((options?: { batched?: OutputHandler }) => {
+-      stderrHandler = options?.batched;
++    setStderr: vi.fn((options?: OutputOptions) => {
++      stderrHandler = options
++        ? (message) => options.write(new TextEncoder().encode(`${message}\n`))
++        : undefined;
+     }),
+     runPython: vi.fn((code: string) => {
+       if (typeof code === 'string' && code.includes('_ais_plot_bridge')) {
+@@ -290,7 +300,7 @@ function createRuntime(
+     FS: mockFS,
+     runPythonAsync: vi.fn(async (code: string) => {
+       await execute({
+-        code,
++        code: executionSource(code),
+         writeStdout: (message) => stdoutHandler?.(message),
+         writeStderr: (message) => stderrHandler?.(message),
+         emitWarning,
+@@ -340,10 +350,16 @@ const validPdfBytes = Buffer.concat([
+   Buffer.from('%%EOF\n'),
+ ]);
+ const validGif89aBytes = new Uint8Array([
+-  0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x40, 0x01, 0xf0, 0x00, 0x00, 0x00, 0x00,
++  0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x40, 0x01, 0xf0, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
++  0xff, 0xff, 0xff, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44,
++  0x01, 0x00, 0x3b,
+ ]);
+ 
+-function gifHeaderBytes(width: number, height: number, byteLength = 13): Uint8Array {
++function gifHeaderBytes(
++  width: number,
++  height: number,
++  byteLength = validGif89aBytes.length,
++): Uint8Array {
+   const data = new Uint8Array(byteLength);
+   data.set(validGif89aBytes);
+   data[6] = width & 0xff;
+@@ -564,10 +580,9 @@ describe('executePython', () => {
+       stdout: 'stdout:second',
+       stderr: 'stderr:second',
+     });
+-    expect(vi.mocked(runtime.runPythonAsync).mock.calls.map(([code]) => code)).toEqual([
+-      'first',
+-      'second',
+-    ]);
++    expect(
++      vi.mocked(runtime.runPythonAsync).mock.calls.map(([code]) => executionSource(code)),
++    ).toEqual(['first', 'second']);
+     expect(runtime.setStdout).toHaveBeenLastCalledWith();
+     expect(runtime.setStderr).toHaveBeenLastCalledWith();
+   });
+@@ -1050,7 +1065,8 @@ describe('executePython', () => {
+       await executePython(runtime, 'x = 10');
+ 
+       expect(runtime.toPy).toHaveBeenCalledWith({ __name__: '__main__' });
+-      expect(runtime.runPythonAsync).toHaveBeenCalledWith('x = 10', {
++      expect(executionSource(vi.mocked(runtime.runPythonAsync).mock.calls[0]![0])).toBe('x = 10');
++      expect(runtime.runPythonAsync).toHaveBeenCalledWith(expect.any(String), {
+         globals: expect.objectContaining({ __name__: '__main__' }),
+       });
+     });
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index fc5f502bea7ebaa9e3cbeaf7133f5522898ab42d..7fed7d1ba2d3d74e19fe947b2389acf1e0902bd8 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -109,6 +109,21 @@ def _setup_ais_warning_bridge():
+     bridge.start_capture = _start_warning_capture
+     bridge.stop_capture = _stop_warning_capture
+ 
++    async def _execute_code(code, execution_globals):
++        from pyodide.code import eval_code_async
++        try:
++            return await eval_code_async(code, execution_globals)
++        except BaseException:
++            # Pyodide formats exceptions by redirecting stderr. Drain user text first.
++            for stream in (sys.stdout, sys.stderr):
++                try:
++                    stream.flush()
++                except BaseException:
++                    pass  # A flush failure must not replace the user exception.
++            raise
++
++    bridge.execute_code = _execute_code
++
+ _setup_ais_warning_bridge()
+ del _setup_ais_warning_bridge
+ `;
+@@ -264,8 +279,6 @@ function collectCapturedPlots(runtime: PyodideInterface): PythonPlot[] {
+         height: dimensions?.height,
+       };
+     });
+-  } catch {
+-    return [];
+   } finally {
+     rawPlotsPy?.destroy();
+     bridgePy?.destroy();
+@@ -530,6 +543,13 @@ function collectDiscoveredAnimation(runtime: PyodideInterface, runDir: string):
+     );
+   }
+ 
++  // Header + screen descriptor (13), image descriptor (10), LZW/sub-block bytes (4),
++  // and trailer (1) need at least 28 bytes, even without any color table.
++  // This is a conservative plausibility check, not a GIF decoder.
++  if (data.byteLength < 28) {
++    throw new Error('Invalid GIF output: too short to contain image data.');
++  }
++
+   return [{ mimeType: 'image/gif', data: data as Uint8Array<ArrayBuffer>, width, height }];
+ }
+ 
+@@ -585,11 +605,17 @@ export async function executePython(
+   const execution = executionQueue.then(async () => {
+     const stdout: string[] = [];
+     const stderr: string[] = [];
++    const stdoutDecoder = new TextDecoder();
++    const stderrDecoder = new TextDecoder();
+     let warnings: PythonWarning[] = [];
+     let plots: PythonPlot[] = [];
+     let pdfs: PythonPdf[] = [];
+     let animations: PythonAnimation[] = [];
+-    let executionError: unknown;
++    let executionError: PythonExecutionError | undefined;
++    const recordExecutionError = (error: unknown): void => {
++      // Snapshot the first exception before secondary Python work can change sys.last_exc.
++      executionError ??= normalizeExecutionError(runtime, error);
++    };
+     let executionGlobals: PyProxy | undefined;
+     let isWarningCaptureActive = false;
+     const runDir = generateRunDirectoryPath();
+@@ -613,10 +639,16 @@ export async function executePython(
+       resetMatplotlibState(runtime);
+ 
+       runtime.setStdout({
+-        batched: (message) => stdout.push(message),
++        write: (bytes) => {
++          stdout.push(stdoutDecoder.decode(bytes, { stream: true }));
++          return bytes.length;
++        },
+       });
+       runtime.setStderr({
+-        batched: (message) => stderr.push(message),
++        write: (bytes) => {
++          stderr.push(stderrDecoder.decode(bytes, { stream: true }));
++          return bytes.length;
++        },
+       });
+ 
+       runtime.runPython('__import__("sys").modules["_ais_warning_bridge"].start_capture()');
+@@ -625,39 +657,49 @@ export async function executePython(
+       executionGlobals = runtime.toPy({
+         __name__: '__main__',
+       });
+-      await runtime.runPythonAsync(code, {
+-        globals: executionGlobals,
+-      });
++      await runtime.runPythonAsync(
++        `await __import__("sys").modules["_ais_warning_bridge"].execute_code(${JSON.stringify(code)}, globals())`,
++        { globals: executionGlobals },
++      );
+     } catch (error) {
+-      executionError = error;
++      recordExecutionError(error);
+     } finally {
++      // Drain Python's buffers while their originating run still owns the handlers.
++      for (const stream of ['stdout', 'stderr']) {
++        try {
++          runtime.runPython(`__import__("sys").${stream}.flush()`);
++        } catch (error) {
++          recordExecutionError(error);
++        }
++      }
++
+       try {
+         executionGlobals?.destroy();
+       } catch (error) {
+-        executionError ??= error;
++        recordExecutionError(error);
+       }
+ 
+       try {
+         runtime.setStdout();
+       } catch (error) {
+-        executionError ??= error;
++        recordExecutionError(error);
+       }
+ 
+       try {
+         runtime.setStderr();
+       } catch (error) {
+-        executionError ??= error;
++        recordExecutionError(error);
+       }
+ 
+       try {
+         plots = collectCapturedPlots(runtime);
+       } catch (error) {
+-        executionError ??= error;
++        recordExecutionError(error);
+       } finally {
+         try {
+           resetMatplotlibState(runtime);
+         } catch (error) {
+-          executionError ??= error;
++          recordExecutionError(error);
+         }
+       }
+ 
+@@ -682,7 +724,7 @@ export async function executePython(
+             }));
+           }
+         } catch (error) {
+-          executionError ??= error;
++          recordExecutionError(error);
+         } finally {
+           if (warningsPy && typeof warningsPy.destroy === 'function') {
+             warningsPy.destroy();
+@@ -694,7 +736,7 @@ export async function executePython(
+         try {
+           pdfs = collectDiscoveredPdfs(runtime, runDir);
+         } catch (error) {
+-          executionError = error;
++          recordExecutionError(error);
+           pdfs = [];
+         }
+       } else {
+@@ -705,7 +747,7 @@ export async function executePython(
+         try {
+           animations = collectDiscoveredAnimation(runtime, runDir);
+         } catch (error) {
+-          executionError = error;
++          recordExecutionError(error);
+         }
+       }
+ 
+@@ -713,7 +755,7 @@ export async function executePython(
+         try {
+           runtime.runPython("import os; os.chdir('/home/pyodide')");
+         } catch (error) {
+-          executionError ??= error;
++          recordExecutionError(error);
+         }
+       }
+ 
+@@ -721,27 +763,31 @@ export async function executePython(
+         try {
+           removeRunDirectoryRecursive(runtime, runDir);
+         } catch (error) {
+-          executionError ??= error;
++          recordExecutionError(error);
+         }
+       }
+     }
+ 
++    // Keep the existing line-output presentation: omit only the final newline.
++    const stdoutText = (stdout.join('') + stdoutDecoder.decode()).replace(/\n$/, '');
++    const stderrText = (stderr.join('') + stderrDecoder.decode()).replace(/\n$/, '');
++
+     if (executionError !== undefined) {
+       return {
+         status: 'error' as const,
+-        stdout: stdout.join('\n'),
+-        stderr: stderr.join('\n'),
++        stdout: stdoutText,
++        stderr: stderrText,
+         warnings,
+         plots,
+         pdfs: [],
+-        error: normalizeExecutionError(runtime, executionError),
++        error: executionError,
+       };
+     }
+ 
+     return {
+       status: 'success' as const,
+-      stdout: stdout.join('\n'),
+-      stderr: stderr.join('\n'),
++      stdout: stdoutText,
++      stderr: stderrText,
+       warnings,
+       plots,
+       pdfs,

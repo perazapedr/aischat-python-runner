@@ -1,0 +1,355 @@
+From 3f2494a0c696dc3dd9785b574dcbccb082538f07 Mon Sep 17 00:00:00 2001
+From: perazapedr <pedro.perazagonzalez@uni-siegen.de>
+Date: Fri, 13 Nov 2026 10:53:31 +0100
+Subject: =?UTF-8?q?Docker=20Pfade=20korrekt=20eingestellt=20und=20zwei=20C?=
+ =?UTF-8?q?laude=20Dokus=20gel=C3=B6scht?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+deleted file mode 100644
+index 8242b1b48ebdbce1d46b29acecab3108819b975f..0000000000000000000000000000000000000000
+--- a/CLAUDE.md
++++ /dev/null
+@@ -1,5 +0,0 @@
+-# CLAUDE.md
+-
+-**IMPORTANT: Before starting any task, you MUST read AGENTS.md for complete documentation, architecture, workflows, and conventions.**
+-
+-This file provides guidance to Claude Code when working with code in this repository.
+diff --git a/README.md b/README.md
+index e9636efc6be70ebe1640793aff412aaccc7e1faf..035b5cddfc21aae40595f6c9a45a0da4849ea9b5 100644
+--- a/README.md
++++ b/README.md
+@@ -143,12 +143,61 @@ For detailed variable documentation and values for local development with docker
+ 
+ ### Service dependencies
+ 
+-For local development spin up all required services using docker compose:
++Start Docker Desktop first. From the repository root, start or repair the local
++development infrastructure with:
+ 
+ ```sh
+-docker compose -f devops/docker/docker-compose.local.yml up -d --build --pull always
++pnpm infra:up
+ ```
+ 
++`pnpm dev` runs this step automatically before starting the applications. It uses
++the `ais-chat` Compose project and `devops/docker/docker-compose.local.yml`, waits
++for container health checks, then checks OIDC discovery for both local Keycloak
++realms and Bifrost readiness. It preserves existing named volumes and does not
++seed databases or synchronize provider credentials. Docker must be ready before
++running migrations or starting individual apps with `pnpm dev:chat-bot`,
++`pnpm dev:admin`, or `pnpm dev:api`.
++
++Use these commands from the repository root:
++
++```sh
++pnpm infra ps -a                     # Include stopped containers and init services
++pnpm infra:check                     # Wait for Keycloak and Bifrost readiness
++pnpm infra logs --tail 50 keycloak bifrost
++pnpm infra stop                      # Stop infrastructure, keeping all data
++pnpm infra:up                        # Start it again, or recover after Docker restarts
++```
++
++For first-time builds or intentional image updates, use
++`pnpm infra up -d --build --pull always`, followed by `pnpm infra:check`.
++The separate `docker-compose.yml` runs the self-hosted stack under project
++`ais-chat-local`; it does not manage the local development containers. Plain
++`docker compose ps` at the repository root has no default Compose file.
++
++After moving the checkout, run `pnpm infra:up` from the new location. Docker stores
++absolute bind-mount paths in containers; `docker start` or `docker compose restart`
++cannot update those paths. Compose updates affected containers and reuses the
++existing `ais-chat_*` volumes. Missing bind sources now fail instead of silently
++becoming empty directories. Do not run the self-hosted stack alongside this stack
++on the same ports, or override the local project name to create a second stack.
++
++Long-running services already use `restart: unless-stopped`. They recover after
++Docker Desktop restarts once Docker is running; explicitly stopped containers
++stay stopped until `pnpm infra:up`. Enable Docker Desktop's start-at-login setting
++if automatic startup after macOS login is desired. After an interruption while
++Next.js remains running, run `pnpm infra:up` and retry login. If the browser has a
++stale session, log out and log in again.
++
++A login `ECONNREFUSED` at port 8080 means Keycloak is unavailable. Check
++`http://localhost:8080/realms/ais-chat-local/.well-known/openid-configuration`;
++it must return HTTP 200 with the local issuer. With the default `DE-TEST` seed,
++use the existing local account `teacher` / `password`. For another configured local test
++user, seed the federal state specified by that user's realm attributes in the
++application database. A mismatch returns `auth_error=federal_state_not_found`. Use these accounts
++only locally; the Keycloak bootstrap administrator is a separate account. No password
++reset or realm re-import is needed to repair stale mounts. An unknown invitation
++code is a separate application error.
++
+ To remove all data and start from scratch, you can stop and remove the container and its volume.
+ This will delete your database and keycloak configuration.
+ 
+diff --git a/apps/chat-bot/CLAUDE.md b/apps/chat-bot/CLAUDE.md
+deleted file mode 100644
+index 43c994c2d3617f947bcb5adf1933e21dabe46bb5..0000000000000000000000000000000000000000
+--- a/apps/chat-bot/CLAUDE.md
++++ /dev/null
+@@ -1 +0,0 @@
+-@AGENTS.md
+diff --git a/devops/docker/docker-compose.local.yml b/devops/docker/docker-compose.local.yml
+index 47b17533d56431f7e8b097002a9dee05bad1fe40..ea16409aabf62ecf858125747de4b0903948891b 100644
+--- a/devops/docker/docker-compose.local.yml
++++ b/devops/docker/docker-compose.local.yml
+@@ -11,7 +11,12 @@ services:
+       POSTGRES_PASSWORD: test1234
+     volumes:
+       - postgres_data:/var/lib/postgresql/data
+-      - ./postgres:/docker-entrypoint-initdb.d:ro
++      - type: bind
++        source: ./postgres
++        target: /docker-entrypoint-initdb.d
++        read_only: true
++        bind:
++          create_host_path: false
+     ports:
+       - '5432:5432'
+     healthcheck:
+@@ -51,7 +56,11 @@ services:
+       - 'host.docker.internal:host-gateway'
+     volumes:
+       - keycloak_data:/opt/keycloak/data/h2
+-      - ./keycloak:/opt/keycloak/data/import
++      - type: bind
++        source: ./keycloak
++        target: /opt/keycloak/data/import
++        bind:
++          create_host_path: false
+     ports:
+       - '8080:8080'
+     restart: unless-stopped
+@@ -171,7 +180,12 @@ services:
+     ports:
+       - '8089:8080'
+     volumes:
+-      - ./bifrost/config.json:/app/data/config.json:ro
++      - type: bind
++        source: ./bifrost/config.json
++        target: /app/data/config.json
++        read_only: true
++        bind:
++          create_host_path: false
+       - bifrost_data:/app/data
+     # bifrost is reliably up within ~1s; poll faster than the image's default 30s interval.
+     healthcheck:
+diff --git a/package.json b/package.json
+index fd2d5ec1e197137f80512a1e6ee1a852cb1a2ac5..4946b3b71b6c4a4aeeb3a3ebdaa4f06e9a0b00f7 100644
+--- a/package.json
++++ b/package.json
+@@ -8,14 +8,17 @@
+     "build:docker:chat-bot": "docker build -t ais-chat-app -f ./apps/chat-bot/Dockerfile .",
+     "build:docker:admin": "docker build -t ais-chat-admin -f ./apps/admin/Dockerfile .",
+     "build:docker:api": "docker build -t ais-chat-api -f ./apps/api/Dockerfile .",
+-    "dev": "turbo run dev",
++    "dev": "pnpm infra:up && turbo run dev",
++    "infra": "docker compose --project-name ais-chat --file devops/docker/docker-compose.local.yml",
++    "infra:up": "node scripts/dev-infrastructure.mts up",
++    "infra:check": "node scripts/dev-infrastructure.mts check",
+     "dev:chat-bot": "pnpm --filter ais-chat-app dev",
+     "dev:admin": "pnpm --filter ais-chat-admin dev",
+     "dev:api": "pnpm --filter ais-chat-api dev",
+     "format": "prettier --write .",
+     "format:check": "prettier --check .",
+     "lint": "turbo run lint",
+-    "test": "turbo run test",
++    "test": "node --test scripts/dev-infrastructure.test.mts && turbo run test",
+     "test:coverage": "turbo run test:coverage",
+     "check-types": "turbo run check-types",
+     "db:migrate": "pnpm --filter @ais-chat/shared db:migrate:local && pnpm --filter @ais-chat/api-database db:migrate:local",
+diff --git a/scripts/dev-infrastructure.mts b/scripts/dev-infrastructure.mts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3d31ef5f283c6ef5f97babbcff00f9b7357fc47
+--- /dev/null
++++ b/scripts/dev-infrastructure.mts
+@@ -0,0 +1,107 @@
++import { spawnSync } from 'node:child_process';
++import { accessSync, constants, readFileSync, statSync } from 'node:fs';
++import { dirname, resolve } from 'node:path';
++import { setTimeout } from 'node:timers/promises';
++import { fileURLToPath } from 'node:url';
++
++const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
++const composeArgs = [
++  'compose',
++  '--project-name',
++  'ais-chat',
++  '--file',
++  resolve(repositoryRoot, 'devops/docker/docker-compose.local.yml'),
++];
++const issuers = [
++  'http://localhost:8080/realms/ais-chat-local',
++  'http://localhost:8080/realms/ais-chat-admin-local',
++];
++
++export function checkHostFiles(root: string) {
++  const dockerDirectory = resolve(root, 'devops/docker');
++  for (const file of [
++    'keycloak/entrypoint.sh',
++    'keycloak/ais-chat-local-realm.json',
++    'keycloak/ais-chat-admin-local-realm.json',
++    'bifrost/config.json',
++  ]) {
++    const path = resolve(dockerDirectory, file);
++    if (!statSync(path).isFile()) throw new Error(`Expected a file at ${path}`);
++    if (file.endsWith('.json')) JSON.parse(readFileSync(path, 'utf8'));
++  }
++  accessSync(resolve(dockerDirectory, 'keycloak/entrypoint.sh'), constants.X_OK);
++  if (!statSync(resolve(dockerDirectory, 'postgres')).isDirectory()) {
++    throw new Error('The local PostgreSQL initialization directory is missing.');
++  }
++}
++
++export async function waitForEndpoint(url: string, timeoutMs: number, issuer?: string) {
++  const deadline = Date.now() + timeoutMs;
++  do {
++    try {
++      const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
++      if (response.ok) {
++        if (!issuer) {
++          await response.body?.cancel();
++          return;
++        }
++        const discovery = await response.json();
++        if (
++          discovery.issuer === issuer &&
++          discovery.authorization_endpoint &&
++          discovery.token_endpoint &&
++          discovery.jwks_uri
++        ) {
++          return;
++        }
++      } else {
++        await response.body?.cancel();
++      }
++    } catch {
++      // Docker may be running while the service is still starting.
++    }
++    if (Date.now() >= deadline) break;
++    await setTimeout(Math.min(1000, deadline - Date.now()));
++  } while (Date.now() <= deadline);
++  throw new Error(`Service not ready at ${url}. Check: pnpm infra logs --tail 50 keycloak bifrost`);
++}
++
++function compose(args: string[]) {
++  const result = spawnSync('docker', [...composeArgs, ...args], {
++    cwd: repositoryRoot,
++    stdio: 'inherit',
++  });
++  if (result.error || result.status !== 0) {
++    throw new Error(`Docker Compose failed. Check port conflicts and run: pnpm infra ps -a`);
++  }
++}
++
++async function main() {
++  const command = process.argv[2];
++  if (command !== 'up' && command !== 'check') {
++    throw new Error('Usage: node scripts/dev-infrastructure.mts <up|check>');
++  }
++  const docker = spawnSync('docker', ['info'], { stdio: 'ignore' });
++  if (docker.error || docker.status !== 0) {
++    throw new Error(
++      'Docker is unavailable. Start Docker Desktop, wait until it is ready, then retry.',
++    );
++  }
++  checkHostFiles(repositoryRoot);
++  compose(['config', '--quiet']);
++  if (command === 'up') compose(['up', '-d', '--wait', '--wait-timeout', '180']);
++  await Promise.all([
++    ...issuers.map((issuer) =>
++      waitForEndpoint(`${issuer}/.well-known/openid-configuration`, 180_000, issuer),
++    ),
++    waitForEndpoint('http://localhost:8089/health', 180_000),
++  ]);
++  process.stdout.write('[infra] Keycloak OIDC discovery (chat/admin) and Bifrost are ready.\n');
++}
++
++if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
++  main().catch((error: Error) => {
++    process.stderr.write(`[infra] ${error.message}\nRecovery: pnpm infra:up\n`);
++    process.exitCode = 1;
++  });
++}
+diff --git a/scripts/dev-infrastructure.test.mts b/scripts/dev-infrastructure.test.mts
+new file mode 100644
+index 0000000000000000000000000000000000000000..58d21574b7fa9d4406624f72e64266ee82c42cc6
+--- /dev/null
++++ b/scripts/dev-infrastructure.test.mts
+@@ -0,0 +1,71 @@
++import assert from 'node:assert/strict';
++import { spawnSync } from 'node:child_process';
++import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
++import { createServer } from 'node:http';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { test } from 'node:test';
++import { fileURLToPath } from 'node:url';
++import { checkHostFiles, waitForEndpoint } from './dev-infrastructure.mts';
++
++test('reports an unavailable Docker daemon before attempting startup', () => {
++  const result = spawnSync(
++    process.execPath,
++    [fileURLToPath(new URL('./dev-infrastructure.mts', import.meta.url)), 'up'],
++    { env: { ...process.env, PATH: '' }, encoding: 'utf8' },
++  );
++  assert.equal(result.status, 1);
++  assert.match(result.stderr, /Start Docker Desktop/);
++  assert.match(result.stderr, /Recovery: pnpm infra:up/);
++});
++
++test('rejects a missing checkout and a directory in place of the Bifrost config', () => {
++  const root = mkdtempSync(join(tmpdir(), 'ais-chat-infra-'));
++  try {
++    assert.throws(() => checkHostFiles(root), /ENOENT/);
++    const keycloak = join(root, 'devops/docker/keycloak');
++    mkdirSync(keycloak, { recursive: true });
++    writeFileSync(join(keycloak, 'entrypoint.sh'), '#!/bin/sh\n', { mode: 0o755 });
++    for (const realm of ['ais-chat-local', 'ais-chat-admin-local']) {
++      writeFileSync(join(keycloak, `${realm}-realm.json`), '{}');
++    }
++    mkdirSync(join(root, 'devops/docker/bifrost/config.json'), { recursive: true });
++    assert.throws(() => checkHostFiles(root), /Expected a file/);
++    rmSync(join(root, 'devops/docker/bifrost/config.json'), { recursive: true });
++    writeFileSync(join(root, 'devops/docker/bifrost/config.json'), '{}');
++    mkdirSync(join(root, 'devops/docker/postgres'));
++    assert.doesNotThrow(() => checkHostFiles(root));
++  } finally {
++    rmSync(root, { recursive: true, force: true });
++  }
++});
++
++test('waits through temporary unavailability and validates OIDC discovery', async () => {
++  let requests = 0;
++  const server = createServer((_request, response) => {
++    requests++;
++    response.writeHead(requests === 1 ? 503 : 200, { 'content-type': 'application/json' });
++    response.end(
++      JSON.stringify({
++        issuer: 'http://issuer.test',
++        authorization_endpoint: 'http://issuer.test/auth',
++        token_endpoint: 'http://issuer.test/token',
++        jwks_uri: 'http://issuer.test/certs',
++      }),
++    );
++  });
++  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
++  try {
++    const address = server.address();
++    assert(address && typeof address !== 'string');
++    const url = `http://127.0.0.1:${address.port}`;
++    await waitForEndpoint(url, 5000, 'http://issuer.test');
++    assert.equal(requests, 2);
++    await assert.rejects(waitForEndpoint(url, 0, 'http://wrong-issuer.test'), /Service not ready/);
++    await waitForEndpoint(url, 0);
++  } finally {
++    await new Promise<void>((resolve, reject) =>
++      server.close((error) => (error ? reject(error) : resolve())),
++    );
++  }
++});

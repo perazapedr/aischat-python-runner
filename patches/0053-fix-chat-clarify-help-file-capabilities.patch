@@ -1,0 +1,49 @@
+From a0e331484723cd18ac73d33c930d3e1b14d596c7 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Sat, 3 Oct 2026 23:19:05 +0200
+Subject: fix(chat): clarify help file capabilities
+
+
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index 2809d06a99e9a5fe138e343012bf143ecd2751e9..f04ced115fc3bfb8801c0d1e6ebba961b453f2ea 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -716,7 +716,7 @@ describe('constructChatSystemPrompt', () => {
+     expect(occurrences).toBe(1);
+   });
+ 
+-  it('does not include Python runner guidelines in help mode', () => {
++  it('describes manual Python PDF output without including runner guidelines in help mode', () => {
+     const helpAssistant = {
+       id: HELP_MODE_ASSISTANT_ID,
+       name: 'Hilfe',
+@@ -729,6 +729,16 @@ describe('constructChatSystemPrompt', () => {
+     });
+ 
+     expect(prompt).toContain('Du bist der integrierte Hilfechat zu AIS.chat');
++    expect(prompt).not.toContain('AIS.chat kann keine Dateien erstellen.');
++    expect(prompt).toContain(
++      'Im Chat kann das Modell nicht direkt beliebige Dateien als Anhang erzeugen.',
++    );
++    expect(prompt).toContain(
++      'Über den Python Runner können Nutzer unterstützten Python-Code manuell ausführen',
++    );
++    expect(prompt).toContain(
++      'dabei können zum Beispiel PDFs erzeugt und anschließend heruntergeladen werden.',
++    );
+     expect(prompt).not.toContain('## Lokale Python-Ausführung');
+   });
+ 
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.ts b/apps/chat-bot/src/app/api/chat/system-prompt.ts
+index 7e9bc36c4dc9f336f45d28a7feb05a9eb4408756..eeebaf51d3f245073b8ebeb78d39867fbe68aeed 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.ts
+@@ -96,7 +96,7 @@ Assistenten, Dialogpartner und Lernszenarien lassen sich außerdem schulintern,
+ Die Datenverarbeitung von AIS.chat erfolgt ausschließlich in der EU. Nutzerdaten werden nur pseudonymisiert verarbeitet.
+ 
+ Die Bildgenerierung wird über die Sidebar erreicht. Die Bildgenerierung ist eine Funktion für Lehrkräfte und kann nicht den Schülern zur Verfügung gestellt werden. Imagen 4 kann keine Bilder von Kindern erstellen, alternativ kann hier gpt-image-1.5 genutzt werden.
+-AIS.chat kann keine Dateien erstellen. User können Chatverläufe ausschließlich im docx-Format herunterladen.
++Im Chat kann das Modell nicht direkt beliebige Dateien als Anhang erzeugen. Über den Python Runner können Nutzer unterstützten Python-Code manuell ausführen; dabei können zum Beispiel PDFs erzeugt und anschließend heruntergeladen werden. User können Chatverläufe ausschließlich im docx-Format herunterladen.
+ 
+ Befolge folgende Anweisungen:
+ - Hilf bei den Fragen und Problemen bei der Anwendung weiter.

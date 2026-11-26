@@ -1,0 +1,758 @@
+From 9f84a296317ecee5b9acb11079719ebc1ffb37aa Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 6 Oct 2026 15:08:50 +0200
+Subject: feat(python-runner): add PNG publication budgets
+
+
+diff --git a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+index ca7d4c089668354bf508c17fe09e0074f38b0e10..cfc531efc0b4c19a8dd5f2dfa404d7b7186f1a32 100644
+--- a/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
++++ b/apps/chat-bot/e2e/tests/python-runner/python-runner.test.ts
+@@ -63,6 +63,59 @@ print("AFTER_BUDGET_RECOVERED")
+     if (conversationId) await deleteChat(page, conversationId);
+   });
+ 
++  test('shows a PNG count resource error and runs a subsequent plot block successfully', async ({
++    page,
++  }, testInfo) => {
++    const markdown = `\`\`\`python
++import matplotlib.pyplot as plt
++# PNG_COUNT_BUDGET
++for i in range(11):
++    plt.figure(figsize=(0.5, 0.5), dpi=100)
++    if i < 5:
++        plt.show()
++\`\`\`
++
++\`\`\`python
++import matplotlib.pyplot as plt
++fig, ax = plt.subplots(figsize=(2, 2), dpi=100)
++ax.plot([0, 1], [0, 1])
++print("AFTER_PNG_BUDGET_RECOVERED")
++\`\`\``;
++    await sendMessage(page, markdown);
++    const message = page.getByLabel('assistant message 1');
++    const first = pythonBlockContaining(message, 'PNG_COUNT_BUDGET');
++    const next = pythonBlockContaining(message, 'AFTER_PNG_BUDGET_RECOVERED');
++    await first.getByTestId('run-python-code').click();
++    const error = first.getByTestId('python-code-error');
++    await expect(error).toContainText(
++      'PNG output limit exceeded: maximum 10 plots per execution.',
++      { timeout: 90_000 },
++    );
++    await expect(error).toContainText('Fehler der Python-Umgebung');
++    await expect(first.getByTestId('python-code-plots')).toHaveCount(0);
++    await next.getByTestId('run-python-code').click();
++    await expect(next.getByTestId('python-code-output')).toContainText(
++      'AFTER_PNG_BUDGET_RECOVERED',
++      { timeout: 60_000 },
++    );
++    await expect(next.getByTestId('python-code-error')).toHaveCount(0);
++    const plot = next.getByTestId('python-plot-0');
++    await expect(plot).toBeVisible();
++    await expect
++      .poll(() =>
++        plot.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight]),
++      )
++      .toEqual([200, 200]);
++    await error.scrollIntoViewIfNeeded();
++    await page.screenshot({ path: testInfo.outputPath('png-budget-error.png') });
++    await testInfo.attach('png-budget-error', {
++      path: testInfo.outputPath('png-budget-error.png'),
++      contentType: 'image/png',
++    });
++    const conversationId = new URL(page.url()).pathname.split('/').at(-1);
++    if (conversationId) await deleteChat(page, conversationId);
++  });
++
+   test('renders and independently executes multiple assistant Python blocks', async ({
+     page,
+   }, testInfo) => {
+diff --git a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+index e9ce19ede57f75f9148866072672f737d809e5be..d05f0fce07c698b49a6b9af6ae5732006ca3d579 100644
+--- a/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
++++ b/apps/chat-bot/src/app/api/chat/system-prompt.test.ts
+@@ -125,6 +125,17 @@ describe('constructChatSystemPrompt', () => {
+     expect(aiCoreMessages[1]!.content).toBe('Zeige mir den Graphen von x² + 3x + 10');
+   });
+ 
++  it('describes inclusive static PNG publication budgets without claiming memory quotas', () => {
++    expect(PYTHON_RUNNER_GUIDELINES).toContain('höchstens 10 Plots, 4000000 Pixel pro Plot');
++    expect(PYTHON_RUNNER_GUIDELINES).toContain('tatsächliche PNG-Breite × PNG-Höhe');
++    expect(PYTHON_RUNNER_GUIDELINES).toContain('16000000 Plot-Pixel insgesamt');
++    expect(PYTHON_RUNNER_GUIDELINES).toContain('Die Grenzwerte selbst sind erlaubt');
++    expect(PYTHON_RUNNER_GUIDELINES).toContain(
++      'Überschreitungen führen zu einem Ausführungsfehler',
++    );
++    expect(PYTHON_RUNNER_GUIDELINES).toContain('keine Python- oder Matplotlib-Speichergrenzen');
++  });
++
+   it('describes bounded text publication without changing execution or artifact contracts', () => {
+     expect(PYTHON_RUNNER_GUIDELINES).toContain(
+       'stdout und stderr jeweils unabhängig auf 256 KiB UTF-8',
+diff --git a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+index 1d3545a61129bdded727da8962c28518b6d54719..85301c2244f905f573123f630047b9d41a0974f5 100644
+--- a/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
++++ b/apps/chat-bot/src/app/api/utils/python-runner-prompt.ts
+@@ -1,3 +1,9 @@
++import {
++  MAX_PNG_COUNT,
++  MAX_PNG_PIXEL_AREA,
++  MAX_PNG_TOTAL_PIXEL_AREA,
++} from '@/services/python-runtime/python-png-budget';
++
+ export const PYTHON_RUNNER_GUIDELINES = `
+ ## Lokale Python-Ausführung
+ 
+@@ -100,6 +106,8 @@ Alle vom Modell formulierten menschenlesbaren Texte im Code – einschließlich
+ 
+ Verwende Matplotlib nur, wenn eine Visualisierung verlangt wird oder einen klaren fachlichen Mehrwert hat. Verwende öffentliche, mit Matplotlib 3.10.x kompatible APIs und halte Figures, Subplots, Bildgrößen, Punktzahlen und 3D-Gitter moderat. Bevorzuge für neue Plots den objektorientierten Stil mit expliziten Figure- und Axes-Objekten. Erzeuge alle benötigten Figures im aktuellen Skript und rufe für die beabsichtigte statische grafische Ausgabe \`plt.show()\` auf. Statische Plots erscheinen als PNG im Browser; für Animationen gilt der folgende GIF-Vertrag. Erzeuge keine interaktiven Desktop- oder GUI-Fenster (wie Tkinter oder Qt), keine Notebook-spezifischen Widgets (\`ipywidgets\`) und keine browserseitigen JavaScript-Plotbibliotheken.
+ 
++Die Veröffentlichung statischer PNG-Plots unterstützt pro Ausführung höchstens ${MAX_PNG_COUNT} Plots, ${MAX_PNG_PIXEL_AREA} Pixel pro Plot (tatsächliche PNG-Breite × PNG-Höhe) und ${MAX_PNG_TOTAL_PIXEL_AREA} Plot-Pixel insgesamt. Die Grenzwerte selbst sind erlaubt; Überschreitungen führen zu einem Ausführungsfehler. Diese Veröffentlichungsgrenzen sind keine Python- oder Matplotlib-Speichergrenzen.
++
+ Verbindliche Gitter-Grenze für 2D-Visualisierungen: Verwende für gewöhnliche 2D-Gitter, Heatmaps und Konturen standardmäßig höchstens 300 Punkte pro Achse (gut: 150×150 bis 250×250, maximal 300×300; 500×500 oder 600×600 sind standardmäßig unzulässig, da sie das lokale Browser-Zeitbudget überschreiten). Nur wenn die Nutzerin oder der Nutzer ausdrücklich eine hohe Auflösung oder ein größeres Gitter verlangt, sind mehr als 300 Punkte pro Achse unter Beachtung des Browser-Budgets zulässig. Vermeide übermäßig viele Konturlevel und rendere dieselbe Figure nicht unnötig doppelt.
+ 
+ Berücksichtige Definitionsbereiche und Unstetigkeiten auch im Plot. Wähle einen aussagekräftigen Bereich, korrekte Achsen und Einheiten sowie gut unterscheidbare Labels. Verwende gleiche Achsenskalierung nur, wenn geometrische Längen oder Winkel visuell vergleichbar sein müssen.
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+index 6eb04c6b9985dfb4fa870f3eca713d1868a3a207..24e6f37fe4d67dd225f8fa0a510a9b7d3d1e8906 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.test.ts
+@@ -84,6 +84,8 @@ function createRuntime(
+         lineNumber: number | null,
+       ) => boolean)
+     | undefined;
++  let checkPngCount: (() => void) | undefined;
++  let recordPng: ((header: { toJs: () => Uint8Array }) => void) | undefined;
+   const mockFilesMap = new Map<string, Uint8Array>();
+   const mockFileSizesMap = new Map<string, number>();
+   const mockSymlinksMap = new Map<string, string>();
+@@ -204,13 +206,24 @@ function createRuntime(
+   };
+ 
+   const mockBridge = {
++    start_capture: vi.fn((checkCount: typeof checkPngCount, record: typeof recordPng) => {
++      checkPngCount = checkCount;
++      recordPng = record;
++    }),
+     captured_plots: currentPlots,
+     capture_figures: vi.fn(() => {
+       options.onCaptureFigures?.(emitWarning);
+-      currentPlots.push(...pendingPlots.splice(0, pendingPlots.length));
++      while (pendingPlots.length) {
++        checkPngCount?.();
++        const plot = pendingPlots.shift()!;
++        recordPng?.({ toJs: () => plot.subarray(0, 24) });
++        currentPlots.push(plot);
++      }
+     }),
+     reset_matplotlib_state: vi.fn(() => {
+       currentPlots.splice(0, currentPlots.length);
++      checkPngCount = undefined;
++      recordPng = undefined;
+     }),
+     get_and_clear_plots: vi.fn(() => ({
+       toJs: () => currentPlots.splice(0, currentPlots.length),
+@@ -965,6 +978,69 @@ describe('executePython', () => {
+       return buffer;
+     }
+ 
++    it.each([0, 1, 10])('publishes %i PNGs within the count budget', async (count) => {
++      const runtime = createRuntime(() => undefined, '', {
++        mockPlots: Array.from({ length: count }, () => createPngMock(10, 10)),
++      });
++      const result = await executePython(runtime, 'import matplotlib.pyplot as plt');
++      expect(result.status).toBe('success');
++      expect(result.plots).toHaveLength(count);
++    });
++
++    it.each([
++      ['count', Array.from({ length: 11 }, () => createPngMock(10, 10)), 'maximum 10 plots'],
++      ['individual area', [createPngMock(2001, 2000)], 'maximum 4000000 pixels per plot'],
++      [
++        'aggregate area',
++        [...Array.from({ length: 4 }, () => createPngMock(2000, 2000)), createPngMock(1, 1)],
++        'maximum 16000000 total plot pixels',
++      ],
++      ['invalid dimensions', [createPngMock(0, 480)], 'invalid pixel dimensions'],
++      ['missing dimensions', [new Uint8Array(10)], 'invalid pixel dimensions'],
++    ] as const)(
++      'returns a controlled %s error and cleans up without partial plots',
++      async (_name, plots, message) => {
++        const runtime = createRuntime(() => undefined, '', { mockPlots: [...plots] });
++        const result = await executePython(runtime, 'import matplotlib.pyplot as plt');
++        expect(result).toMatchObject({
++          status: 'error',
++          plots: [],
++          pdfs: [],
++          error: { kind: 'runtime', message: expect.stringContaining(message) },
++        });
++        expect(runtime.FS.rmdir).toHaveBeenCalledOnce();
++        expect(runtime.runPython).toHaveBeenCalledWith("import os; os.chdir('/home/pyodide')");
++      },
++    );
++
++    it('accepts exact individual and aggregate PNG area boundaries using small headers', async () => {
++      const runtime = createRuntime(() => undefined, '', {
++        mockPlots: Array.from({ length: 4 }, () => createPngMock(2000, 2000)),
++      });
++      const result = await executePython(runtime, 'import matplotlib.pyplot as plt');
++      expect(result.status).toBe('success');
++      expect(result.plots).toHaveLength(4);
++    });
++
++    it('preserves the primary Python exception when final capture exceeds a budget', async () => {
++      const runtime = createRuntime(
++        () => {
++          throw new MockPythonError('ValueError', 'Traceback...\nValueError: PRIMARY');
++        },
++        'PRIMARY',
++        { mockPlots: [createPngMock(2001, 2000)] },
++      );
++      const result = await executePython(
++        runtime,
++        'import matplotlib.pyplot as plt\nraise ValueError("PRIMARY")',
++      );
++      expect(result).toMatchObject({
++        status: 'error',
++        plots: [],
++        error: { kind: 'python', type: 'ValueError', message: 'PRIMARY' },
++      });
++    });
++
+     it('captures plot when matplotlib is imported and plot is generated', async () => {
+       const mockPlot = createPngMock(640, 480);
+       const runtime = createRuntime(() => undefined, '', {
+@@ -1140,6 +1216,7 @@ describe('executePython', () => {
+         if (typeof code === 'string' && code.includes('_ais_plot_bridge')) {
+           return {
+             captured_plots: [],
++            start_capture: vi.fn(),
+             capture_figures: vi.fn(),
+             reset_matplotlib_state: resetSpy,
+             get_and_clear_plots: vi.fn(() => ({
+@@ -2159,6 +2236,8 @@ describe('executePython', () => {
+     it('captures exactly one plot when a single figure contains multiple subplot axes', async () => {
+       const mockPlot = new Uint8Array(24);
+       mockPlot.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
++      new DataView(mockPlot.buffer).setUint32(16, 640, false);
++      new DataView(mockPlot.buffer).setUint32(20, 480, false);
+ 
+       const runtime = createRuntime(() => undefined, '', {
+         mockPlots: [mockPlot],
+@@ -2175,6 +2254,8 @@ describe('executePython', () => {
+     it('captures only remaining open figures when one figure is explicitly closed with plt.close', async () => {
+       const mockPlot2 = new Uint8Array(24);
+       mockPlot2.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
++      new DataView(mockPlot2.buffer).setUint32(16, 640, false);
++      new DataView(mockPlot2.buffer).setUint32(20, 480, false);
+ 
+       const runtime = createRuntime(() => undefined, '', {
+         mockPlots: [mockPlot2],
+@@ -2412,6 +2493,8 @@ describe('executePython', () => {
+       ])('collects GIF alongside %s', async (_name, withPlot, withPdf) => {
+         const png = new Uint8Array(24);
+         png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
++        new DataView(png.buffer).setUint32(16, 640, false);
++        new DataView(png.buffer).setUint32(20, 480, false);
+         const runtime = createRuntime(
+           ({ writeRunFile }) => {
+             writeRunFile('animation.gif', validGif89aBytes);
+@@ -2430,6 +2513,8 @@ describe('executePython', () => {
+       it('collects GIF with stdout, a static PNG plot, and a PDF', async () => {
+         const png = new Uint8Array(24);
+         png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
++        new DataView(png.buffer).setUint32(16, 640, false);
++        new DataView(png.buffer).setUint32(20, 480, false);
+         const runtime = createRuntime(
+           ({ writeStdout, writeRunFile }) => {
+             writeStdout('all outputs');
+diff --git a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+index 591ea8cde0b516b00f8b15a8f7b9da43c3bf6e29..af5db4b0b64c023402c83bf2bbb52fc84ef47123 100644
+--- a/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
++++ b/apps/chat-bot/src/services/python-runtime/pyodide-runtime.ts
+@@ -1,6 +1,7 @@
+ import type { PyodideInterface } from 'pyodide';
+ import type { PyProxy } from 'pyodide/ffi';
+ import pyodidePackage from 'pyodide/package.json';
++import { PngOutputBudget, PngOutputBudgetError } from './python-png-budget';
+ import {
+   createPythonRuntimeError,
+   type PythonAnimation,
+@@ -164,12 +165,18 @@ def _setup_ais_plot_bridge():
+     from matplotlib.backend_bases import FigureManagerBase
+ 
+     def _capture_figure(fig):
+-        buf = io.BytesIO()
++        buf = None
+         try:
++            bridge.check_count()
++            buf = io.BytesIO()
+             fig.savefig(buf, format="png")
++            # Validate the encoded header before retaining or copying the full PNG.
++            buf.seek(0)
++            bridge.record_png(buf.read(24))
+             bridge.captured_plots.append(buf.getvalue())
+         finally:
+-            buf.close()
++            if buf is not None:
++                buf.close()
+             plt.close(fig)
+ 
+     def _capture_all_open_figures(*args, **kwargs):
+@@ -184,13 +191,20 @@ def _setup_ais_plot_bridge():
+ 
+     def _reset_matplotlib_state():
+         bridge.captured_plots.clear()
++        bridge.check_count = None
++        bridge.record_png = None
+         plt.close("all")
+ 
++    def _start_capture(check_count, record_png):
++        bridge.check_count = check_count
++        bridge.record_png = record_png
++
+     plt.show = _capture_all_open_figures
+     FigureManagerBase.show = lambda self: _capture_figure(self.canvas.figure)
+     bridge.capture_figures = _capture_all_open_figures
+     bridge.get_and_clear_plots = _get_and_clear_plots
+     bridge.reset_matplotlib_state = _reset_matplotlib_state
++    bridge.start_capture = _start_capture
+ 
+ _setup_ais_plot_bridge()
+ del _setup_ais_plot_bridge
+@@ -329,6 +343,15 @@ function getPythonExceptionMessage(runtime: PyodideInterface, fallback: string):
+ 
+ function normalizeExecutionError(runtime: PyodideInterface, error: unknown): PythonExecutionError {
+   if (error instanceof runtime.ffi.PythonError) {
++    if (error.type === 'JsException') {
++      // Pyodide wraps exceptions thrown by our publication callbacks in JsException.
++      try {
++        const jsError = runtime.runPython('getattr(__import__("sys").last_exc, "js_error", None)');
++        if (jsError instanceof PngOutputBudgetError) return createPythonRuntimeError(jsError);
++      } catch {
++        // Preserve the original exception if its wrapped JavaScript value is unavailable.
++      }
++    }
+     const diagnostic = boundUtf8Fields(
+       [getPythonExceptionMessage(runtime, error.message), error.message],
+       MAX_ERROR_DIAGNOSTIC_BYTES,
+@@ -654,6 +677,7 @@ export async function executePython(
+       );
+     };
+     let plots: PythonPlot[] = [];
++    const pngBudget = new PngOutputBudget();
+     let pdfs: PythonPdf[] = [];
+     let animations: PythonAnimation[] = [];
+     let executionError: PythonExecutionError | undefined;
+@@ -683,6 +707,20 @@ export async function executePython(
+ 
+       resetMatplotlibState(runtime);
+ 
++      if (runtime.loadedPackages['matplotlib']) {
++        const plotBridge = runtime.runPython(
++          '__import__("sys").modules.get("_ais_plot_bridge")',
++        ) as PyProxy | undefined;
++        try {
++          plotBridge?.start_capture(
++            () => pngBudget.checkCount(),
++            (header: PyProxy) => pngBudget.recordPng(extractPngDimensions(header.toJs())),
++          );
++        } finally {
++          plotBridge?.destroy();
++        }
++      }
++
+       runtime.setStdout({
+         write: (bytes) => {
+           return stdout.write(bytes);
+@@ -742,6 +780,7 @@ export async function executePython(
+       }
+ 
+       try {
++        if (pngBudget.error) throw pngBudget.error;
+         plots = collectCapturedPlots(runtime);
+       } catch (error) {
+         recordExecutionError(error);
+@@ -761,6 +800,12 @@ export async function executePython(
+         }
+       }
+ 
++      // A user may catch the callback exception; rejected output still cannot be success.
++      if (pngBudget.error) {
++        recordExecutionError(pngBudget.error);
++        plots = [];
++      }
++
+       if (executionError === undefined && isRunDirCreated) {
+         try {
+           pdfs = collectDiscoveredPdfs(runtime, runDir);
+diff --git a/apps/chat-bot/src/services/python-runtime/python-png-budget-runtime.test.ts b/apps/chat-bot/src/services/python-runtime/python-png-budget-runtime.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2b9f0bcec19345698fa895875fe9f8ceee9f6cf7
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/python-png-budget-runtime.test.ts
+@@ -0,0 +1,205 @@
++import path from 'node:path';
++import { loadPyodide, type PyodideInterface } from 'pyodide';
++import { beforeAll, describe, expect, it } from 'vitest';
++import { executePython, extractPngDimensions } from './pyodide-runtime';
++
++describe('PNG publication budgets (real vendored Pyodide)', { timeout: 30_000 }, () => {
++  let runtime: PyodideInterface;
++  beforeAll(async () => {
++    runtime = await loadPyodide({
++      indexURL: path.resolve(__dirname, '../../../public/vendor/pyodide/314.0.7') + '/',
++    });
++  }, 30_000);
++
++  function expectCleanState() {
++    const figures = runtime.runPython('__import__("matplotlib.pyplot").pyplot.get_fignums()');
++    try {
++      expect(figures.toJs()).toEqual([]);
++    } finally {
++      figures.destroy();
++    }
++    expect(
++      runtime.runPython('len(__import__("sys").modules["_ais_plot_bridge"].captured_plots)'),
++    ).toBe(0);
++    expect(
++      runtime.runPython('__import__("sys").modules["_ais_plot_bridge"].check_count is None'),
++    ).toBe(true);
++    expect(runtime.runPython('__import__("os").getcwd()')).toBe('/home/pyodide');
++    expect(
++      runtime.FS.readdir('/tmp').filter((name: string) => name.startsWith('ais_python_run_')),
++    ).toEqual([]);
++  }
++
++  it('captures an ordinary subplot PNG with stdout and warnings', async () => {
++    const result = await executePython(
++      runtime,
++      `import matplotlib.pyplot as plt
++import warnings
++fig, axes = plt.subplots(1, 2, figsize=(3.2, 2.4), dpi=100)
++axes[0].plot([0, 1], [0, 1])
++axes[1].plot([0, 1], [1, 0])
++warnings.warn('PNG_WARNING')
++print('PNG_STDOUT')`,
++    );
++    expect(result).toMatchObject({ status: 'success', stdout: 'PNG_STDOUT' });
++    expect(result.warnings.map((w) => w.message)).toContain('PNG_WARNING');
++    expect(result.plots).toHaveLength(1);
++    expect(result.plots[0]).toMatchObject({ width: 320, height: 240 });
++    expect(extractPngDimensions(result.plots[0]!.data)).toEqual({ width: 320, height: 240 });
++    expect(Array.from(result.plots[0]!.data.slice(-8))).toEqual([73, 69, 78, 68, 174, 66, 96, 130]);
++    expectCleanState();
++  });
++
++  it('preserves explicit show, Figure.show and final-capture ordering', async () => {
++    const result = await executePython(
++      runtime,
++      `import matplotlib.pyplot as plt
++plt.figure(figsize=(1, 1), dpi=100)
++plt.figure(figsize=(1.2, 1), dpi=100)
++plt.show()
++fig = plt.figure(figsize=(1.4, 1), dpi=100)
++fig.show()
++plt.figure(figsize=(1.6, 1), dpi=100)`,
++    );
++    expect(result.status).toBe('success');
++    expect(result.plots.map((p) => p.width)).toEqual([100, 120, 140, 160]);
++    expectCleanState();
++  });
++
++  it.each(['explicit', 'automatic', 'mixed'] as const)(
++    'accepts 10 small plots and rejects the 11th before serialization via %s capture',
++    async (mode) => {
++      const makePlots = (count: number) => `import matplotlib.pyplot as plt
++def unexpected_savefig(*args, **kwargs):
++    raise AssertionError("11th PNG was serialized")
++for i in range(${count}):
++    fig = plt.figure(figsize=(0.5, 0.5), dpi=100)
++    if i == 10: fig.savefig = unexpected_savefig
++    ${mode === 'explicit' ? 'plt.show()' : mode === 'mixed' ? 'if i < 5: plt.show()' : 'pass'}`;
++      const allowed = await executePython(runtime, makePlots(10));
++      expect(allowed.status).toBe('success');
++      expect(allowed.plots).toHaveLength(10);
++      const rejected = await executePython(runtime, makePlots(11));
++      expect(rejected).toMatchObject({
++        status: 'error',
++        plots: [],
++        error: {
++          kind: 'runtime',
++          message: 'PNG output limit exceeded: maximum 10 plots per execution.',
++        },
++      });
++      expectCleanState();
++      const next = await executePython(runtime, makePlots(10));
++      expect(next.status).toBe('success');
++      expect(next.plots).toHaveLength(10);
++      expectCleanState();
++    },
++  );
++
++  it('uses actual savefig output dimensions even when the canvas is small', async () => {
++    const result = await executePython(
++      runtime,
++      `import matplotlib.pyplot as plt
++plt.rcParams['savefig.dpi'] = 200
++fig = plt.figure(figsize=(10, 10.005), dpi=10)
++plt.show()`,
++    );
++    expect(result).toMatchObject({
++      status: 'error',
++      plots: [],
++      error: {
++        kind: 'runtime',
++        message: 'PNG output limit exceeded: maximum 4000000 pixels per plot.',
++      },
++    });
++    // Restore the setting changed by user code, which intentionally persists in Matplotlib.
++    runtime.runPython('__import__("matplotlib").rcParams["savefig.dpi"] = "figure"');
++    expectCleanState();
++    const next = await executePython(
++      runtime,
++      'import matplotlib.pyplot as plt\nplt.figure(figsize=(1, 1), dpi=100)',
++    );
++    expect(next.status).toBe('success');
++    expect(next.plots).toHaveLength(1);
++  });
++
++  it('does not reject a large nominal canvas when actual encoded output is small', async () => {
++    const result = await executePython(
++      runtime,
++      `import matplotlib.pyplot as plt
++plt.rcParams['savefig.dpi'] = 10
++plt.figure(figsize=(21, 20), dpi=100)`,
++    );
++    runtime.runPython('__import__("matplotlib").rcParams["savefig.dpi"] = "figure"');
++    expect(result.status).toBe('success');
++    expect(result.plots[0]).toMatchObject({ width: 210, height: 200 });
++    expectCleanState();
++  });
++
++  it('never claims success if user code catches a publication exception', async () => {
++    const result = await executePython(
++      runtime,
++      `import matplotlib.pyplot as plt
++for i in range(11):
++    plt.figure(figsize=(0.5, 0.5), dpi=100)
++    try:
++        plt.show()
++    except Exception:
++        print('CAUGHT')
++print('CONTINUED')`,
++    );
++    expect(result).toMatchObject({
++      status: 'error',
++      stdout: 'CAUGHT\nCONTINUED',
++      plots: [],
++      error: { kind: 'runtime', message: expect.stringContaining('maximum 10 plots') },
++    });
++    expectCleanState();
++  });
++
++  it('keeps a primary Python exception when remaining figures exceed the count budget', async () => {
++    const result = await executePython(
++      runtime,
++      `import matplotlib.pyplot as plt
++for i in range(11): plt.figure(figsize=(0.5, 0.5), dpi=100)
++raise ValueError('PRIMARY_PNG_ERROR')`,
++    );
++    expect(result).toMatchObject({
++      status: 'error',
++      plots: [],
++      error: {
++        kind: 'python',
++        type: 'ValueError',
++        message: 'PRIMARY_PNG_ERROR',
++        traceback: expect.stringContaining('ValueError: PRIMARY_PNG_ERROR'),
++      },
++    });
++    expectCleanState();
++  });
++
++  it('preserves non-budget capture errors, primary precedence and recovery', async () => {
++    const source = `import matplotlib.pyplot as plt
++fig = plt.figure(figsize=(1, 1), dpi=100)
++def failed_savefig(*args, **kwargs):
++    raise RuntimeError('SAVEFIG_FAILURE')
++fig.savefig = failed_savefig`;
++    const captureError = await executePython(runtime, source);
++    expect(captureError).toMatchObject({
++      status: 'error',
++      error: { kind: 'python', type: 'RuntimeError', message: 'SAVEFIG_FAILURE' },
++    });
++    const primary = await executePython(runtime, source + '\nraise ValueError("PRIMARY")');
++    expect(primary).toMatchObject({
++      status: 'error',
++      error: { kind: 'python', type: 'ValueError', message: 'PRIMARY' },
++    });
++    expectCleanState();
++    const next = await executePython(
++      runtime,
++      'import matplotlib.pyplot as plt\nplt.figure(figsize=(1, 1), dpi=100)',
++    );
++    expect(next.status).toBe('success');
++    expect(next.plots).toHaveLength(1);
++    expectCleanState();
++  });
++});
+diff --git a/apps/chat-bot/src/services/python-runtime/python-png-budget.test.ts b/apps/chat-bot/src/services/python-runtime/python-png-budget.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..302051bb8e5d5bd24aac442dea4c47868da420a9
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/python-png-budget.test.ts
+@@ -0,0 +1,98 @@
++import { describe, expect, it } from 'vitest';
++import {
++  MAX_PNG_COUNT,
++  MAX_PNG_PIXEL_AREA,
++  MAX_PNG_TOTAL_PIXEL_AREA,
++  PngOutputBudget,
++  PngOutputBudgetError,
++} from './python-png-budget';
++import {
++  MAX_STREAM_OUTPUT_BYTES,
++  MAX_WARNINGS,
++  MAX_WARNING_BYTES,
++  MAX_ERROR_DIAGNOSTIC_BYTES,
++} from './python-output-budget';
++
++describe('static PNG publication budgets', () => {
++  it('defines the exact PNG policy and retains the text policy', () => {
++    expect([MAX_PNG_COUNT, MAX_PNG_PIXEL_AREA, MAX_PNG_TOTAL_PIXEL_AREA]).toEqual([
++      10, 4_000_000, 16_000_000,
++    ]);
++    expect([
++      MAX_STREAM_OUTPUT_BYTES,
++      MAX_WARNINGS,
++      MAX_WARNING_BYTES,
++      MAX_ERROR_DIAGNOSTIC_BYTES,
++    ]).toEqual([262144, 100, 65536, 65536]);
++  });
++
++  it.each([0, 1, 10])('accepts %i plots', (count) => {
++    const budget = new PngOutputBudget();
++    expect(() => budget.checkCount()).not.toThrow();
++    for (let i = 0; i < count; i++) budget.recordPng({ width: 10, height: 10 });
++    expect(budget.error).toBeUndefined();
++  });
++
++  it('rejects the 11th before capture and starts the next budget at zero', () => {
++    const budget = new PngOutputBudget();
++    for (let i = 0; i < MAX_PNG_COUNT; i++) budget.recordPng({ width: 1, height: 1 });
++    expect(() => budget.checkCount()).toThrow('maximum 10 plots');
++    expect(() => budget.recordPng({ width: 1, height: 1 })).toThrow(budget.error);
++    const next = new PngOutputBudget();
++    for (let i = 0; i < MAX_PNG_COUNT; i++) next.recordPng({ width: 1, height: 1 });
++    expect(next.error).toBeUndefined();
++  });
++
++  it.each([MAX_PNG_PIXEL_AREA - 1, MAX_PNG_PIXEL_AREA])(
++    'accepts %i pixels without an independent width or height limit',
++    (area) => {
++      for (const dimensions of [
++        { width: area, height: 1 },
++        { width: 1, height: area },
++      ]) {
++        expect(() => new PngOutputBudget().recordPng(dimensions)).not.toThrow();
++      }
++    },
++  );
++
++  it('rejects an individual PNG one pixel above the cap', () => {
++    expect(() => new PngOutputBudget().recordPng({ width: 4_000_001, height: 1 })).toThrow(
++      'maximum 4000000 pixels per plot',
++    );
++  });
++
++  it.each([
++    undefined,
++    { width: 0, height: 1 },
++    { width: 1, height: 0 },
++    { width: -1, height: 1 },
++    { width: 1.5, height: 1 },
++    { width: NaN, height: 1 },
++    { width: 1, height: Infinity },
++    { width: Number.MAX_SAFE_INTEGER + 1, height: 1 },
++    { width: 0xffffffff, height: 0xffffffff },
++  ])('rejects invalid dimensions %j', (dimensions) => {
++    expect(() => new PngOutputBudget().recordPng(dimensions)).toThrow('invalid pixel dimensions');
++  });
++
++  it.each([MAX_PNG_TOTAL_PIXEL_AREA - 1, MAX_PNG_TOTAL_PIXEL_AREA])(
++    'incrementally accepts %i aggregate pixels',
++    (total) => {
++      const budget = new PngOutputBudget();
++      for (let i = 0; i < 3; i++) budget.recordPng({ width: 2000, height: 2000 });
++      budget.recordPng({ width: total - 3 * MAX_PNG_PIXEL_AREA, height: 1 });
++      expect(budget.error).toBeUndefined();
++    },
++  );
++
++  it('rejects one aggregate pixel above the cap without rendering large images', () => {
++    const budget = new PngOutputBudget();
++    for (let i = 0; i < 4; i++) budget.recordPng({ width: 2000, height: 2000 });
++    expect(() => budget.recordPng({ width: 1, height: 1 })).toThrow(
++      'maximum 16000000 total plot pixels',
++    );
++    expect(budget.error).toBeInstanceOf(PngOutputBudgetError);
++    expect(() => budget.checkCount()).toThrow(budget.error);
++    expect(() => new PngOutputBudget().recordPng({ width: 2000, height: 2000 })).not.toThrow();
++  });
++});
+diff --git a/apps/chat-bot/src/services/python-runtime/python-png-budget.ts b/apps/chat-bot/src/services/python-runtime/python-png-budget.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2342807a16196a23c597aea68de8f527184903ee
+--- /dev/null
++++ b/apps/chat-bot/src/services/python-runtime/python-png-budget.ts
+@@ -0,0 +1,49 @@
++export const MAX_PNG_COUNT = 10;
++export const MAX_PNG_PIXEL_AREA = 4_000_000;
++export const MAX_PNG_TOTAL_PIXEL_AREA = 16_000_000;
++
++export class PngOutputBudgetError extends Error {}
++
++// Create one budget per execution. These publication limits are not heap quotas.
++export class PngOutputBudget {
++  private count = 0;
++  private totalPixelArea = 0;
++  error: PngOutputBudgetError | undefined;
++
++  private reject(message: string): never {
++    this.error ??= new PngOutputBudgetError(message);
++    throw this.error;
++  }
++
++  checkCount(): void {
++    if (this.error) throw this.error;
++    if (this.count >= MAX_PNG_COUNT) {
++      this.reject(`PNG output limit exceeded: maximum ${MAX_PNG_COUNT} plots per execution.`);
++    }
++  }
++
++  recordPng(dimensions: { width: number; height: number } | undefined): void {
++    this.checkCount();
++    const { width, height } = dimensions ?? { width: 0, height: 0 };
++    const area = width * height;
++    if (
++      !Number.isSafeInteger(width) ||
++      !Number.isSafeInteger(height) ||
++      width <= 0 ||
++      height <= 0 ||
++      !Number.isSafeInteger(area)
++    ) {
++      this.reject('Invalid PNG output: missing or invalid pixel dimensions.');
++    }
++    if (area > MAX_PNG_PIXEL_AREA) {
++      this.reject(`PNG output limit exceeded: maximum ${MAX_PNG_PIXEL_AREA} pixels per plot.`);
++    }
++    if (this.totalPixelArea + area > MAX_PNG_TOTAL_PIXEL_AREA) {
++      this.reject(
++        `PNG output limit exceeded: maximum ${MAX_PNG_TOTAL_PIXEL_AREA} total plot pixels per execution.`,
++      );
++    }
++    this.count++;
++    this.totalPixelArea += area;
++  }
++}

@@ -1,0 +1,434 @@
+From feb89d9abde3c2eb8772fd1ce9018b2298db4536 Mon Sep 17 00:00:00 2001
+From: Pedro Peraza Gonzalez <pedro.perazagonzalez@uni-siegen.de>
+Date: Tue, 22 Sep 2026 20:22:35 +0200
+Subject: fix(chat-bot): harden executable Python code block detection
+
+
+diff --git a/apps/chat-bot/src/components/chat/code-block.tsx b/apps/chat-bot/src/components/chat/code-block.tsx
+index 3cf602e3b7468c1468b460d271d99107d277dc9d..986b6c78a5389bbb7a8c3123b1e6ae93793e17f4 100644
+--- a/apps/chat-bot/src/components/chat/code-block.tsx
++++ b/apps/chat-bot/src/components/chat/code-block.tsx
+@@ -18,6 +18,7 @@ import {
+   loadPythonRuntime,
+ } from '@/services/python-runtime/python-worker-client';
+ import CopyToClipboardButton from '../common/clipboard-button';
++import { isExecutablePythonCodeBlock } from './python-code-block-eligibility';
+ 
+ type CodeBlockProps = Omit<React.ComponentProps<'code'>, 'children' | 'className'> & {
+   code: string;
+@@ -37,7 +38,11 @@ export default function CodeBlock({
+   const [status, setStatus] = useState<ExecutionStatus>('idle');
+   const [result, setResult] = useState<PythonExecutionResult>();
+   const [plotUrls, setPlotUrls] = useState<string[]>([]);
+-  const isPythonExecutable = enablePythonExecution && language === 'python';
++  const isPythonExecutable = isExecutablePythonCodeBlock({
++    code,
++    language,
++    enablePythonExecution,
++  });
+   const isBusy = status === 'loading' || status === 'running';
+ 
+   useEffect(() => {
+diff --git a/apps/chat-bot/src/components/chat/markdown-display.tsx b/apps/chat-bot/src/components/chat/markdown-display.tsx
+index 9e53a088aa4e5225b9ff07d2fbbf49dd64097b34..99125bdf0daf9492d40460bb45071f7b4d24fc94 100644
+--- a/apps/chat-bot/src/components/chat/markdown-display.tsx
++++ b/apps/chat-bot/src/components/chat/markdown-display.tsx
+@@ -7,6 +7,7 @@ import katex from 'katex';
+ import 'katex/dist/katex.min.css';
+ import { cn } from '@/utils/tailwind';
+ import CodeBlock from './code-block';
++import { extractCodeBlockLanguage } from './python-code-block-eligibility';
+ 
+ type MarkdownDisplayProps = {
+   children: string;
+@@ -30,10 +31,9 @@ function preprocessMathDelimiters(markdown: string) {
+ function createCodeRenderer(enablePythonExecution: boolean): NonNullable<Components['code']> {
+   // eslint-disable-next-line @typescript-eslint/no-unused-vars
+   return function MarkdownCodeRenderer({ className, children, node, ...props }) {
+-    const sanitizedText = String(children).replace(/\n$/, '');
+-    const match = /language-(\w+)/.exec(className || '');
+-
+-    const language = match?.[1];
++    const sanitizedText =
++      children === undefined || children === null ? '' : String(children).replace(/\n$/, '');
++    const language = extractCodeBlockLanguage(className);
+ 
+     if (language === undefined) {
+       return (
+diff --git a/apps/chat-bot/src/components/chat/python-code-block-eligibility.test.ts b/apps/chat-bot/src/components/chat/python-code-block-eligibility.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..8b0b5ef1387bc0bd5983fa0570db5b1099eccf6c
+--- /dev/null
++++ b/apps/chat-bot/src/components/chat/python-code-block-eligibility.test.ts
+@@ -0,0 +1,305 @@
++import { describe, expect, it } from 'vitest';
++import {
++  extractCodeBlockLanguage,
++  isExecutablePythonCodeBlock,
++} from './python-code-block-eligibility';
++
++describe('extractCodeBlockLanguage', () => {
++  it('extracts standard language identifier from className', () => {
++    expect(extractCodeBlockLanguage('language-python')).toBe('python');
++  });
++
++  it('extracts language identifier when followed by additional classes', () => {
++    expect(extractCodeBlockLanguage('language-python foo')).toBe('python');
++  });
++
++  it('extracts language identifier when preceded by additional classes', () => {
++    expect(extractCodeBlockLanguage('foo language-python')).toBe('python');
++  });
++
++  it('extracts language with number suffix without modifying it', () => {
++    expect(extractCodeBlockLanguage('language-python3')).toBe('python3');
++  });
++
++  it('extracts complete identifier with hyphen suffix without prefix truncation', () => {
++    expect(extractCodeBlockLanguage('language-python-extra')).toBe('python-extra');
++  });
++
++  it('preserves case of the language identifier', () => {
++    expect(extractCodeBlockLanguage('language-Python')).toBe('Python');
++    expect(extractCodeBlockLanguage('language-PYTHON')).toBe('PYTHON');
++    expect(extractCodeBlockLanguage('language-py')).toBe('py');
++  });
++
++  it('returns undefined when className is missing or empty', () => {
++    expect(extractCodeBlockLanguage(undefined)).toBeUndefined();
++    expect(extractCodeBlockLanguage('')).toBeUndefined();
++    expect(extractCodeBlockLanguage('   ')).toBeUndefined();
++  });
++
++  it('returns undefined when no language- prefix is present', () => {
++    expect(extractCodeBlockLanguage('highlighted code-snippet')).toBeUndefined();
++    expect(extractCodeBlockLanguage('not-language-python')).toBeUndefined();
++  });
++
++  it('returns undefined when className is solely language- with no identifier', () => {
++    expect(extractCodeBlockLanguage('language-')).toBeUndefined();
++  });
++});
++
++describe('isExecutablePythonCodeBlock', () => {
++  describe('message and role gating', () => {
++    it('returns false when enablePythonExecution is false regardless of code or language', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: 'print(1)',
++          enablePythonExecution: false,
++        }),
++      ).toBe(false);
++
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: 'import numpy as np',
++          enablePythonExecution: false,
++        }),
++      ).toBe(false);
++    });
++  });
++
++  describe('exact language requirement', () => {
++    it('returns true for exact lowercase python with valid code', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: 'print(1)',
++          enablePythonExecution: true,
++        }),
++      ).toBe(true);
++    });
++
++    it('rejects language aliases, capitalizations, or suffixes', () => {
++      const invalidLanguages = [
++        'Python',
++        'PYTHON',
++        'python3',
++        'py',
++        'python-extra',
++        'python-runner',
++        '',
++        undefined,
++      ];
++
++      for (const language of invalidLanguages) {
++        expect(
++          isExecutablePythonCodeBlock({
++            language,
++            code: 'print(1)',
++            enablePythonExecution: true,
++          }),
++        ).toBe(false);
++      }
++    });
++  });
++
++  describe('empty and whitespace-only content guards', () => {
++    it('returns false for empty string', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: '',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++    });
++
++    it('returns false for whitespace-only strings', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: '   ',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: ' \n\t \n ',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++    });
++  });
++
++  describe('narrow placeholder suppression', () => {
++    it('suppresses the bare placeholder "python" in all case and whitespace variants', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: 'python',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: ' Python ',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: 'PYTHON\n',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: '\n  python  \n',
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++    });
++
++    it('does NOT suppress real code that defines or uses a variable named python', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: 'python = 1\nprint(python)',
++          enablePythonExecution: true,
++        }),
++      ).toBe(true);
++
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: 'print("python")',
++          enablePythonExecution: true,
++        }),
++      ).toBe(true);
++
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: '# python',
++          enablePythonExecution: true,
++        }),
++      ).toBe(true);
++    });
++  });
++
++  describe('legitimate intentional Python content', () => {
++    it('permits comment-only blocks', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: '# example comment',
++          enablePythonExecution: true,
++        }),
++      ).toBe(true);
++    });
++
++    it('permits simple mathematical expressions', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: '2 + 2',
++          enablePythonExecution: true,
++        }),
++      ).toBe(true);
++    });
++
++    it('permits syntactically invalid Python (delegating parsing to the Python runtime)', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: 'for',
++          enablePythonExecution: true,
++        }),
++      ).toBe(true);
++    });
++
++    it('permits intentionally authored code consisting of the identifier undefined', () => {
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code: 'undefined',
++          enablePythonExecution: true,
++        }),
++      ).toBe(true);
++    });
++  });
++
++  describe('markdown renderer normalization interaction', () => {
++    function normalizeCodeChildren(children: unknown): string {
++      return children === undefined || children === null ? '' : String(children).replace(/\n$/, '');
++    }
++
++    it('normalizes absent (undefined) children to empty string instead of "undefined"', () => {
++      const code = normalizeCodeChildren(undefined);
++      expect(code).toBe('');
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code,
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++    });
++
++    it('normalizes null children to empty string', () => {
++      const code = normalizeCodeChildren(null);
++      expect(code).toBe('');
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code,
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++    });
++
++    it('preserves whitespace for display but rejects execution', () => {
++      const code = normalizeCodeChildren('   \n');
++      expect(code).toBe('   ');
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code,
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++    });
++
++    it('correctly handles placeholder python after normalization', () => {
++      const code = normalizeCodeChildren('python\n');
++      expect(code).toBe('python');
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code,
++          enablePythonExecution: true,
++        }),
++      ).toBe(false);
++    });
++
++    it('correctly handles legitimate python after normalization', () => {
++      const code = normalizeCodeChildren('print("hello")\n');
++      expect(code).toBe('print("hello")');
++      expect(
++        isExecutablePythonCodeBlock({
++          language: 'python',
++          code,
++          enablePythonExecution: true,
++        }),
++      ).toBe(true);
++    });
++  });
++});
+diff --git a/apps/chat-bot/src/components/chat/python-code-block-eligibility.ts b/apps/chat-bot/src/components/chat/python-code-block-eligibility.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ec70c1d95edfc58637704bfe1619f8bdc6375103
+--- /dev/null
++++ b/apps/chat-bot/src/components/chat/python-code-block-eligibility.ts
+@@ -0,0 +1,60 @@
++/**
++ * Extracts the language identifier from a code element's className.
++ *
++ * Markdown parsers (e.g. ReactMarkdown / remark) convention assigns a class like `language-python`.
++ * We split tokens by whitespace and extract the complete token following `language-`
++ * without prefix truncation on hyphens or special characters.
++ */
++export function extractCodeBlockLanguage(className?: string): string | undefined {
++  if (!className) {
++    return undefined;
++  }
++
++  const languageClass = className.split(/\s+/).find((token) => token.startsWith('language-'));
++
++  if (!languageClass) {
++    return undefined;
++  }
++
++  const language = languageClass.slice('language-'.length);
++  return language.length > 0 ? language : undefined;
++}
++
++/**
++ * Determines whether a code block in the chat UI is eligible to display the Python execution button.
++ *
++ * Safety & UX rules:
++ * 1. Global / message gating (`enablePythonExecution`) must be true (assistant-only, completed generation).
++ * 2. Language identifier must be strictly and case-sensitively equal to 'python'.
++ * 3. Content must be non-empty and not solely whitespace.
++ * 4. Content must not be the exact narrow placeholder 'python' (case-insensitive) when it is the entire block.
++ */
++export function isExecutablePythonCodeBlock({
++  language,
++  code,
++  enablePythonExecution,
++}: {
++  language?: string;
++  code: string;
++  enablePythonExecution: boolean;
++}): boolean {
++  if (!enablePythonExecution) {
++    return false;
++  }
++
++  if (language !== 'python') {
++    return false;
++  }
++
++  const trimmedCode = code.trim();
++
++  if (trimmedCode.length === 0) {
++    return false;
++  }
++
++  if (trimmedCode.toLowerCase() === 'python') {
++    return false;
++  }
++
++  return true;
++}
